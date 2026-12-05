@@ -181,7 +181,7 @@ def ollama():
 
 
 def test_ollama_request_and_reply(ollama):
-    engine = digest.OllamaSummarizer("tiny", ollama["host"])
+    engine = digest.make_summarizer("ollama", "tiny", ollama_host=ollama["host"])
     assert engine.summarize("[09:00] A: hello") == {"title": "Local title", "summary": ["S"], "reminders": []}
     request = ollama["request"]
     assert ollama["path"] == "/api/chat"
