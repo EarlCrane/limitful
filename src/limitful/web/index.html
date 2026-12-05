@@ -1500,22 +1500,20 @@ function calendarPanel(changed) {
         el("div", { className: "row", style: "margin-top: 0.8rem" }, go, off),
         google.problem);
     } else {
+      // With a client of Limitful's own, signing in is one button; bringing your own is tucked away.
+      const one = g.built_in ? el("button", { className: "pill main", textContent: "Sign in with Google" }) : null;
+      if (one) one.addEventListener("click", () => google.act(one, "Opening Google…", "/api/google", {}, leave));
       const field = (id, label, type, hint) => {
         const input = el("input", { type, id, autocomplete: "off", spellcheck: false, style: "width: 100%; max-width: 34rem", placeholder: hint });
         return [input, el("div", { className: "key", style: "margin-left: 0" }, el("label", { htmlFor: id, textContent: label }), input)];
       };
       const [id, idBox] = field("gid", "Client ID", "text", "…apps.googleusercontent.com");
       const [secret, secretBox] = field("gsecret", "Client secret", "password", "GOCSPX-…");
-      const go = el("button", { className: "pill main", textContent: "Connect Google Calendar" });
+      const go = el("button", { className: one ? "pill" : "pill main", textContent: "Connect Google Calendar" });
       go.addEventListener("click", () => google.act(go, "Opening Google…", "/api/google", { client_id: id.value.trim(), client_secret: secret.value.trim() }, leave));
       const address = `http://127.0.0.1:${location.port || 4747}`;
-      parts.push(
-        el("p", { textContent: "Sign in on Google's own page and allow Limitful to read your calendars. It covers your main calendar and the others ticked in Google Calendar, leaves out invitations you declined, and knows who else was invited. Google asks every app for a client ID; this one is your own, so nothing passes through anyone else's servers. Setting it up takes about five minutes, once." }),
-        ...(g.error ? [failed(g.error)] : []),
-        idBox, secretBox,
-        el("div", { className: "row" }, go),
-        google.problem,
-        el("details", { className: "more" },
+      const about = "Sign in on Google's own page and allow Limitful to read your calendars. It covers your main calendar and the others ticked in Google Calendar, leaves out invitations you declined, and knows who else was invited.";
+      const steps = el("details", { className: "more" },
           el("summary", { textContent: "How to get a client ID and secret" }),
           el("ol", {},
             el("li", {}, "Open ", el("a", { href: "https://console.cloud.google.com/projectcreate", target: "_blank", rel: "noopener", textContent: "console.cloud.google.com/projectcreate" }), " and create a project. Any name will do."),
@@ -1523,7 +1521,27 @@ function calendarPanel(changed) {
             el("li", {}, "Open ", el("a", { href: "https://console.cloud.google.com/auth/overview", target: "_blank", rel: "noopener", textContent: "Google Auth Platform" }), " and press Get started. App name: Limitful. Audience: External. Use your own email address for both contacts."),
             el("li", { textContent: "Under Audience, press Publish app. Left in “Testing”, Google ends the sign-in after seven days." }),
             el("li", { textContent: "Under Clients, press Create client. Application type: Desktop app. Copy the client ID and the client secret into the fields above." }),
-            el("li", { textContent: `Press Connect Google Calendar. Google warns that it has not verified the app, because it is your own: choose Advanced, then “Go to Limitful”, and tick both calendar boxes. Google then sends the browser back to ${address}, which is this computer.` }))));
+            el("li", { textContent: `Press Connect Google Calendar. Google warns that it has not verified the app, because it is your own: choose Advanced, then “Go to Limitful”, and tick both calendar boxes. Google then sends the browser back to ${address}, which is this computer.` })));
+      if (one) {
+        parts.push(
+          el("p", { textContent: `${about} The sign-in goes straight from this computer to Google and is kept here; nothing passes through anyone else's servers.` }),
+          ...(g.error ? [failed(g.error)] : []),
+          el("div", { className: "row" }, one),
+          el("p", { className: "small", textContent: "Tick both calendar boxes on Google's page. If Google says it has not verified the app, choose Advanced, then “Go to Limitful”." }),
+          google.problem,
+          el("details", { className: "more" },
+            el("summary", { textContent: "Use your own Google client instead" }),
+            el("p", { className: "small", textContent: "Google asks every app for a client ID. Limitful has one; with your own, Google sees your project and not Limitful's." }),
+            idBox, secretBox, el("div", { className: "row" }, go), steps));
+      } else {
+        parts.push(
+          el("p", { textContent: `${about} Google asks every app for a client ID; this one is your own, so nothing passes through anyone else's servers. Setting it up takes about five minutes, once.` }),
+          ...(g.error ? [failed(g.error)] : []),
+          idBox, secretBox,
+          el("div", { className: "row" }, go),
+          google.problem,
+          steps);
+      }
     }
 
     // Any other calendar, by its private link.

@@ -296,8 +296,8 @@ def test_google_calendar_from_sign_in_to_disconnect(site, tmp_path, monkeypatch)
     store.db.execute("UPDATE conversations SET end_ms = ? WHERE id = 1", (T0 + 20 * MIN,))
     store.db.commit()
     store.close()
-    assert _calendar(site)["google"] == {"configured": False, "connected": False, "account": None, "events": 0,
-                                         "checked": None, "error": None}
+    assert _calendar(site)["google"] == {"configured": False, "built_in": False, "connected": False, "account": None,
+                                         "events": 0, "checked": None, "error": None}
 
     asked = _sign_in(site)
     assert asked["client_id"] == CLIENT["client_id"] and asked["response_type"] == "code"
@@ -346,8 +346,8 @@ def test_google_calendar_from_sign_in_to_disconnect(site, tmp_path, monkeypatch)
 
     status, _h, body = site("/api/google", JSON, b'{"action": "disconnect"}')
     gone = json.loads(body)
-    assert status == 200 and gone["google"] == {"configured": False, "connected": False, "account": None, "events": 0,
-                                                "checked": None, "error": None}
+    assert status == 200 and gone["google"] == {"configured": False, "built_in": False, "connected": False,
+                                                "account": None, "events": 0, "checked": None, "error": None}
     assert google.revoked == ["made-up-refresh"] and config.google_calendar() == {}
     assert gone["events"] == 3  # the linked calendar is untouched
 
@@ -376,3 +376,28 @@ def test_google_sign_in_that_is_refused_or_incomplete(site, monkeypatch):  # noq
     state = _sign_in(site)["state"]
     site(f"/api/google/callback?state={state}&code=the-code")
     assert "does not recognise" in _calendar(site)["google"]["error"]
+
+
+def test_sign_in_with_google_needs_no_client_once_limitful_has_its_own(site, monkeypatch):  # noqa: F811
+    google = Google(monkeypatch)
+    assert site("/api/google", JSON, b"{}")[0] == 400  # nothing to sign in with yet
+    monkeypatch.setattr(google_calendar, "BUILT_IN_CLIENT_ID", "9999-limitful.apps.googleusercontent.com")
+    monkeypatch.setattr(google_calendar, "BUILT_IN_CLIENT_SECRET", "made-up-built-in-secret")
+    assert _calendar(site)["google"]["built_in"] is True
+
+    asked = json.loads(site("/api/google", JSON, b"{}")[2])
+    query = {k: v[0] for k, v in parse_qs(urlparse(asked["url"]).query).items()}
+    assert query["client_id"] == "9999-limitful.apps.googleusercontent.com"
+    site(f"/api/google/callback?state={query['state']}&code=the-code")
+    now = _calendar(site)["google"]
+    assert (now["connected"], now["configured"], now["account"]) == (True, False, "me@example.com")
+    assert google.asked[0][1]["client_id"] == "9999-limitful.apps.googleusercontent.com"
+    # Only the sign-in is saved: the built-in client stays in the code, so a later one replaces it.
+    assert set(config.google_calendar()) == {"refresh_token", "account"}
+    assert json.loads(site("/api/calendar", JSON, b'{"action": "refresh"}')[2])["google"]["error"] is None
+
+    # A client of the user's own still wins over the built-in one.
+    state = _sign_in(site)["state"]
+    site(f"/api/google/callback?state={state}&code=mine")
+    assert [form["client_id"] for path, form, _a in google.asked if path == "/token"][-1] == CLIENT["client_id"]
+    assert _calendar(site)["google"]["configured"] is True

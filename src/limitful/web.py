@@ -322,10 +322,14 @@ class Library:
         """What Settings shows. Links, tokens and secrets never leave the server."""
         from . import events
 
+        from . import google_calendar
+
         source, google = config.calendar(), config.google_calendar()
         counts = self._with_store(lambda store: (store.event_count("link"), store.event_count("google")))
         return {"connected": bool(source), "hint": events.hint(source), "events": counts[0], **self._calendar,
                 "google": {"configured": bool(google.get("client_id") and google.get("client_secret")),
+                           # Whether Limitful has a client of its own, so signing in needs no setup.
+                           "built_in": bool(google_calendar.client({})),
                            "connected": bool(google.get("refresh_token")), "account": google.get("account"),
                            "events": counts[1], **self._google}}
 
@@ -363,22 +367,26 @@ class Library:
     def google_start(self, client_id: str | None, client_secret: str | None) -> dict:
         """Begin signing in to Google: returns the address of Google's page to open.
 
-        The client ID and secret are the user's own, from the Google Cloud console. Left
-        out, the saved ones are used (to connect again).
+        A client ID and secret, when given, are the user's own from the Google Cloud console
+        and are saved. Left out, the saved ones are used, or else Limitful's own client.
         """
         from . import google_calendar
 
         saved = config.google_calendar()
-        client_id = (client_id or "").strip() or saved.get("client_id", "")
-        client_secret = (client_secret or "").strip() or saved.get("client_secret", "")
-        if not client_id.endswith(".apps.googleusercontent.com"):
-            raise ValueError("The client ID should end in .apps.googleusercontent.com.")
-        if not client_secret:
-            raise ValueError("Paste the client secret too.")
-        if (client_id, client_secret) != (saved.get("client_id"), saved.get("client_secret")):
-            config.update(google_calendar={"client_id": client_id, "client_secret": client_secret})
-            self._with_store(lambda store: store.replace_events([], "google"))
-        url, state, verifier = google_calendar.sign_in(client_id, self._google_redirect())
+        client_id, client_secret = (client_id or "").strip(), (client_secret or "").strip()
+        if client_id or client_secret:
+            if not client_id.endswith(".apps.googleusercontent.com"):
+                raise ValueError("The client ID should end in .apps.googleusercontent.com.")
+            if not client_secret:
+                raise ValueError("Paste the client secret too.")
+            if (client_id, client_secret) != (saved.get("client_id"), saved.get("client_secret")):
+                saved = {"client_id": client_id, "client_secret": client_secret}
+                config.update(google_calendar=saved)
+                self._with_store(lambda store: store.replace_events([], "google"))
+        client = google_calendar.client(saved)
+        if not client:
+            raise ValueError("Paste a client ID and secret first.")
+        url, state, verifier = google_calendar.sign_in(client[0], self._google_redirect())
         self._google_pending = (state, verifier)
         self._google.update(error=None)
         return {"url": url}
@@ -395,8 +403,10 @@ class Library:
             if problem or not code:
                 raise events.CalendarError("Google's page was closed without allowing access" if problem == "access_denied"
                                            else f"Google did not allow it ({problem or 'no code'})")
-            token = google_calendar.exchange(saved.get("client_id", ""), saved.get("client_secret", ""),
-                                             code, pending[1], self._google_redirect())
+            client = google_calendar.client(saved)
+            if not client:
+                raise events.CalendarError("there is no client to sign in with. Connect again")
+            token = google_calendar.exchange(*client, code, pending[1], self._google_redirect())
             config.update(google_calendar=dict(saved, refresh_token=token))
             self._google_read()
         except events.CalendarError as err:
@@ -407,8 +417,11 @@ class Library:
         from . import events, google_calendar
 
         saved = config.google_calendar()
+        client = google_calendar.client(saved)
+        if not client:
+            raise events.CalendarError("there is no client to sign in with. Connect again")
         try:
-            access = google_calendar.access_token(saved["client_id"], saved["client_secret"], saved["refresh_token"])
+            access = google_calendar.access_token(*client, saved["refresh_token"])
             lo, hi = self._with_store(events.window)
             account, found = google_calendar.read(access, lo, hi)
         except google_calendar.SignInExpired:

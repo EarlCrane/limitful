@@ -27,12 +27,27 @@ API = "https://www.googleapis.com/calendar/v3"
 # Read-only, and nothing but calendars: which ones there are, and their events.
 SCOPES = ("https://www.googleapis.com/auth/calendar.calendarlist.readonly",
           "https://www.googleapis.com/auth/calendar.events.readonly")
+# Limitful's own client, for "Sign in with Google" with nothing to set up. Empty until the
+# project has one; until then (and for anyone who prefers it) a user brings their own.
+# Google treats a Desktop app's secret as public: it only names the app, and the sign-in is
+# protected by PKCE and by Google sending the answer to this computer alone.
+BUILT_IN_CLIENT_ID = ""
+BUILT_IN_CLIENT_SECRET = ""
 TIMEOUT_S = 20
 MAX_PAGES = 40  # of 2,500 events each, per calendar
 
 
 class SignInExpired(CalendarError):
     """Google no longer accepts the saved sign-in; the user has to connect again."""
+
+
+def client(saved: dict) -> tuple[str, str] | None:
+    """The client to sign in with: the user's own if they saved one, else Limitful's, else none."""
+    if saved.get("client_id") and saved.get("client_secret"):
+        return saved["client_id"], saved["client_secret"]
+    if BUILT_IN_CLIENT_ID and BUILT_IN_CLIENT_SECRET:
+        return BUILT_IN_CLIENT_ID, BUILT_IN_CLIENT_SECRET
+    return None
 
 
 def sign_in(client_id: str, redirect_uri: str) -> tuple[str, str, str]:
