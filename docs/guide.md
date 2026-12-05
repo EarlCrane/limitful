@@ -114,9 +114,11 @@ what writes them, under Settings, Summaries:
 - **Claude**: paste an Anthropic API key, or leave the field empty to use the
   `ANTHROPIC_API_KEY` environment variable or an `ant auth login` sign-in.
   The text of each conversation is sent to Anthropic; audio is not.
-- **Ollama**: a model running on your own machine (`llama3.1` by default), so
-  nothing leaves it. Run `ollama pull llama3.1` first; Settings checks that
-  Ollama is running and has the model before saving the choice. Tried on the
+- **Ollama**: a model served by Ollama (`llama3.1` at
+  `http://localhost:11434` by default). Settings lets you enter another model
+  and server URL; it checks that the server is running and has the model before
+  saving the choice. Conversation text is sent to that server, so a remote
+  Ollama server receives it. Run `ollama pull <model>` first. Tried on the
   made-up demo conversations, it took about seven seconds each and wrote
   usable titles and summaries, but suggested three times as many reminders as
   Claude and got some details wrong.

@@ -17,9 +17,11 @@ import urllib.error
 import urllib.request
 from typing import Protocol
 
+from . import config
+
 CLAUDE_MODEL = "claude-opus-5-5"
-OLLAMA_MODEL = "llama3.1"
-OLLAMA_HOST = "http://localhost:11434"
+OLLAMA_MODEL = config.DEFAULT_OLLAMA_MODEL
+OLLAMA_HOST = config.DEFAULT_OLLAMA_HOST
 
 MAX_TITLE = 120
 MAX_SUMMARY_POINTS = 5
@@ -436,9 +438,10 @@ def check_claude(api_key: str | None = None, model: str = CLAUDE_MODEL) -> None:
         raise DigestError(f"not signed in to Anthropic ({err})") from None
 
 
-def make_summarizer(provider: str, model: str | None = None, api_key: str | None = None) -> Summarizer:
+def make_summarizer(provider: str, model: str | None = None, api_key: str | None = None,
+                    ollama_host: str = OLLAMA_HOST) -> Summarizer:
     if provider == "claude":
         return ClaudeSummarizer(model or CLAUDE_MODEL, api_key)
     if provider == "ollama":
-        return OllamaSummarizer(model or OLLAMA_MODEL)
+        return OllamaSummarizer(model or OLLAMA_MODEL, ollama_host)
     raise ValueError(f"unknown provider {provider!r}; use claude or ollama")
