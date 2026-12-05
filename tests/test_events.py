@@ -302,6 +302,7 @@ def test_google_calendar_from_sign_in_to_disconnect(site, tmp_path, monkeypatch)
     asked = _sign_in(site)
     assert asked["client_id"] == CLIENT["client_id"] and asked["response_type"] == "code"
     assert asked["scope"].split() == list(google_calendar.SCOPES) and asked["code_challenge_method"] == "S256"
+    assert (asked["access_type"], asked["prompt"]) == ("offline", "consent")  # so a Web application client works too
     assert asked["redirect_uri"].startswith("http://127.0.0.1:") and asked["redirect_uri"].endswith("/api/google/callback")
     assert _calendar(site)["google"]["configured"] is True and not google.asked  # nothing sent to Google yet
 

@@ -62,6 +62,9 @@ def sign_in(client_id: str, redirect_uri: str) -> tuple[str, str, str]:
         "client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code",
         "scope": " ".join(SCOPES), "state": state,
         "code_challenge": challenge, "code_challenge_method": "S256",
+        # A Desktop app client always gets a lasting sign-in. A Web application client only
+        # does when asked like this, so both kinds work.
+        "access_type": "offline", "prompt": "consent",
     }), state, verifier
 
 
@@ -101,7 +104,7 @@ def exchange(client_id: str, client_secret: str, code: str, verifier: str, redir
                              "redirect_uri": redirect_uri})
     token = said.get("refresh_token")
     if not token:
-        raise CalendarError("Google did not give a lasting sign-in. Use a client of the type Desktop app")
+        raise CalendarError("Google did not give a lasting sign-in. Connect again")
     granted = set(str(said.get("scope") or "").split())
     if not set(SCOPES) <= granted:
         raise CalendarError("the calendar boxes were left unticked on Google's page. Connect again and tick both")
