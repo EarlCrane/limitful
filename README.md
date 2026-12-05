@@ -87,7 +87,10 @@ Two choices in Settings send data out, and both are off until you make them:
 On the command line, a flag or an environment variable makes the same choice for one run,
 and the `score-speakers` experiment sends the audio of the imported conversations it measures to Deepgram.
 
-API keys are kept in `~/.config/limitful/config.json`, readable only by you.
+Connecting a calendar downloads its events from Google, or from the address of the link you paste.
+Nothing from your Lifelog is sent there, and calendar events are not sent to Anthropic or Deepgram.
+
+API keys, the calendar link and the Google sign-in are kept in `~/.config/limitful/config.json`, readable only by you.
 Models are downloaded on first use from Hugging Face and GitHub.
 
 ## Status
