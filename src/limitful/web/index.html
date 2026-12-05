@@ -3166,6 +3166,13 @@ async function showSettings() {
     : "Optional. Leave it empty to use your sign-in from the Anthropic command-line tool (ant auth login). A key is kept on this computer in ~/.config/limitful/config.json and sent only to Anthropic." });
   const forget = el("button", { className: "pill", textContent: "Remove saved key", hidden: !now.has_key });
   const keyBox = el("div", { className: "key" }, el("label", { htmlFor: "key", textContent: "Anthropic API key" }), key, keyHelp);
+  const ollamaModel = el("input", { type: "text", id: "ollamaModel", value: now.ollama_model, autocomplete: "off", spellcheck: false });
+  const ollamaHost = el("input", { type: "url", id: "ollamaHost", value: now.ollama_host, autocomplete: "url", spellcheck: false });
+  const ollamaBox = el("div", { className: "key" },
+    el("label", { htmlFor: "ollamaModel", textContent: "Ollama model" }), ollamaModel,
+    el("small", { textContent: "Enter an installed model name, such as llama3.1 or qwen2.5:7b." }),
+    el("label", { htmlFor: "ollamaHost", textContent: "Ollama URL" }), ollamaHost,
+    el("small", { textContent: "The Ollama server address, for example http://localhost:11434. Conversation text is sent to this server." }));
   // The page is drawn again after a save, so the note is found by name to say how it went.
   const note = el("p", { className: "note", role: "status", id: "summariesNote" });
   const tell = (text, failed) => { note.textContent = text; note.classList.toggle("failed", Boolean(failed)); };
@@ -3178,18 +3185,23 @@ async function showSettings() {
     choice("", "Off", "Conversations recorded from the pendant keep their opening words as a title."),
     choice("claude", "Claude", `Best results, using ${now.claude_model}. The text of each conversation is sent to Anthropic, and usage is billed to your Anthropic account.`),
     keyBox,
-    choice("ollama", "Ollama", `Runs on this computer with the ${now.ollama_model} model, so nothing leaves it. Weaker, and Ollama must be running.`));
-  const showKey = () => { keyBox.hidden = picked() !== "claude"; };
-  options.addEventListener("change", showKey);
+    choice("ollama", "Ollama", `Sends conversation text to ${now.ollama_host} to run ${now.ollama_model}. With localhost, it stays on this computer.`),
+    ollamaBox);
+  const showProviderSettings = () => {
+    keyBox.hidden = picked() !== "claude";
+    ollamaBox.hidden = picked() !== "ollama";
+  };
+  options.addEventListener("change", showProviderSettings);
+  showProviderSettings();
 
   const send = async (body, done) => {
     save.disabled = true;
-    tell(body.provider === "claude" ? "Checking with Anthropic…" : "Saving…");
+    tell(body.provider === "claude" ? "Checking with Anthropic…" : body.provider === "ollama" ? "Checking with Ollama…" : "Saving…");
     try { await post("/api/settings", body); await showSettings(); $("summariesNote").textContent = done; }
     catch (err) { tell(`Could not save. ${sentence(err.message)}`, true); save.disabled = false; }
   };
   save.addEventListener("click", () => {
-    const body = { provider: picked() };
+    const body = { provider: picked(), ollama_model: ollamaModel.value, ollama_host: ollamaHost.value };
     if (key.value.trim()) body.api_key = key.value.trim();
     send(body, "Settings saved.");
   });
