@@ -48,10 +48,17 @@ _updating = threading.Lock()
 
 def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _KEEP,
            transcriber: Any = _KEEP, deepgram_api_key: Any = _KEEP,
-           voice_memos: Any = _KEEP, voice_memos_since: Any = _KEEP, calendar: Any = _KEEP) -> dict:
+           voice_memos: Any = _KEEP, voice_memos_since: Any = _KEEP, calendar: Any = _KEEP,
+           google_calendar: Any = _KEEP) -> dict:
     """Change the given settings and return the result. `None` clears a setting."""
     with _updating:  # two requests saving at once must not undo each other
         settings = _update(provider, api_key, led_brightness, transcriber, deepgram_api_key)
+        if google_calendar is not _KEEP:
+            if google_calendar:
+                settings["google_calendar"] = dict(google_calendar)
+            else:
+                settings.pop("google_calendar", None)
+            save(settings)
         if voice_memos is not _KEEP or voice_memos_since is not _KEEP or calendar is not _KEEP:
             if voice_memos is not _KEEP:
                 settings["voice_memos"] = bool(voice_memos)
@@ -125,3 +132,10 @@ def calendar() -> str | None:
     """The private calendar link (or .ics file) events are read from. It works like a password."""
     saved = load().get("calendar")
     return saved if isinstance(saved, str) and saved else None
+
+
+def google_calendar() -> dict:
+    """The Google sign-in: the user's own client_id and client_secret, and once connected the
+    refresh_token and account. All of it is kept like a key."""
+    saved = load().get("google_calendar")
+    return {k: v for k, v in saved.items() if isinstance(v, str) and v} if isinstance(saved, dict) else {}

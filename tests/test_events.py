@@ -152,7 +152,9 @@ def _calendar(site):  # noqa: F811
 
 
 def test_connect_a_calendar_from_the_page(site, tmp_path):  # noqa: F811
-    assert _calendar(site) == {"connected": False, "hint": None, "events": 0, "checked": None, "error": None}
+    start = _calendar(site)
+    assert {k: start[k] for k in ("connected", "hint", "events", "checked", "error")} == {
+        "connected": False, "hint": None, "events": 0, "checked": None, "error": None}
     assert json.loads(site("/api/conversations/2026-11-13")[2])[0]["event"] is None
     # The conversation in the fixture lasts two seconds; make it a real visit to the dentist.
     store = Store(tmp_path)
@@ -193,3 +195,184 @@ def test_a_wrong_calendar_link_is_refused_and_nothing_saved(site, tmp_path):  # 
     assert site("/api/calendar", JSON, b'{"link": 7}')[0] == 400
     assert site("/api/calendar", dict(JSON, Host="evil.example"), b'{"link": ""}')[0] == 403
     assert config.calendar() is None and _calendar(site)["connected"] is False
+
+
+# --- Google Calendar, against a stand-in for Google ---------------------------------
+
+from urllib.parse import parse_qs, urlparse  # noqa: E402
+
+from limitful import google_calendar  # noqa: E402
+
+CLIENT = {"client_id": "1234-abc.apps.googleusercontent.com", "client_secret": "made-up-client-secret"}
+
+
+class Google:
+    """Answers the handful of addresses the app calls, and remembers what it was asked."""
+
+    def __init__(self, monkeypatch):
+        self.asked, self.revoked, self.refuse = [], [], None
+        self.granted = " ".join(google_calendar.SCOPES)
+        self.calendars = [
+            {"id": "me@example.com", "primary": True, "selected": True, "accessRole": "owner"},
+            {"id": "team@group.calendar.google.com", "selected": True, "accessRole": "reader"},
+            {"id": "unticked@group.calendar.google.com", "accessRole": "reader"},
+            {"id": "busy-only@example.com", "selected": True, "accessRole": "freeBusyReader"},
+        ]
+        zone = datetime(2026, 11, 13, 9).astimezone().strftime("%z")
+        zone = f"{zone[:3]}:{zone[3:]}"
+        self.events = {
+            "me@example.com": [
+                {"summary": "Dentist ", "location": "Mill Lane", "status": "confirmed",
+                 "start": {"dateTime": f"2026-11-13T09:00:00{zone}"}, "end": {"dateTime": f"2026-11-13T09:30:00{zone}"},
+                 "attendees": [{"email": "me@example.com", "self": True, "responseStatus": "accepted"},
+                               {"email": "ruiz@example.com", "displayName": "Dr. Ruiz"},
+                               {"email": "room-2@example.com", "resource": True}]},
+                {"summary": "Turned down", "start": {"dateTime": f"2026-11-13T09:00:00{zone}"},
+                 "end": {"dateTime": f"2026-11-13T09:30:00{zone}"},
+                 "attendees": [{"email": "me@example.com", "self": True, "responseStatus": "declined"}]},
+                {"summary": "Holiday", "start": {"date": "2026-11-13"}, "end": {"date": "2026-11-14"}},
+            ],
+            "team@group.calendar.google.com": [
+                {"summary": "Team lunch", "start": {"dateTime": "2026-11-14T12:00:00Z"}, "end": {"dateTime": "2026-11-14T13:00:00Z"}},
+            ],
+        }
+        self.real = urllib.request.urlopen
+        monkeypatch.setattr(google_calendar.urllib.request, "urlopen", self.answer)
+
+    def answer(self, request, timeout=None):
+        url = urlparse(request.full_url)
+        if url.hostname == "127.0.0.1":
+            return self.real(request)  # the test's own requests to the app
+        assert url.scheme == "https" and url.hostname.endswith(("googleapis.com", "google.com"))
+        form = {k: v[0] for k, v in parse_qs((request.data or b"").decode()).items()}
+        query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        self.asked.append((url.path, form or query, request.get_header("Authorization")))
+        if self.refuse and url.path == "/token":
+            raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", {}, _Body({"error": self.refuse}))
+        if url.path == "/token" and form["grant_type"] == "authorization_code":
+            return _Body({"access_token": "made-up-access", "refresh_token": "made-up-refresh", "scope": self.granted})
+        if url.path == "/token":
+            return _Body({"access_token": "made-up-access"})
+        if url.path == "/revoke":
+            self.revoked.append(query["token"])
+            return _Body({})
+        if url.path == "/calendar/v3/users/me/calendarList":
+            return _Body({"items": self.calendars})
+        calendar = url.path.split("/calendars/")[1].removesuffix("/events").replace("%40", "@")
+        items = self.events[calendar]
+        if calendar == "me@example.com" and "pageToken" not in query:  # hand the first calendar over in two pages
+            return _Body({"items": items[:1], "nextPageToken": "second"})
+        return _Body({"items": items[1:] if query.get("pageToken") else items})
+
+
+class _Body:
+    def __init__(self, payload):
+        self.payload = json.dumps(payload).encode()
+
+    def read(self, *_size):
+        return self.payload
+
+    def close(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _sign_in(site):  # noqa: F811
+    """Press Connect, and come back from Google's page as the browser would."""
+    status, _h, body = site("/api/google", JSON, json.dumps(CLIENT).encode())
+    assert status == 200
+    asked = {k: v[0] for k, v in parse_qs(urlparse(json.loads(body)["url"]).query).items()}
+    return asked
+
+
+def test_google_calendar_from_sign_in_to_disconnect(site, tmp_path, monkeypatch):  # noqa: F811
+    google = Google(monkeypatch)
+    store = Store(tmp_path)
+    store.db.execute("UPDATE conversations SET end_ms = ? WHERE id = 1", (T0 + 20 * MIN,))
+    store.db.commit()
+    store.close()
+    assert _calendar(site)["google"] == {"configured": False, "connected": False, "account": None, "events": 0,
+                                         "checked": None, "error": None}
+
+    asked = _sign_in(site)
+    assert asked["client_id"] == CLIENT["client_id"] and asked["response_type"] == "code"
+    assert asked["scope"].split() == list(google_calendar.SCOPES) and asked["code_challenge_method"] == "S256"
+    assert asked["redirect_uri"].startswith("http://127.0.0.1:") and asked["redirect_uri"].endswith("/api/google/callback")
+    assert _calendar(site)["google"]["configured"] is True and not google.asked  # nothing sent to Google yet
+
+    # An answer with the wrong state is not ours, and uses the sign-in up.
+    site("/api/google/callback?state=forged&code=abc")
+    assert "not for a sign-in started here" in _calendar(site)["google"]["error"] and not google.asked
+
+    asked = _sign_in(site)
+    status, _h, body = site(f"/api/google/callback?state={asked['state']}&code=the-code")
+    assert status == 200 and b"<html" in body.lower()  # sent back to the page
+    path, form, _auth = google.asked[0]
+    assert path == "/token" and form["code"] == "the-code" and form["redirect_uri"] == asked["redirect_uri"]
+    assert form["client_secret"] == CLIENT["client_secret"] and len(form["code_verifier"]) >= 43
+    assert all(auth == "Bearer made-up-access" for path, _f, auth in google.asked if path.startswith("/calendar/"))
+    assert not any("unticked" in path or "busy-only" in path for path, _f, _a in google.asked)
+    now = _calendar(site)["google"]
+    assert (now["connected"], now["account"], now["events"], now["error"]) == (True, "me@example.com", 2, None)
+    saved = config.google_calendar()
+    assert saved["refresh_token"] == "made-up-refresh"
+    whole = site("/api/calendar")[2].decode() + site("/api/settings")[2].decode()
+    assert not any(secret in whole for secret in ("made-up-refresh", "made-up-access", CLIENT["client_secret"]))
+    (talk,) = json.loads(site("/api/conversations/2026-11-13")[2])
+    assert talk["event"] == {"title": "Dentist", "start": at(13, 9), "end": at(13, 9, 30), "location": "Mill Lane",
+                             "people": ["Dr. Ruiz"]}
+
+    # A calendar link can be connected as well; each keeps its own events.
+    file = tmp_path / "work.ics"
+    file.write_bytes(CALENDAR)
+    both = json.loads(site("/api/calendar", JSON, json.dumps({"link": str(file)}).encode())[2])
+    assert (both["events"], both["google"]["events"]) == (3, 2)
+
+    # Google ends the sign-in (seven days, for a project left in Testing): say so, keep the events.
+    google.refuse = "invalid_grant"
+    after = json.loads(site("/api/calendar", JSON, b'{"action": "refresh"}')[2])["google"]
+    assert (after["connected"], after["configured"], after["events"]) == (False, True, 2)
+    assert "Connect again" in after["error"]
+    google.refuse = None
+    asked = json.loads(site("/api/google", JSON, b"{}")[2])  # the saved client ID and secret are enough
+    state = parse_qs(urlparse(asked["url"]).query)["state"][0]
+    site(f"/api/google/callback?state={state}&code=again")
+    assert _calendar(site)["google"]["connected"] is True
+
+    status, _h, body = site("/api/google", JSON, b'{"action": "disconnect"}')
+    gone = json.loads(body)
+    assert status == 200 and gone["google"] == {"configured": False, "connected": False, "account": None, "events": 0,
+                                                "checked": None, "error": None}
+    assert google.revoked == ["made-up-refresh"] and config.google_calendar() == {}
+    assert gone["events"] == 3  # the linked calendar is untouched
+
+
+def test_google_sign_in_that_is_refused_or_incomplete(site, monkeypatch):  # noqa: F811
+    google = Google(monkeypatch)
+    assert site("/api/google", JSON, b'{"client_id": "nonsense", "client_secret": "x"}')[0] == 400
+    assert site("/api/google", JSON, json.dumps(dict(CLIENT, client_secret="")).encode())[0] == 400
+    assert site("/api/google", JSON, b'{"client_id": 7}')[0] == 400
+    assert site("/api/google", dict(JSON, Host="evil.example"), json.dumps(CLIENT).encode())[0] == 403
+    assert config.google_calendar() == {}
+
+    state = _sign_in(site)["state"]
+    site(f"/api/google/callback?state={state}&error=access_denied")
+    now = _calendar(site)["google"]
+    assert now["connected"] is False and "without allowing access" in now["error"] and not google.asked
+
+    google.granted = google_calendar.SCOPES[0]  # one box left unticked on Google's page
+    state = _sign_in(site)["state"]
+    site(f"/api/google/callback?state={state}&code=the-code")
+    now = _calendar(site)["google"]
+    assert now["connected"] is False and "tick both" in now["error"]
+    assert "refresh_token" not in config.google_calendar()
+
+    google.refuse = "invalid_client"
+    state = _sign_in(site)["state"]
+    site(f"/api/google/callback?state={state}&code=the-code")
+    assert "does not recognise" in _calendar(site)["google"]["error"]

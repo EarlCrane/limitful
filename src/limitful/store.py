@@ -168,6 +168,7 @@ _MIGRATIONS = [
     ("utterances", "speaker_group", "TEXT"),
     # A conversation's notes, once written: JSON [{"text", "line": utterance id or null}].
     ("conversations", "notes", "TEXT"),
+    ("events", "source", "TEXT"),  # which calendar it came from: link or google
 ]
 
 # A hosted service's speaker numbers only hold within one request, so recordings
@@ -1322,16 +1323,16 @@ class Store:
     def first_line_ms(self) -> int | None:
         return self.db.execute("SELECT MIN(start_ms) FROM utterances").fetchone()[0]
 
-    def replace_events(self, events: list[Event]) -> None:
-        """Swap the stored copy of the calendar for a fresh one, all at once."""
+    def replace_events(self, events: list[Event], source: str) -> None:
+        """Swap the stored copy of one calendar (link or google) for a fresh one, all at once."""
         with self.db:
-            self.db.execute("DELETE FROM events")
+            self.db.execute("DELETE FROM events WHERE source = ? OR source IS NULL", (source,))
             self.db.executemany(
-                "INSERT INTO events (start_ms, end_ms, title, location, people) VALUES (?, ?, ?, ?, ?)",
-                [(e.start_ms, e.end_ms, e.title, e.location, json.dumps(list(e.people))) for e in events])
+                "INSERT INTO events (start_ms, end_ms, title, location, people, source) VALUES (?, ?, ?, ?, ?, ?)",
+                [(e.start_ms, e.end_ms, e.title, e.location, json.dumps(list(e.people)), source) for e in events])
 
-    def event_count(self) -> int:
-        return self.db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+    def event_count(self, source: str) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM events WHERE COALESCE(source, 'link') = ?", (source,)).fetchone()[0]
 
     def events_between(self, lo_ms: int, hi_ms: int) -> list[Event]:
         """Events with any part between two moments."""

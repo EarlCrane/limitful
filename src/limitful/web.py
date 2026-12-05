@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -123,6 +124,8 @@ class Library:
         self._auto_thread: threading.Thread | None = None
         # The calendar: when it was last read (ms) and what went wrong, if anything.
         self._calendar: dict = {"checked": None, "error": None}
+        self._google: dict = {"checked": None, "error": None}
+        self._google_pending: tuple[str, str] | None = None  # a sign-in under way: (state, verifier)
 
     def import_export(self, stream, length: int) -> dict:
         """Save an uploaded export zip, import it, then start linking speakers."""
@@ -312,15 +315,24 @@ class Library:
         return (f"Added {found.added} Voice Memo{'' if found.added == 1 else 's'}: "
                 f"{lines} line{'' if lines == 1 else 's'} of speech.")
 
-    # --- the calendar, so a conversation can say which meeting it was -------------------
+    # --- calendars, so a conversation can say which meeting it was ----------------------
+    # Two ways in: a private .ics link, and Google's own sign-in. Either or both.
 
     def calendar(self) -> dict:
-        """What Settings shows. The link itself never leaves the server: it works like a password."""
+        """What Settings shows. Links, tokens and secrets never leave the server."""
         from . import events
 
-        source = config.calendar()
-        return {"connected": bool(source), "hint": events.hint(source),
-                "events": self._with_store(lambda store: store.event_count()), **self._calendar}
+        source, google = config.calendar(), config.google_calendar()
+        counts = self._with_store(lambda store: (store.event_count("link"), store.event_count("google")))
+        return {"connected": bool(source), "hint": events.hint(source), "events": counts[0], **self._calendar,
+                "google": {"configured": bool(google.get("client_id") and google.get("client_secret")),
+                           "connected": bool(google.get("refresh_token")), "account": google.get("account"),
+                           "events": counts[1], **self._google}}
+
+    @staticmethod
+    def _said(err: Exception) -> str:
+        text = f"{err}."
+        return text[0].upper() + text[1:]
 
     def set_calendar(self, source: str) -> dict:
         """Connect a calendar by its private link, or disconnect with an empty one.
@@ -332,7 +344,7 @@ class Library:
 
         if not source.strip():
             config.update(calendar=None)
-            self._with_store(lambda store: store.replace_events([]))
+            self._with_store(lambda store: store.replace_events([], "link"))
             self._calendar.update(checked=None, error=None)
             return self.calendar()
         try:
@@ -344,21 +356,109 @@ class Library:
         self._calendar.update(checked=int(time.time() * 1000), error=None)
         return self.calendar()
 
+    def _google_redirect(self) -> str:
+        # Google sends the browser back to this computer; nothing outside it can reach the address.
+        return f"http://127.0.0.1:{self.port or 4747}/api/google/callback"
+
+    def google_start(self, client_id: str | None, client_secret: str | None) -> dict:
+        """Begin signing in to Google: returns the address of Google's page to open.
+
+        The client ID and secret are the user's own, from the Google Cloud console. Left
+        out, the saved ones are used (to connect again).
+        """
+        from . import google_calendar
+
+        saved = config.google_calendar()
+        client_id = (client_id or "").strip() or saved.get("client_id", "")
+        client_secret = (client_secret or "").strip() or saved.get("client_secret", "")
+        if not client_id.endswith(".apps.googleusercontent.com"):
+            raise ValueError("The client ID should end in .apps.googleusercontent.com.")
+        if not client_secret:
+            raise ValueError("Paste the client secret too.")
+        if (client_id, client_secret) != (saved.get("client_id"), saved.get("client_secret")):
+            config.update(google_calendar={"client_id": client_id, "client_secret": client_secret})
+            self._with_store(lambda store: store.replace_events([], "google"))
+        url, state, verifier = google_calendar.sign_in(client_id, self._google_redirect())
+        self._google_pending = (state, verifier)
+        self._google.update(error=None)
+        return {"url": url}
+
+    def google_finish(self, state: str, code: str, problem: str) -> None:
+        """Google sent the browser back. Keep the sign-in and read the calendar; Settings says how it went."""
+        from . import events, google_calendar
+
+        pending, self._google_pending = self._google_pending, None
+        saved = config.google_calendar()
+        try:
+            if not pending or not state or not secrets.compare_digest(state, pending[0]):
+                raise events.CalendarError("that answer was not for a sign-in started here. Connect again")
+            if problem or not code:
+                raise events.CalendarError("Google's page was closed without allowing access" if problem == "access_denied"
+                                           else f"Google did not allow it ({problem or 'no code'})")
+            token = google_calendar.exchange(saved.get("client_id", ""), saved.get("client_secret", ""),
+                                             code, pending[1], self._google_redirect())
+            config.update(google_calendar=dict(saved, refresh_token=token))
+            self._google_read()
+        except events.CalendarError as err:
+            self._google.update(error=self._said(err))
+
+    def _google_read(self) -> None:
+        """Read Google Calendar and replace the stored copy of its events."""
+        from . import events, google_calendar
+
+        saved = config.google_calendar()
+        try:
+            access = google_calendar.access_token(saved["client_id"], saved["client_secret"], saved["refresh_token"])
+            lo, hi = self._with_store(events.window)
+            account, found = google_calendar.read(access, lo, hi)
+        except google_calendar.SignInExpired:
+            # The saved sign-in is dead: drop it, so Settings offers Connect again. The events stay.
+            config.update(google_calendar={k: v for k, v in saved.items() if k != "refresh_token"})
+            raise
+        self._with_store(lambda store: store.replace_events(found, "google"))
+        if account and account != saved.get("account"):
+            config.update(google_calendar=dict(config.google_calendar(), account=account))
+        self._google.update(checked=int(time.time() * 1000), error=None)
+
+    def google_disconnect(self) -> dict:
+        """Forget the Google sign-in, the client ID and secret, and the events copied from it."""
+        from . import events, google_calendar
+
+        token = config.google_calendar().get("refresh_token")
+        config.update(google_calendar=None)
+        self._with_store(lambda store: store.replace_events([], "google"))
+        self._google.update(checked=None, error=None)
+        self._google_pending = None
+        if token:
+            try:
+                google_calendar.revoke(token)
+            except events.CalendarError:
+                # Forgotten here either way; say how to finish the job on Google's side.
+                self._google.update(error="Disconnected here, but Google could not be told. To remove the "
+                                          "access there too, open myaccount.google.com/connections.")
+        return self.calendar()
+
     def refresh_calendar(self, every_s: float = 0) -> dict:
-        """Read the calendar again, unless it was read within the last `every_s` seconds.
+        """Read the calendars again, unless they were read within the last `every_s` seconds.
 
         A calendar that cannot be reached keeps the events already stored; Settings says why.
         """
         from . import events
 
-        source, now = config.calendar(), int(time.time() * 1000)
-        checked = self._calendar["checked"]
-        if source and not (every_s and checked and now - checked < every_s * 1000):
+        now = int(time.time() * 1000)
+        fresh = lambda state: bool(every_s and state["checked"] and now - state["checked"] < every_s * 1000)  # noqa: E731
+        source = config.calendar()
+        if source and not fresh(self._calendar):
             try:
                 self._with_store(lambda store: events.refresh(store, source))
                 self._calendar.update(checked=now, error=None)
             except events.CalendarError as err:
-                self._calendar["error"] = f"{err}."[0].upper() + f"{err}."[1:]
+                self._calendar["error"] = self._said(err)
+        if config.google_calendar().get("refresh_token") and not fresh(self._google):
+            try:
+                self._google_read()
+            except events.CalendarError as err:
+                self._google["error"] = self._said(err)
         return self.calendar()
 
     def _index_new_lines(self) -> bool:
@@ -1056,6 +1156,11 @@ def make_handler(library: Library):
                     return self._json(library.recordings())
                 if path == "/api/calendar":
                     return self._json(library.calendar())
+                if path == "/api/google/callback":
+                    # Where Google sends the browser after its sign-in page. Then back to Settings.
+                    asked = parse_qs(url.query)
+                    library.google_finish(*(asked.get(name, [""])[0] for name in ("state", "code", "error")))
+                    return self._send(HTTPStatus.FOUND, b"", "text/plain", {"Location": "/#settings/integrations"})
                 if path == "/api/pendant":
                     return self._json(library.pendant())
                 if path == "/api/upkeep":
@@ -1154,6 +1259,20 @@ def make_handler(library: Library):
                     if not isinstance(body.get("link"), str):
                         raise ValueError("send the calendar's link")
                     return self._json(library.set_calendar(body["link"]))
+                except (ValueError, OSError, sqlite3.Error) as err:
+                    return self._text(HTTPStatus.BAD_REQUEST, str(err))
+            if path == "/api/google":
+                # {"client_id": ..., "client_secret": ...} begins a sign-in and answers with Google's
+                # address to open; without them the saved ones are used. {"action": "disconnect"} ends it.
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 8192))
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(body, dict) or any(
+                            not isinstance(body.get(name, ""), str) for name in ("client_id", "client_secret")):
+                        raise ValueError("send the client ID and secret as text")
+                    if body.get("action") == "disconnect":
+                        return self._json(library.google_disconnect())
+                    return self._json(library.google_start(body.get("client_id"), body.get("client_secret")))
                 except (ValueError, OSError, sqlite3.Error) as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
             if path == "/api/voicememos/sync":

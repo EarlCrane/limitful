@@ -1450,52 +1450,117 @@ async function showWelcome(step = "start", fromSettings = false) {
   (steps[step] || steps.start)();
 }
 
-/* Settings, Integrations: a calendar, read through its private link, so each conversation can say
-   which meeting it was. The link is never sent back to the page. Fills itself in once loaded. */
+/* Settings, Integrations: calendars, so each conversation can say which meeting it was. Two ways
+   in: Google's own sign-in, and a private .ics link. Links, tokens and secrets are never sent
+   back to the page. Fills itself in once loaded. */
 let calendarNow = null;
 function calendarPanel(changed) {
   const node = el("div", { className: "panel" });
+  const read = (c) => `${c.events.toLocaleString()} event${c.events === 1 ? "" : "s"} since your Lifelog began${c.checked ? `, read ${shortDay.format(new Date(c.checked))}, ${clock.format(new Date(c.checked))}` : ""}. It is read again at each sync.`;
   function draw(c) {
     calendarNow = c;
     changed();
-    const problem = el("p", { className: "note", role: "status" });
-    const fail = (err) => { problem.textContent = sentence(err.message); problem.classList.add("failed"); };
-    const act = async (button, busy, body) => {
-      const was = button.textContent;
-      button.disabled = true; button.textContent = busy; problem.textContent = ""; problem.classList.remove("failed");
-      try { draw(await post("/api/calendar", body)); }
-      catch (err) { button.disabled = false; button.textContent = was; fail(err); }
+    // One note per calendar, and buttons that say what they are doing while they do it.
+    const section = () => {
+      const problem = el("p", { className: "note", role: "status" });
+      const act = async (button, busy, url, body, then = draw) => {
+        const was = button.textContent;
+        button.disabled = true; button.textContent = busy; problem.textContent = ""; problem.classList.remove("failed");
+        try { then(await post(url, body)); }
+        catch (err) { button.disabled = false; button.textContent = was; problem.textContent = sentence(err.message); problem.classList.add("failed"); }
+      };
+      return { problem, act };
     };
+    const failed = (text) => el("p", { className: "note failed", textContent: text });
+    const parts = [];
+
+    // Google Calendar.
+    const g = c.google, google = section();
+    const leave = (r) => { location.href = r.url; };  // Google's sign-in page; it sends the browser back here
+    parts.push(el("h2", {}, ...withIcon("day", "Google Calendar", 22)));
+    if (g.connected) {
+      const again = el("button", { className: "pill" }, ...withIcon("refresh", "Check now", 16));
+      again.addEventListener("click", () => google.act(again, "Checking…", "/api/calendar", { action: "refresh" }));
+      const off = el("button", { className: "pill danger", textContent: "Disconnect" });
+      off.addEventListener("click", () => google.act(off, "Disconnecting…", "/api/google", { action: "disconnect" }));
+      parts.push(
+        el("p", { className: "note", textContent: `Connected${g.account ? ` as ${g.account}` : ""}. ${read(g)}` }),
+        ...(g.error ? [failed(`The last check failed, so the events already here were kept. ${g.error}`)] : []),
+        el("div", { className: "row", style: "margin-top: 0.8rem" }, again, off),
+        el("p", { className: "small", textContent: "Limitful can only read: which calendars you have, and their events. Disconnecting tells Google to end the access, and forgets the sign-in, the client ID and secret, and the events copied here." }),
+        google.problem);
+    } else if (g.configured) {
+      const go = el("button", { className: "pill main", textContent: "Connect again" });
+      go.addEventListener("click", () => google.act(go, "Opening Google…", "/api/google", {}, leave));
+      const off = el("button", { className: "pill", textContent: "Forget the client ID and secret" });
+      off.addEventListener("click", () => google.act(off, "Forgetting…", "/api/google", { action: "disconnect" }));
+      parts.push(
+        ...(g.error ? [failed(g.error)] : []),
+        el("p", { className: "note", textContent: "Not connected. Your client ID and secret are saved, so connecting again only needs Google's sign-in page." }),
+        el("div", { className: "row", style: "margin-top: 0.8rem" }, go, off),
+        google.problem);
+    } else {
+      const field = (id, label, type, hint) => {
+        const input = el("input", { type, id, autocomplete: "off", spellcheck: false, style: "width: 100%; max-width: 34rem", placeholder: hint });
+        return [input, el("div", { className: "key", style: "margin-left: 0" }, el("label", { htmlFor: id, textContent: label }), input)];
+      };
+      const [id, idBox] = field("gid", "Client ID", "text", "…apps.googleusercontent.com");
+      const [secret, secretBox] = field("gsecret", "Client secret", "password", "GOCSPX-…");
+      const go = el("button", { className: "pill main", textContent: "Connect Google Calendar" });
+      go.addEventListener("click", () => google.act(go, "Opening Google…", "/api/google", { client_id: id.value.trim(), client_secret: secret.value.trim() }, leave));
+      const address = `http://127.0.0.1:${location.port || 4747}`;
+      parts.push(
+        el("p", { textContent: "Sign in on Google's own page and allow Limitful to read your calendars. It covers your main calendar and the others ticked in Google Calendar, leaves out invitations you declined, and knows who else was invited. Google asks every app for a client ID; this one is your own, so nothing passes through anyone else's servers. Setting it up takes about five minutes, once." }),
+        ...(g.error ? [failed(g.error)] : []),
+        idBox, secretBox,
+        el("div", { className: "row" }, go),
+        google.problem,
+        el("details", { className: "more" },
+          el("summary", { textContent: "How to get a client ID and secret" }),
+          el("ol", {},
+            el("li", {}, "Open ", el("a", { href: "https://console.cloud.google.com/projectcreate", target: "_blank", rel: "noopener", textContent: "console.cloud.google.com/projectcreate" }), " and create a project. Any name will do."),
+            el("li", {}, "With that project chosen, open ", el("a", { href: "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com", target: "_blank", rel: "noopener", textContent: "the Google Calendar API page" }), " and press Enable."),
+            el("li", {}, "Open ", el("a", { href: "https://console.cloud.google.com/auth/overview", target: "_blank", rel: "noopener", textContent: "Google Auth Platform" }), " and press Get started. App name: Limitful. Audience: External. Use your own email address for both contacts."),
+            el("li", { textContent: "Under Audience, press Publish app. Left in “Testing”, Google ends the sign-in after seven days." }),
+            el("li", { textContent: "Under Clients, press Create client. Application type: Desktop app. Copy the client ID and the client secret into the fields above." }),
+            el("li", { textContent: `Press Connect Google Calendar. Google warns that it has not verified the app, because it is your own: choose Advanced, then “Go to Limitful”, and tick both calendar boxes. Google then sends the browser back to ${address}, which is this computer.` }))));
+    }
+
+    // Any other calendar, by its private link.
+    const link = section();
+    parts.push(el("h2", {}, ...withIcon("link", "Calendar link", 22)));
     if (c.connected) {
       const again = el("button", { className: "pill" }, ...withIcon("refresh", "Check now", 16));
-      again.addEventListener("click", () => act(again, "Checking…", { action: "refresh" }));
+      again.addEventListener("click", () => link.act(again, "Checking…", "/api/calendar", { action: "refresh" }));
       const off = el("button", { className: "pill danger", textContent: "Disconnect" });
-      off.addEventListener("click", () => act(off, "Disconnecting…", { link: "" }));
-      node.replaceChildren(
-        el("p", { className: "note", textContent: `Connected to ${c.hint}. ${c.events.toLocaleString()} event${c.events === 1 ? "" : "s"} since your Lifelog began${c.checked ? `, read ${shortDay.format(new Date(c.checked))}, ${clock.format(new Date(c.checked))}` : ""}. It is read again at each sync.` }),
-        ...(c.error ? [el("p", { className: "note failed", textContent: `The last check failed, so the events already here were kept. ${c.error}` })] : []),
+      off.addEventListener("click", () => link.act(off, "Disconnecting…", "/api/calendar", { link: "" }));
+      parts.push(
+        el("p", { className: "note", textContent: `Connected to ${c.hint}. ${read(c)}` }),
+        ...(c.error ? [failed(`The last check failed, so the events already here were kept. ${c.error}`)] : []),
         el("div", { className: "row", style: "margin-top: 0.8rem" }, again, off),
         el("p", { className: "small", textContent: "Disconnecting forgets the link and deletes the events copied here. Your calendar is not touched." }),
-        problem);
-      return;
+        link.problem);
+    } else {
+      const input = el("input", { type: "password", id: "callink", autocomplete: "off", spellcheck: false, style: "width: 100%; max-width: 34rem", placeholder: "https://…/basic.ics" });
+      const connect = el("button", { className: "pill main", textContent: "Connect" });
+      const go = () => { if (input.value.trim()) link.act(connect, "Reading the calendar…", "/api/calendar", { link: input.value.trim() }); else input.focus(); };
+      connect.addEventListener("click", go);
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+      parts.push(
+        el("p", { textContent: "For iCloud, Outlook or any other calendar, or for Google without the setup above: paste the calendar's private .ics link. One calendar, with no way to tell which invitations you declined." }),
+        el("div", { className: "key", style: "margin-left: 0" },
+          el("label", { htmlFor: "callink", textContent: "Private calendar link (.ics)" }), input,
+          el("small", { textContent: "Anyone with this link can read your calendar, so it is kept like a key: on this computer in ~/.config/limitful/config.json, sent only to the calendar's own address, and never shown again." })),
+        el("div", { className: "row" }, connect),
+        link.problem,
+        el("details", { className: "more" },
+          el("summary", { textContent: "Where to find the link" }),
+          el("ul", {},
+            el("li", { textContent: "Google Calendar: Settings, pick the calendar under “Settings for my calendars”, Integrate calendar, “Secret address in iCal format”." }),
+            el("li", { textContent: "iCloud: in the Calendar app, share the calendar as a Public Calendar and copy its link." }),
+            el("li", { textContent: "Outlook: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link." }))));
     }
-    const link = el("input", { type: "password", id: "callink", autocomplete: "off", spellcheck: false, style: "width: 100%; max-width: 34rem", placeholder: "https://calendar.google.com/calendar/ical/…/basic.ics" });
-    const connect = el("button", { className: "pill main", textContent: "Connect" });
-    const go = () => { if (link.value.trim()) act(connect, "Reading the calendar…", { link: link.value.trim() }); else link.focus(); };
-    connect.addEventListener("click", go);
-    link.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
-    node.replaceChildren(
-      el("div", { className: "key", style: "margin-left: 0" },
-        el("label", { htmlFor: "callink", textContent: "Private calendar link (.ics)" }), link,
-        el("small", { textContent: "Anyone with this link can read your calendar, so it is kept like a key: on this computer in ~/.config/limitful/config.json, sent only to the calendar's own address, and never shown again." })),
-      el("div", { className: "row" }, connect),
-      problem,
-      el("details", { className: "more" },
-        el("summary", { textContent: "Where to find the link" }),
-        el("ul", {},
-          el("li", { textContent: "Google Calendar: Settings, pick the calendar under “Settings for my calendars”, Integrate calendar, “Secret address in iCal format”." }),
-          el("li", { textContent: "iCloud: in the Calendar app, share the calendar as a Public Calendar and copy its link." }),
-          el("li", { textContent: "Outlook: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link." }))));
+    node.replaceChildren(...parts);
   }
   get("/api/calendar").then(draw).catch(() => {});
   return node;
@@ -3529,8 +3594,8 @@ async function showSettings() {
       el("p", { textContent: "Light or dark. This is remembered in this browser only." }),
       themes),
     integrations: el("section", { className: "setup" },
-      el("h2", {}, ...withIcon("day", "Calendar", 22)),
-      el("p", { textContent: "Shows which meeting a conversation was: each conversation is matched to the calendar event it overlaps, with who was invited. The calendar is only read, and only the events since your Lifelog began are copied here. All-day events are left out." }),
+      el("h2", {}, ...withIcon("link", "Integrations", 22)),
+      el("p", { textContent: "Connect a calendar and each conversation shows the meeting it was: the event it overlaps, and who was invited. Calendars are only read, and only the events since your Lifelog began are copied here. All-day events are left out." }),
       calendarPanel(() => restate())),
     import: el("section", { className: "setup" },
     el("h2", {}, ...withIcon("import", "Import from Limitless", 22)),
@@ -3550,7 +3615,7 @@ async function showSettings() {
     ["summaries", "summary", "Summaries", () => now.provider === "claude" ? "Claude" : now.provider === "ollama" ? "Ollama" : "Off"],
     ["search", "find", "Search by meaning", () => !upkeep.index.total ? "Nothing to index" : !upkeep.index.indexed ? "Not set up" : upkeep.index.left ? `${count(upkeep.index.left)} lines left` : "Up to date"],
     ["appearance", "bright", "Appearance", () => ({ light: "Light", dark: "Dark" })[theme()] || "Matches this computer"],
-    ["integrations", "link", "Integrations", () => calendarNow?.connected ? "Calendar connected" : "Calendar"],
+    ["integrations", "link", "Integrations", () => calendarNow?.google.connected ? "Google Calendar" : calendarNow?.connected ? "Calendar connected" : "Calendar"],
     ["import", "import", "Import", () => upkeep.retime.recordings ? `${count(upkeep.retime.recordings)} recordings to re-time` : "A Limitless export, or audio files"],
   ];
   const tabs = el("nav", { className: "sections", ariaLabel: "Settings sections" });

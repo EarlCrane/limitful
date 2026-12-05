@@ -135,16 +135,18 @@ def parse(data: bytes, lo_ms: int, hi_ms: int) -> list[Event]:
     return sorted(set(events), key=lambda e: (e.start_ms, e.end_ms, e.title))
 
 
-def refresh(store: "Store", source: str, now_ms: int | None = None) -> int:
-    """Read the calendar and replace the stored copy. Returns how many events are kept.
-
-    Only the stretch the Lifelog covers is kept: from its first line to tomorrow.
-    """
+def window(store: "Store", now_ms: int | None = None) -> tuple[int, int]:
+    """The stretch events are kept for: what the Lifelog covers, from its first line to tomorrow."""
     now_ms = now_ms or int(time.time() * 1000)
     first = store.first_line_ms()
-    lo = (first if first is not None else now_ms) - 24 * 3600 * 1000
-    events = parse(fetch(source), lo, now_ms + int(timedelta(days=1).total_seconds() * 1000))
-    store.replace_events(events)
+    day = int(timedelta(days=1).total_seconds() * 1000)
+    return (first if first is not None else now_ms) - day, now_ms + day
+
+
+def refresh(store: "Store", source: str, now_ms: int | None = None) -> int:
+    """Read the calendar behind a link and replace the stored copy. Returns how many events are kept."""
+    events = parse(fetch(source), *window(store, now_ms))
+    store.replace_events(events, "link")
     return len(events)
 
 

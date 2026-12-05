@@ -28,6 +28,7 @@ All under `src/limitful/`.
 - `mcp_server.py`: the same lookups, and a few more, offered to other apps over the Model
   Context Protocol.
 - `events.py`: calendar events from a private .ics link, and which one a conversation was.
+- `google_calendar.py`: the same events from Google Calendar, through Google's sign-in.
 - `search.py`: search by meaning: the local model and its index.
 - `upkeep.py`: long jobs the Lifelog can start and stop (re-timing, indexing).
 - `config.py`: saved settings, including the API keys and the calendar link.

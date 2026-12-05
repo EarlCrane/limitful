@@ -235,8 +235,37 @@ starting again carries on with the rest.
 ## Calendar
 
 Connect a calendar and each conversation shows the event it overlaps: its
-name, the time it was booked for, who was invited and where. Turn it on in
-Settings, Integrations, by pasting the calendar's private `.ics` link:
+name, the time it was booked for, who was invited and where. There are two
+ways in, under Settings, Integrations, and both can be on at once.
+
+### Google Calendar
+
+You sign in on Google's own page and allow Limitful to read your calendars.
+It covers your main calendar and the others ticked in Google Calendar, and
+leaves out invitations you declined. Google asks every app for a client ID;
+you make your own, once, so nothing passes through anyone else's servers:
+
+1. Create a project at <https://console.cloud.google.com/projectcreate>.
+2. Enable the Google Calendar API for it:
+   <https://console.cloud.google.com/apis/library/calendar-json.googleapis.com>.
+3. Open Google Auth Platform, <https://console.cloud.google.com/auth/overview>,
+   and press Get started. App name: Limitful. Audience: External.
+4. Under Audience, press **Publish app**. Left in "Testing", Google ends the
+   sign-in after seven days.
+5. Under Clients, create a client of the type **Desktop app**, and copy its
+   client ID and client secret into Settings.
+6. Press **Connect Google Calendar**. Google warns that it has not verified
+   the app, because it is your own: choose Advanced, then "Go to Limitful",
+   and tick both calendar boxes.
+
+Limitful asks for two read-only permissions: the list of your calendars, and
+their events. The sign-in, client ID and secret are kept in the settings file
+and never shown on the page. **Disconnect** tells Google to end the access
+and forgets all of it.
+
+### Any calendar, by its link
+
+Paste the calendar's private `.ics` link:
 
 - **Google Calendar**: Settings, the calendar under "Settings for my
   calendars", Integrate calendar, "Secret address in iCal format".
@@ -244,12 +273,12 @@ Settings, Integrations, by pasting the calendar's private `.ics` link:
 - **Outlook**: Settings, Calendar, Shared calendars, Publish a calendar, then
   copy the ICS link.
 
-How it behaves:
+### How it behaves
 
-- Anyone holding that link can read the calendar, so it is kept like an API
+- Anyone holding a calendar link can read the calendar, so it is kept like an API
   key: in the settings file, sent only to the calendar's own address, and
   never shown on the page again.
-- The calendar is only read. Events since your first recording are copied
+- Calendars are only read. Events since your first recording are copied
   into the data folder and replaced at each sync (at most every half hour) or
   when you press **Check now**. Disconnecting deletes the copy.
 - A conversation takes the event it shares the most time with, as long as
