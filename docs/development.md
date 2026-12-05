@@ -27,9 +27,10 @@ All under `src/limitful/`.
 - `forget.py`: deleting a stretch for good: lines, notes, reminders and the audio.
 - `mcp_server.py`: the same lookups, and a few more, offered to other apps over the Model
   Context Protocol.
+- `events.py`: calendar events from a private .ics link, and which one a conversation was.
 - `search.py`: search by meaning: the local model and its index.
 - `upkeep.py`: long jobs the Lifelog can start and stop (re-timing, indexing).
-- `config.py`: saved settings, including the API keys.
+- `config.py`: saved settings, including the API keys and the calendar link.
 - `importer.py`: import of a Limitless data export.
 - `demo.py`: the made-up data folder. `demo_filler.py` writes its long stretches, the talks and the visitors at the stand.
 - `watch.py`: the background loop.

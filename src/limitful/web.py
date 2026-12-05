@@ -37,6 +37,7 @@ _SEARCH_LIMIT = 200
 _MEANING_LIMIT = 8  # moments offered as "close in meaning" under the exact matches
 _CONTEXT_MS = 60_000  # a neighbouring line this close counts as context for a search hit
 _MAX_UPLOAD = 50 * 1024**3
+_CALENDAR_EVERY_S = 30 * 60  # syncing by itself re-reads the calendar at most this often
 # Imported lines can sit a second or two after their audio; start playback early.
 _IMPORT_LEAD_MS = 1500
 
@@ -120,6 +121,8 @@ class Library:
         # Syncing by itself: how often (0 is off), and how the last attempt went.
         self.auto: dict = {"every": 0, "last": None, "found": None}
         self._auto_thread: threading.Thread | None = None
+        # The calendar: when it was last read (ms) and what went wrong, if anything.
+        self._calendar: dict = {"checked": None, "error": None}
 
     def import_export(self, stream, length: int) -> dict:
         """Save an uploaded export zip, import it, then start linking speakers."""
@@ -308,6 +311,55 @@ class Library:
             store.close()
         return (f"Added {found.added} Voice Memo{'' if found.added == 1 else 's'}: "
                 f"{lines} line{'' if lines == 1 else 's'} of speech.")
+
+    # --- the calendar, so a conversation can say which meeting it was -------------------
+
+    def calendar(self) -> dict:
+        """What Settings shows. The link itself never leaves the server: it works like a password."""
+        from . import events
+
+        source = config.calendar()
+        return {"connected": bool(source), "hint": events.hint(source),
+                "events": self._with_store(lambda store: store.event_count()), **self._calendar}
+
+    def set_calendar(self, source: str) -> dict:
+        """Connect a calendar by its private link, or disconnect with an empty one.
+
+        The calendar is read before the link is saved, so a wrong link is caught here.
+        Disconnecting also deletes the stored copy of its events.
+        """
+        from . import events
+
+        if not source.strip():
+            config.update(calendar=None)
+            self._with_store(lambda store: store.replace_events([]))
+            self._calendar.update(checked=None, error=None)
+            return self.calendar()
+        try:
+            source = events.clean_source(source)
+            self._with_store(lambda store: events.refresh(store, source))
+        except events.CalendarError as err:
+            raise ValueError(f"{err}. Nothing was saved.") from None
+        config.update(calendar=source)
+        self._calendar.update(checked=int(time.time() * 1000), error=None)
+        return self.calendar()
+
+    def refresh_calendar(self, every_s: float = 0) -> dict:
+        """Read the calendar again, unless it was read within the last `every_s` seconds.
+
+        A calendar that cannot be reached keeps the events already stored; Settings says why.
+        """
+        from . import events
+
+        source, now = config.calendar(), int(time.time() * 1000)
+        checked = self._calendar["checked"]
+        if source and not (every_s and checked and now - checked < every_s * 1000):
+            try:
+                self._with_store(lambda store: events.refresh(store, source))
+                self._calendar.update(checked=now, error=None)
+            except events.CalendarError as err:
+                self._calendar["error"] = f"{err}."[0].upper() + f"{err}."[1:]
+        return self.calendar()
 
     def _index_new_lines(self) -> bool:
         """Start adding new lines to search by meaning, if the user has set it up.
@@ -563,6 +615,11 @@ class Library:
                     self.job["note"] = f"{self.job['note']} {memos}" if self.job["note"] else memos
                 elif memos_only and not memos:
                     self.job["note"] = "No new Voice Memos."
+            if not memos_only:
+                try:
+                    self.refresh_calendar(every_s=_CALENDAR_EVERY_S)
+                except Exception:
+                    pass  # Settings shows a calendar that cannot be read; a sync does not fail over it
         finally:
             self.job.update(running=False, what="")
 
@@ -997,6 +1054,8 @@ def make_handler(library: Library):
                     return self._json(library.settings())
                 if path == "/api/recordings":
                     return self._json(library.recordings())
+                if path == "/api/calendar":
+                    return self._json(library.calendar())
                 if path == "/api/pendant":
                     return self._json(library.pendant())
                 if path == "/api/upkeep":
@@ -1081,6 +1140,20 @@ def make_handler(library: Library):
                     if isinstance(start, bool) or not isinstance(start, int):
                         raise ValueError("say when it began")
                     return self._json(library.move_recording(body["path"], start))
+                except (ValueError, OSError, sqlite3.Error) as err:
+                    return self._text(HTTPStatus.BAD_REQUEST, str(err))
+            if path == "/api/calendar":
+                # {"link": "https://..."} connects, {"link": ""} disconnects, {"action": "refresh"} re-reads.
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 8192))
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(body, dict):
+                        raise ValueError("send an object")
+                    if body.get("action") == "refresh":
+                        return self._json(library.refresh_calendar())
+                    if not isinstance(body.get("link"), str):
+                        raise ValueError("send the calendar's link")
+                    return self._json(library.set_calendar(body["link"]))
                 except (ValueError, OSError, sqlite3.Error) as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
             if path == "/api/voicememos/sync":

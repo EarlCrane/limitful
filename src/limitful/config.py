@@ -48,15 +48,20 @@ _updating = threading.Lock()
 
 def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _KEEP,
            transcriber: Any = _KEEP, deepgram_api_key: Any = _KEEP,
-           voice_memos: Any = _KEEP, voice_memos_since: Any = _KEEP) -> dict:
+           voice_memos: Any = _KEEP, voice_memos_since: Any = _KEEP, calendar: Any = _KEEP) -> dict:
     """Change the given settings and return the result. `None` clears a setting."""
     with _updating:  # two requests saving at once must not undo each other
         settings = _update(provider, api_key, led_brightness, transcriber, deepgram_api_key)
-        if voice_memos is not _KEEP or voice_memos_since is not _KEEP:
+        if voice_memos is not _KEEP or voice_memos_since is not _KEEP or calendar is not _KEEP:
             if voice_memos is not _KEEP:
                 settings["voice_memos"] = bool(voice_memos)
             if voice_memos_since is not _KEEP:
                 settings["voice_memos_since"] = int(voice_memos_since or 0)
+            if calendar is not _KEEP:
+                if calendar:
+                    settings["calendar"] = calendar
+                else:
+                    settings.pop("calendar", None)
             save(settings)
         return settings
 
@@ -114,3 +119,9 @@ def voice_memos() -> tuple[bool, int]:
 
 def deepgram_api_key() -> str | None:
     return load().get("deepgram_api_key") or None
+
+
+def calendar() -> str | None:
+    """The private calendar link (or .ics file) events are read from. It works like a password."""
+    saved = load().get("calendar")
+    return saved if isinstance(saved, str) and saved else None

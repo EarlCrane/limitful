@@ -335,6 +335,10 @@
     font-family: var(--voice); font-size: 1.35rem; line-height: 1.25;
   }
   .card .meta { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.85rem; }
+  /* The calendar event a conversation overlaps. */
+  .card .event { display: flex; align-items: center; gap: 0.35rem; margin: 0.25rem 0 0; color: var(--muted); font-size: 0.85rem; }
+  .card .event b { font-weight: 500; color: var(--ink); }
+  .card .event .icon { flex: none; }
   .card .body { padding: 0 0 1.4rem; }
   /* An open conversation keeps its title in view while you read down it. */
   .card[open] > summary { position: sticky; top: var(--head, 10rem); z-index: 1; background: var(--paper); box-shadow: 0 1px 0 var(--rule); }
@@ -520,7 +524,7 @@
   .hold[hidden] { display: none; }
   .setup details.more { margin-top: 1rem; }
   .setup details.more summary { cursor: pointer; color: var(--accent); font-size: 0.95rem; }
-  .setup details.more ol { margin: 0.7rem 0; padding-left: 1.3rem; color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
+  .setup details.more :is(ol, ul) { margin: 0.7rem 0; padding-left: 1.3rem; color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
   .setup details.more .row { margin-top: 0.6rem; }
   .pill.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
   #ask[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
@@ -1444,6 +1448,57 @@ async function showWelcome(step = "start", fromSettings = false) {
     },
   };
   (steps[step] || steps.start)();
+}
+
+/* Settings, Integrations: a calendar, read through its private link, so each conversation can say
+   which meeting it was. The link is never sent back to the page. Fills itself in once loaded. */
+let calendarNow = null;
+function calendarPanel(changed) {
+  const node = el("div", { className: "panel" });
+  function draw(c) {
+    calendarNow = c;
+    changed();
+    const problem = el("p", { className: "note", role: "status" });
+    const fail = (err) => { problem.textContent = sentence(err.message); problem.classList.add("failed"); };
+    const act = async (button, busy, body) => {
+      const was = button.textContent;
+      button.disabled = true; button.textContent = busy; problem.textContent = ""; problem.classList.remove("failed");
+      try { draw(await post("/api/calendar", body)); }
+      catch (err) { button.disabled = false; button.textContent = was; fail(err); }
+    };
+    if (c.connected) {
+      const again = el("button", { className: "pill" }, ...withIcon("refresh", "Check now", 16));
+      again.addEventListener("click", () => act(again, "Checking…", { action: "refresh" }));
+      const off = el("button", { className: "pill danger", textContent: "Disconnect" });
+      off.addEventListener("click", () => act(off, "Disconnecting…", { link: "" }));
+      node.replaceChildren(
+        el("p", { className: "note", textContent: `Connected to ${c.hint}. ${c.events.toLocaleString()} event${c.events === 1 ? "" : "s"} since your Lifelog began${c.checked ? `, read ${shortDay.format(new Date(c.checked))}, ${clock.format(new Date(c.checked))}` : ""}. It is read again at each sync.` }),
+        ...(c.error ? [el("p", { className: "note failed", textContent: `The last check failed, so the events already here were kept. ${c.error}` })] : []),
+        el("div", { className: "row", style: "margin-top: 0.8rem" }, again, off),
+        el("p", { className: "small", textContent: "Disconnecting forgets the link and deletes the events copied here. Your calendar is not touched." }),
+        problem);
+      return;
+    }
+    const link = el("input", { type: "password", id: "callink", autocomplete: "off", spellcheck: false, style: "width: 100%; max-width: 34rem", placeholder: "https://calendar.google.com/calendar/ical/…/basic.ics" });
+    const connect = el("button", { className: "pill main", textContent: "Connect" });
+    const go = () => { if (link.value.trim()) act(connect, "Reading the calendar…", { link: link.value.trim() }); else link.focus(); };
+    connect.addEventListener("click", go);
+    link.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    node.replaceChildren(
+      el("div", { className: "key", style: "margin-left: 0" },
+        el("label", { htmlFor: "callink", textContent: "Private calendar link (.ics)" }), link,
+        el("small", { textContent: "Anyone with this link can read your calendar, so it is kept like a key: on this computer in ~/.config/limitful/config.json, sent only to the calendar's own address, and never shown again." })),
+      el("div", { className: "row" }, connect),
+      problem,
+      el("details", { className: "more" },
+        el("summary", { textContent: "Where to find the link" }),
+        el("ul", {},
+          el("li", { textContent: "Google Calendar: Settings, pick the calendar under “Settings for my calendars”, Integrate calendar, “Secret address in iCal format”." }),
+          el("li", { textContent: "iCloud: in the Calendar app, share the calendar as a Public Calendar and copy its link." }),
+          el("li", { textContent: "Outlook: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link." }))));
+  }
+  get("/api/calendar").then(draw).catch(() => {});
+  return node;
 }
 
 /* Settings, Import: bringing in Voice Memos from this Mac, and the list of recordings that
@@ -2408,7 +2463,7 @@ function card(g, longest = 0) {
   const box = el("details", { className: "card", id: `g${g.key}` },
     el("summary", {},
       el("div", { className: "when" }, el("time", { textContent: clock.format(new Date(g.start)) }), length),
-      el("div", {}, heading, about)),
+      el("div", {}, heading, about, ...(g.event ? [eventChip(g.event)] : []))),
     body);
   if (picking) {
     const tick = el("input", { type: "checkbox", className: "pick", ariaLabel: `Select ${g.title ? `“${g.title}”` : `the lines at ${clock.format(new Date(g.start))}`}` });
@@ -2433,6 +2488,14 @@ function card(g, longest = 0) {
   box.firstChild.addEventListener("focus", () => lightUp(g));
   box.firstChild.addEventListener("blur", () => lightUp(null));
   return box;
+}
+
+/* The calendar event a conversation overlaps: its name, when it was booked for, and who was invited. */
+function eventChip(event) {
+  const span = `${clock.format(new Date(event.start))} to ${clock.format(new Date(event.end))}`;
+  const people = event.people.length > 3 ? `${event.people.slice(0, 3).join(", ")} and ${event.people.length - 3} more` : event.people.join(", ");
+  return el("p", { className: "event", title: "From your calendar" }, icon("day", 15),
+    el("span", {}, el("b", { textContent: event.title }), `, ${span}${people ? `, with ${people}` : ""}${event.location ? `, ${event.location}` : ""}`));
 }
 
 /* The pencil beside an open conversation's title. It turns the title into a field: Enter keeps
@@ -3465,6 +3528,10 @@ async function showSettings() {
       el("h2", {}, ...withIcon("bright", "Appearance", 22)),
       el("p", { textContent: "Light or dark. This is remembered in this browser only." }),
       themes),
+    integrations: el("section", { className: "setup" },
+      el("h2", {}, ...withIcon("day", "Calendar", 22)),
+      el("p", { textContent: "Shows which meeting a conversation was: each conversation is matched to the calendar event it overlaps, with who was invited. The calendar is only read, and only the events since your Lifelog began are copied here. All-day events are left out." }),
+      calendarPanel(() => restate())),
     import: el("section", { className: "setup" },
     el("h2", {}, ...withIcon("import", "Import from Limitless", 22)),
     el("p", { textContent: "Bring in a data export: conversations, transcripts, audio and reminders. Importing the same export twice adds nothing." }),
@@ -3483,6 +3550,7 @@ async function showSettings() {
     ["summaries", "summary", "Summaries", () => now.provider === "claude" ? "Claude" : now.provider === "ollama" ? "Ollama" : "Off"],
     ["search", "find", "Search by meaning", () => !upkeep.index.total ? "Nothing to index" : !upkeep.index.indexed ? "Not set up" : upkeep.index.left ? `${count(upkeep.index.left)} lines left` : "Up to date"],
     ["appearance", "bright", "Appearance", () => ({ light: "Light", dark: "Dark" })[theme()] || "Matches this computer"],
+    ["integrations", "link", "Integrations", () => calendarNow?.connected ? "Calendar connected" : "Calendar"],
     ["import", "import", "Import", () => upkeep.retime.recordings ? `${count(upkeep.retime.recordings)} recordings to re-time` : "A Limitless export, or audio files"],
   ];
   const tabs = el("nav", { className: "sections", ariaLabel: "Settings sections" });

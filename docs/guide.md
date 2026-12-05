@@ -232,6 +232,32 @@ page, the page stays usable, and nothing else (a sync, an import) can start
 until it finishes. **Stop** lets the recording in hand finish, then stops;
 starting again carries on with the rest.
 
+## Calendar
+
+Connect a calendar and each conversation shows the event it overlaps: its
+name, the time it was booked for, who was invited and where. Turn it on in
+Settings, Integrations, by pasting the calendar's private `.ics` link:
+
+- **Google Calendar**: Settings, the calendar under "Settings for my
+  calendars", Integrate calendar, "Secret address in iCal format".
+- **iCloud**: share the calendar as a Public Calendar and copy its link.
+- **Outlook**: Settings, Calendar, Shared calendars, Publish a calendar, then
+  copy the ICS link.
+
+How it behaves:
+
+- Anyone holding that link can read the calendar, so it is kept like an API
+  key: in the settings file, sent only to the calendar's own address, and
+  never shown on the page again.
+- The calendar is only read. Events since your first recording are copied
+  into the data folder and replaced at each sync (at most every half hour) or
+  when you press **Check now**. Disconnecting deletes the copy.
+- A conversation takes the event it shares the most time with, as long as
+  that is at least a minute and half of the shorter of the two. All-day and
+  cancelled events are left out.
+- The Mac's own Calendar app is not read: macOS only lets a packaged app ask
+  for that, and Limitful runs as a plain program.
+
 ## Search by meaning
 
 The search box and Ask match words exactly. Search by meaning also finds lines

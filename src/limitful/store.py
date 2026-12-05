@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     import numpy as np
 
 from .digest import DigestDeclined, Summarizer
+from .events import Event
+from .events import best as best_event
 from .ogg import packet_samples, write_ogg_opus
 from .protocol import MIN_VALID_TIMESTAMP_MS, FlashPage, extract_opus_frames
 from .speakers import MATCH_THRESHOLD, MIN_FINGERPRINTS, MIN_SPEAKER_MS, SAMPLE_RATE, Embedder
@@ -131,6 +133,15 @@ CREATE TABLE IF NOT EXISTS reminders (
     status          TEXT    NOT NULL DEFAULT 'suggested',  -- suggested, accepted, done, dismissed
     created_ms      INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS events (
+    id       INTEGER PRIMARY KEY,      -- a copy of the calendar, replaced at every refresh
+    start_ms INTEGER NOT NULL,
+    end_ms   INTEGER NOT NULL,
+    title    TEXT    NOT NULL,
+    location TEXT    NOT NULL,
+    people   TEXT    NOT NULL           -- JSON list of the names invited
+);
+CREATE INDEX IF NOT EXISTS events_start ON events (start_ms);
 """
 
 # A silence this long ends a conversation.
@@ -1306,18 +1317,46 @@ class Store:
         self.db.commit()
         self._rewrite_days("1 = 1", ())
 
+    # --- calendar events -----------------------------------------------------------
+
+    def first_line_ms(self) -> int | None:
+        return self.db.execute("SELECT MIN(start_ms) FROM utterances").fetchone()[0]
+
+    def replace_events(self, events: list[Event]) -> None:
+        """Swap the stored copy of the calendar for a fresh one, all at once."""
+        with self.db:
+            self.db.execute("DELETE FROM events")
+            self.db.executemany(
+                "INSERT INTO events (start_ms, end_ms, title, location, people) VALUES (?, ?, ?, ?, ?)",
+                [(e.start_ms, e.end_ms, e.title, e.location, json.dumps(list(e.people))) for e in events])
+
+    def event_count(self) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+
+    def events_between(self, lo_ms: int, hi_ms: int) -> list[Event]:
+        """Events with any part between two moments."""
+        return [Event(start, end, title, location, tuple(json.loads(people)))
+                for start, end, title, location, people in self.db.execute(
+                    "SELECT start_ms, end_ms, title, location, people FROM events "
+                    "WHERE end_ms > ? AND start_ms < ? ORDER BY start_ms, id", (lo_ms, hi_ms))]
+
     def conversations(self, lo_ms: int, hi_ms: int) -> list[dict]:
         rows = self.db.execute(
             "SELECT id, start_ms, end_ms, title, summary, notes FROM conversations "
             "WHERE status = 'done' AND start_ms >= ? AND start_ms < ? ORDER BY start_ms",
             (lo_ms, hi_ms),
         ).fetchall()
+        events = self.events_between(rows[0][1], max(row[2] for row in rows)) if rows else []
         out = []
         for cid, start_ms, end_ms, title, summary, notes in rows:
             (line_count,) = self.db.execute(
                 "SELECT COUNT(*) FROM utterances WHERE start_ms >= ? AND start_ms <= ?",
                 (start_ms, end_ms)).fetchone()
+            event = best_event(start_ms, end_ms, events)
             out.append({
+                # The calendar event this conversation most overlaps, if a calendar is connected.
+                "event": event and {"title": event.title, "start": event.start_ms, "end": event.end_ms,
+                                    "location": event.location, "people": list(event.people)},
                 "id": cid, "start": start_ms, "end": end_ms, "title": title,
                 "summary": json.loads(summary or "[]"),
                 "notes": json.loads(notes) if notes is not None else None,  # None: not written yet
