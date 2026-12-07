@@ -184,6 +184,17 @@ def test_a_conversation_can_be_renamed(site, tmp_path):
     assert json.loads(site("/api/conversations/2026-11-13")[2])[0]["title"] == "Groceries, then Joseph"
 
 
+def test_a_conversation_can_be_marked_as_a_podcast(site):
+    (talk,) = json.loads(site("/api/conversations/2026-11-13")[2])
+    assert talk["kind"] == "talk"
+    status, _h, body = site(f"/api/conversations/{talk['id']}", JSON, b'{"kind": "podcast"}')
+    assert status == 200 and json.loads(body)["kind"] == "podcast"
+    (after,) = json.loads(site("/api/conversations/2026-11-13")[2])
+    assert (after["kind"], after["kind_by"], after["title"]) == ("podcast", "you", talk["title"])
+    assert site(f"/api/conversations/{talk['id']}", JSON, b'{"kind": "music"}')[0] == 400
+    assert site(f"/api/conversations/{talk['id']}", JSON, b'{"kind": 3}')[0] == 400
+
+
 def test_conversations_and_reminders(site):
     (talk,) = json.loads(site("/api/conversations/2026-11-13")[2])
     assert (talk["title"], talk["summary"], talk["start"]) == ("Shopping and a call", ["Oat milk is needed."], T0)
