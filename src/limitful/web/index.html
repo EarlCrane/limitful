@@ -1348,7 +1348,8 @@ async function showWelcome(step = "start", fromSettings = false) {
           if (!j.running) return;
           meter.hidden = !j.total;
           bar.style.width = j.total ? `${Math.min(100, 100 * j.done / j.total)}%` : "0";
-          status.textContent = j.total ? `${j.what}: ${j.done.toLocaleString()} of ${j.total.toLocaleString()}` : `${j.what}…`;
+          status.textContent = j.detail ? `${j.what}: ${j.detail}`
+            : j.total ? `${j.what}: ${j.done.toLocaleString()} of ${j.total.toLocaleString()}` : `${j.what}…`;
         });
         meter.hidden = true;
         skip.hidden = false;
@@ -3163,6 +3164,8 @@ async function watchJob() {
     if (job.percent != null) {
       const which = job.total > 1 ? `, recording ${Math.min(job.done + 1, job.total)} of ${job.total}` : "";
       sayBusy(`${job.what}: ${job.percent}%${which}. You can keep using the page.`, job.percent / 100);
+    } else if (job.total && job.detail) {
+      sayBusy(`${job.what}: ${job.detail}. You can keep using the page.`, job.done / job.total);
     } else if (job.total) {
       sayBusy(`${job.what}: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}. You can keep using the page.`, job.done / job.total);
     } else {

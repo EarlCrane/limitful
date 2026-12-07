@@ -26,6 +26,7 @@ from .protocol import (
     parse_pendant_message,
 )
 from .store import Store
+from .transfer import TransferMeter, TransferProgress
 
 STATUS_TIMEOUT_S = 8
 STALL_TIMEOUT_S = 30
@@ -277,6 +278,8 @@ class Pendant:
         *,
         ack: bool = False,
         on_progress: Callable[[int, int], None] | None = None,
+        # on_transfer gets pages and bytes so far, the rate and the time left.
+        on_transfer: Callable[[TransferProgress], None] | None = None,
     ) -> SyncResult:
         """Download stored flash pages into the store.
 
@@ -298,6 +301,7 @@ class Pendant:
         uncommitted = 0
         reason = "stalled"
         discarded_before = store.discarded_pages
+        meter = TransferMeter(total, on_transfer) if on_transfer else None
 
         async def checkpoint() -> None:
             nonlocal acked_to, uncommitted
@@ -328,6 +332,8 @@ class Pendant:
                 max_seen = max(max_seen, page.index)
                 if on_progress:
                     on_progress(received, total)
+                if meter:
+                    meter.add(len(page.data))
                 if uncommitted >= CHECKPOINT_EVERY_PAGES:
                     await checkpoint()
                 if max_seen >= end_page:
