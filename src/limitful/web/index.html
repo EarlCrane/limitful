@@ -662,6 +662,11 @@
     width: min(100%, 24rem); border: 1px solid var(--rule); border-radius: 6px; color: var(--ink);
     background: transparent; padding: 0.45rem 0.6rem; font-family: ui-monospace, monospace; font-size: 0.85rem;
   }
+  /* The browser's own arrow sits hard against the edge, so draw one with room around it. */
+  :is(.welcome, .setup) .key select {
+    appearance: none; -webkit-appearance: none; padding-right: 2.1rem; cursor: pointer; text-overflow: ellipsis;
+    background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237a8a82' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 0.7rem center / 0.9rem;
+  }
   :is(.welcome, .setup) .key small { display: block; margin-top: 0.35rem; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
   .setup .row { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
   .setup .note { margin: 0.7rem 0 0; font-size: 0.9rem; }
