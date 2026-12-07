@@ -39,6 +39,23 @@ MATCH_THRESHOLD = 0.38
 
 SAMPLE_RATE = 16000
 
+# --- recognising an enrolled voice ("is this Earl?") -------------------------
+# A known voice is enrolled from a stretch of pendant recording where only that
+# person speaks. Each line is then compared with it, after the same subtraction
+# of the average fingerprint used above. Two cut-offs, from the same pendant
+# measurement as MATCH_THRESHOLD: at or above VOICE_MATCH the line is that
+# person; at or below VOICE_OTHER it is someone else; in between it is left
+# unlabelled rather than guessed. `limitful voice-check` measures where these
+# should sit for a given voice.
+VOICE_MATCH = 0.41
+VOICE_OTHER = 0.35
+# Lines that clearly are not an enrolled voice go to this speaker.
+SOMEONE_ELSE = "Someone else"
+# Enrolment cuts its speech into pieces this long, so a few long lines still
+# give many samples, and needs at least this many pieces (about 30 seconds).
+ENROL_PIECE_MS = 5000
+ENROL_MIN_PIECES = 6
+
 
 class Embedder(Protocol):
     def embed(self, samples: "np.ndarray") -> "np.ndarray": ...

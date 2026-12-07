@@ -854,3 +854,33 @@ def test_voice_memos_through_the_page(site, tmp_path, monkeypatch):
     assert site("/api/recordings/remove", JSON, b'{"path": "audio/2026-11-08/nope.ogg"}')[0] == 400
     assert site("/api/recordings/move", JSON, json.dumps({"path": left[0]["path"], "start_ms": "soon"}).encode())[0] == 400
     assert site("/api/voicememos", dict(JSON, Host="evil.example"), b'{"enabled": true}')[0] == 403
+
+
+def test_voice_pane_starts_empty_and_rejects_bad_requests(site):
+    assert json.loads(site("/api/voice")[2]) == {"voices": [], "check": []}
+    assert site("/api/voice/enroll", JSON, b'{"name": " ", "start": 1, "end": 2}')[0] == 400
+    assert site("/api/voice/enroll", JSON, b'{"name": "Earl", "start": "9:00", "end": 2}')[0] == 400
+    assert site("/api/voice/enroll", JSON, b'{"name": "Earl", "start": 5, "end": 2}')[0] == 400
+    assert site("/api/voice/forget", JSON, b'{"id": "x"}')[0] == 400
+    assert site("/api/voice/enroll", dict(JSON, Host="evil.example"), b'{}')[0] == 403
+
+
+def test_enrolling_with_too_little_speech_reports_why(site, monkeypatch):
+    import limitful.web as web_mod
+
+    class Fake:
+        def embed(self, clip):
+            import numpy as np
+            return np.ones(4, dtype=np.float32)
+
+    monkeypatch.setattr(web_mod.Library, "_embedder", lambda self: Fake())
+    status, _h, body = site("/api/voice/enroll", JSON,
+                            json.dumps({"name": "Earl", "start": T0, "end": T0 + 5000}).encode())
+    assert (status, json.loads(body)) == (200, {"started": True})
+    for _ in range(100):
+        job = json.loads(site("/api/status")[2])
+        if not job["running"]:
+            break
+        time.sleep(0.05)
+    assert "Could not learn the voice" in job["error"] and "need at least" in job["error"]
+    assert json.loads(site("/api/voice")[2])["voices"] == []

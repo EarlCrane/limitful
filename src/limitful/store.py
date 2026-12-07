@@ -25,7 +25,8 @@ if TYPE_CHECKING:
 from .digest import DigestDeclined, Summarizer
 from .ogg import packet_samples, write_ogg_opus
 from .protocol import MIN_VALID_TIMESTAMP_MS, FlashPage, extract_opus_frames
-from .speakers import MATCH_THRESHOLD, MIN_FINGERPRINTS, MIN_SPEAKER_MS, SAMPLE_RATE, Embedder
+from .speakers import (ENROL_MIN_PIECES, ENROL_PIECE_MS, MATCH_THRESHOLD, MIN_FINGERPRINTS, MIN_SPEAKER_MS,
+                       SAMPLE_RATE, SOMEONE_ELSE, VOICE_MATCH, VOICE_OTHER, Embedder)
 from .transcribe import Transcriber
 
 # A jump this large between consecutive pages starts a new audio file.
@@ -68,6 +69,11 @@ CREATE TABLE IF NOT EXISTS speakers (
     name      TEXT    NOT NULL,
     voice_sum BLOB    NOT NULL,         -- no longer read; kept so older databases still open
     lines     INTEGER NOT NULL          -- likewise
+);
+CREATE TABLE IF NOT EXISTS voice_samples (
+    speaker_id INTEGER NOT NULL,        -- speakers.id of an enrolled voice
+    embedding  BLOB    NOT NULL,        -- one piece of enrolment speech, float32
+    made_ms    INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS imports (
     key TEXT PRIMARY KEY               -- one row per imported file, so imports can be re-run
@@ -157,6 +163,9 @@ _MIGRATIONS = [
     ("utterances", "speaker_group", "TEXT"),
     # A conversation's notes, once written: JSON [{"text", "line": utterance id or null}].
     ("conversations", "notes", "TEXT"),
+    # 1 when a line's speaker came from comparing it with an enrolled voice, so
+    # those labels can be redone; a label given by hand is never touched.
+    ("utterances", "by_voice", "INTEGER"),
 ]
 
 # A hosted service's speaker numbers only hold within one request, so recordings
@@ -673,8 +682,20 @@ class Store:
     def rewrite_all_transcripts(self) -> list[Path]:
         return self._rewrite_days("1 = 1", ())
 
-    def label_speakers(self, embedder: Embedder, load_audio: Callable[[Path], "np.ndarray"]) -> int:
-        """Fingerprint new lines and group them into speakers. Returns lines labelled."""
+    def label_speakers(self, embedder: Embedder, load_audio: Callable[[Path], "np.ndarray"],
+                       on_progress: Callable[[int, int], None] | None = None) -> int:
+        """Fingerprint new lines and label them. Returns lines labelled.
+
+        With an enrolled voice, each line is compared with it (you, someone else,
+        or left unlabelled when unsure). Without one, lines are grouped by voice.
+        """
+        self._fingerprint_new_lines(embedder, load_audio, on_progress)
+        if self.has_voiceprint():
+            return self._assign_by_voiceprint()
+        return self._assign_speakers()
+
+    def _fingerprint_new_lines(self, embedder: Embedder, load_audio: Callable[[Path], "np.ndarray"],
+                               on_progress: Callable[[int, int], None] | None = None) -> None:
         import numpy as np
 
         todo = self.db.execute(
@@ -686,17 +707,206 @@ class Store:
             (MIN_SPEAKER_MS,),
         ).fetchall()
         loaded: tuple[str, "np.ndarray"] | None = None
-        for uid, segment, offset_ms, duration_ms in todo:
+        for n, (uid, segment, offset_ms, duration_ms) in enumerate(todo, 1):
             if loaded is None or loaded[0] != segment:
                 loaded = (segment, load_audio(self.data_dir / segment))
             first = offset_ms * SAMPLE_RATE // 1000
             clip = loaded[1][first : first + duration_ms * SAMPLE_RATE // 1000]
-            if len(clip) < MIN_SPEAKER_MS * SAMPLE_RATE // 1000:
-                continue  # the file is shorter than the transcript claims
-            voice = np.asarray(embedder.embed(clip), dtype=np.float32)
-            self.db.execute("UPDATE utterances SET embedding = ? WHERE id = ?", (voice.tobytes(), uid))
-            self.db.commit()  # keep write locks short: the Lifelog may be saving too
-        return self._assign_speakers()
+            if len(clip) >= MIN_SPEAKER_MS * SAMPLE_RATE // 1000:  # else the file is shorter than claimed
+                voice = np.asarray(embedder.embed(clip), dtype=np.float32)
+                self.db.execute("UPDATE utterances SET embedding = ? WHERE id = ?", (voice.tobytes(), uid))
+                self.db.commit()  # keep write locks short: the Lifelog may be saving too
+            if on_progress:
+                on_progress(n, len(todo))
+
+    # --- enrolled voices -----------------------------------------------------------
+
+    def has_voiceprint(self) -> bool:
+        return self.db.execute("SELECT 1 FROM voice_samples LIMIT 1").fetchone() is not None
+
+    def voiceprints(self) -> list[dict]:
+        """Every enrolled voice: speaker id, name, pieces of speech, when enrolled."""
+        return [{"id": sid, "name": name, "pieces": pieces, "made": made}
+                for sid, name, pieces, made in self.db.execute(
+                    "SELECT v.speaker_id, s.name, COUNT(*), MAX(v.made_ms) FROM voice_samples v "
+                    "JOIN speakers s ON s.id = v.speaker_id GROUP BY v.speaker_id ORDER BY s.name")]
+
+    def enrol_voice(self, name: str, start_ms: int, end_ms: int, embedder: Embedder,
+                    load_audio: Callable[[Path], "np.ndarray"]) -> int:
+        """Learn one person's voice from pendant lines between two times, when only
+        they were speaking. Replaces any earlier enrolment of that name. Every
+        pendant line labelled by voice is then labelled again. Returns pieces used.
+        """
+        import numpy as np
+
+        name = self._clean_name(name)
+        if name.casefold() == SOMEONE_ELSE.casefold():
+            raise ValueError(f'"{SOMEONE_ELSE}" is kept for voices that are not enrolled')
+        lines = self.db.execute(
+            "SELECT u.segment, u.start_ms - s.start_ms, u.end_ms - u.start_ms "
+            "FROM utterances u JOIN segments s ON s.path = u.segment "
+            "WHERE u.source IS NULL AND u.speaker_group IS NULL AND u.start_ms >= ? AND u.end_ms <= ? "
+            "AND u.end_ms - u.start_ms >= ? ORDER BY u.segment, u.start_ms",
+            (start_ms, end_ms, MIN_SPEAKER_MS)).fetchall()
+        piece = ENROL_PIECE_MS * SAMPLE_RATE // 1000
+        shortest = MIN_SPEAKER_MS * SAMPLE_RATE // 1000
+        voices = []
+        loaded: tuple[str, "np.ndarray"] | None = None
+        for segment, offset_ms, duration_ms in lines:
+            if loaded is None or loaded[0] != segment:
+                loaded = (segment, load_audio(self.data_dir / segment))
+            first = max(0, offset_ms) * SAMPLE_RATE // 1000
+            clip = loaded[1][first : first + duration_ms * SAMPLE_RATE // 1000]
+            for at in range(0, len(clip), piece):
+                part = clip[at : at + piece]
+                if len(part) >= shortest:
+                    voices.append(np.asarray(embedder.embed(part), dtype=np.float32))
+        if len(voices) < ENROL_MIN_PIECES:
+            raise ValueError(
+                f"found {len(voices)} usable piece(s) of speech between those times; "
+                f"need at least {ENROL_MIN_PIECES} (about {ENROL_MIN_PIECES * ENROL_PIECE_MS // 1000} seconds "
+                "of talking, transcribed)")
+        found = self.db.execute("SELECT id FROM speakers WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+        speaker_id = found[0] if found else self._new_speaker(name)
+        made = int(time.time() * 1000)
+        self.db.execute("DELETE FROM voice_samples WHERE speaker_id = ?", (speaker_id,))
+        self.db.executemany("INSERT INTO voice_samples (speaker_id, embedding, made_ms) VALUES (?, ?, ?)",
+                            [(speaker_id, v.tobytes(), made) for v in voices])
+        self.db.commit()
+        self.relabel_by_voice()
+        return len(voices)
+
+    def forget_voice(self, speaker_id: int) -> None:
+        """Stop recognising an enrolled voice. Lines it labelled go back to unlabelled."""
+        self.db.execute("DELETE FROM voice_samples WHERE speaker_id = ?", (speaker_id,))
+        self.db.commit()
+        self.relabel_by_voice()
+
+    def relabel_by_voice(self) -> int:
+        """Redo every label that came from voice matching, and replace the automatic
+        "Speaker N" groups on pendant lines. Names given by hand stay."""
+        auto = "SELECT id FROM speakers WHERE name GLOB 'Speaker [0-9]*'"
+        self.db.execute(
+            "UPDATE utterances SET speaker_id = NULL, by_voice = NULL WHERE by_voice = 1 "
+            f"OR (source IS NULL AND speaker_group IS NULL AND speaker_id IN ({auto}))")
+        self._drop_unused_speakers()
+        self.db.commit()
+        labelled = self._assign_by_voiceprint() if self.has_voiceprint() else 0
+        self.rewrite_all_transcripts()
+        return labelled
+
+    def _drop_unused_speakers(self, keep: int | None = None) -> None:
+        """Delete speakers with no lines, other than enrolled voices (and `keep`)."""
+        self.db.execute(
+            "DELETE FROM speakers WHERE id != ? "
+            "AND id NOT IN (SELECT speaker_id FROM utterances WHERE speaker_id IS NOT NULL) "
+            "AND id NOT IN (SELECT speaker_id FROM voice_samples)", (-1 if keep is None else keep,))
+
+    def _voice_profiles(self):
+        """(average fingerprint of all lines, {speaker id: centred unit profile}), or None."""
+        import numpy as np
+
+        book = self._voice_book()
+        if book is None:
+            return None
+        mean = book[0]
+        profiles: dict[int, list] = {}
+        for sid, blob in self.db.execute("SELECT speaker_id, embedding FROM voice_samples"):
+            profiles.setdefault(sid, []).append(np.frombuffer(blob, dtype=np.float32).astype(np.float64))
+        out = {}
+        for sid, voices in profiles.items():
+            v = sum(voices) / len(voices) - mean
+            out[sid] = v / (np.linalg.norm(v) or 1.0)
+        return mean, out
+
+    @staticmethod
+    def _centred(voice, mean):
+        import numpy as np
+
+        v = voice - mean
+        return v / (np.linalg.norm(v) or 1.0)
+
+    def _assign_by_voiceprint(self) -> int:
+        """Label unlabelled pendant lines by comparing them with the enrolled voices."""
+        import numpy as np
+
+        ready = self._voice_profiles()
+        if ready is None:
+            return 0
+        mean, profiles = ready
+        pending = self.db.execute(
+            "SELECT id, embedding FROM utterances WHERE embedding IS NOT NULL "
+            "AND speaker_id IS NULL AND source IS NULL AND speaker_group IS NULL ORDER BY start_ms, id"
+        ).fetchall()
+        other: int | None = None
+        changed = []
+        for uid, blob in pending:
+            line = self._centred(np.frombuffer(blob, dtype=np.float32).astype(np.float64), mean)
+            best, score = max(((sid, float(line @ p)) for sid, p in profiles.items()), key=lambda x: x[1])
+            if score >= VOICE_MATCH:
+                target = best
+            elif score <= VOICE_OTHER:
+                if other is None:
+                    found = self.db.execute("SELECT id FROM speakers WHERE name = ?", (SOMEONE_ELSE,)).fetchone()
+                    other = found[0] if found else self._new_speaker(SOMEONE_ELSE)
+                target = other
+            else:
+                continue  # too close to call: left unlabelled
+            self.db.execute("UPDATE utterances SET speaker_id = ?, by_voice = 1 WHERE id = ?", (target, uid))
+            changed.append(uid)
+        self.db.commit()
+        for at in range(0, len(changed), 20000):  # SQLite takes at most 32,766 values in one query
+            some = changed[at:at + 20000]
+            self._rewrite_days(f"id IN ({','.join('?' * len(some))})", tuple(some))
+        return len(changed)
+
+    def voice_check(self) -> list[dict]:
+        """How well each enrolled voice is told apart, as numbers to judge it by.
+
+        For each enrolled voice: how each enrolment piece scores against the
+        others ("self"), how lines named as that person by hand score ("you"),
+        and how lines named as anyone else by hand score ("others"). Plus how the
+        cut-offs would split all pendant lines. Lines labelled by voice are never
+        used as evidence, since they would only agree with themselves.
+        """
+        import numpy as np
+
+        ready = self._voice_profiles()
+        if ready is None:
+            return []
+        mean, profiles = ready
+        pieces: dict[int, list] = {}
+        for sid, blob in self.db.execute("SELECT speaker_id, embedding FROM voice_samples"):
+            pieces.setdefault(sid, []).append(np.frombuffer(blob, dtype=np.float32).astype(np.float64))
+        hand = self.db.execute(
+            "SELECT u.speaker_id, u.embedding FROM utterances u JOIN speakers s ON s.id = u.speaker_id "
+            "WHERE u.embedding IS NOT NULL AND u.by_voice IS NULL "
+            "AND s.name NOT GLOB 'Speaker [0-9]*'").fetchall()
+        pendant = [np.frombuffer(blob, dtype=np.float32).astype(np.float64) for (blob,) in self.db.execute(
+            "SELECT embedding FROM utterances WHERE embedding IS NOT NULL AND source IS NULL "
+            "AND speaker_group IS NULL")]
+        out = []
+        for sid, profile in profiles.items():
+            voices = pieces[sid]
+            total = sum(voices)
+            selfs = []
+            for v in voices:  # each piece against a profile made from the others
+                rest = (total - v) / max(1, len(voices) - 1) - mean
+                selfs.append(float(self._centred(v, mean) @ (rest / (np.linalg.norm(rest) or 1.0))))
+            you = [float(self._centred(np.frombuffer(b, dtype=np.float32).astype(np.float64), mean) @ profile)
+                   for s, b in hand if s == sid]
+            others = [float(self._centred(np.frombuffer(b, dtype=np.float32).astype(np.float64), mean) @ profile)
+                      for s, b in hand if s != sid]
+            scores = [float(self._centred(v, mean) @ profile) for v in pendant]
+            (name,) = self.db.execute("SELECT name FROM speakers WHERE id = ?", (sid,)).fetchone()
+            out.append({
+                "id": sid, "name": name, "self": selfs, "you": you, "others": others,
+                "lines": len(scores),
+                "split": {"you": sum(s >= VOICE_MATCH for s in scores),
+                          "someone_else": sum(s <= VOICE_OTHER for s in scores),
+                          "unsure": sum(VOICE_OTHER < s < VOICE_MATCH for s in scores)},
+            })
+        return out
 
     def _voice_book(self):
         """(average fingerprint, {speaker id: [sum of fingerprints, count]}), or None.
@@ -882,9 +1092,7 @@ class Store:
             f"AND speaker_id IN ({auto}) GROUP BY source, source_speaker)").fetchone()
         self.db.execute(
             f"UPDATE utterances SET speaker_id = NULL WHERE source IS NOT NULL AND speaker_id IN ({auto})")
-        self.db.execute(
-            "DELETE FROM speakers WHERE id NOT IN "
-            "(SELECT speaker_id FROM utterances WHERE speaker_id IS NOT NULL)")
+        self._drop_unused_speakers()
         self.db.commit()
         if count:
             self.rewrite_all_transcripts()
@@ -992,6 +1200,10 @@ class Store:
         else:
             keep = other[0]
             self.db.execute("UPDATE utterances SET speaker_id = ? WHERE speaker_id = ?", (keep, speaker_id))
+            if self.db.execute("SELECT 1 FROM voice_samples WHERE speaker_id = ?", (keep,)).fetchone() is None:
+                self.db.execute("UPDATE voice_samples SET speaker_id = ? WHERE speaker_id = ?", (keep, speaker_id))
+            else:  # both were enrolled: keep the voice of the one being merged into
+                self.db.execute("DELETE FROM voice_samples WHERE speaker_id = ?", (speaker_id,))
             self.db.execute("DELETE FROM speakers WHERE id = ?", (speaker_id,))
         self.db.commit()
         self._rewrite_days("speaker_id = ?", (keep,))
@@ -1035,21 +1247,19 @@ class Store:
             where, params = "speaker_group = ? AND source_speaker = ?", (row[0], row[1])
         else:
             where, params = "id = ?", (utterance_id,)
-        self.db.execute(f"UPDATE utterances SET speaker_id = ? WHERE {where}", (target, *params))
+        self.db.execute(f"UPDATE utterances SET speaker_id = ?, by_voice = NULL WHERE {where}", (target, *params))
         # Drop speakers this left with no lines.
-        self.db.execute(
-            "DELETE FROM speakers WHERE id != ? AND id NOT IN "
-            "(SELECT speaker_id FROM utterances WHERE speaker_id IS NOT NULL)", (target,))
+        self._drop_unused_speakers(keep=target)
         self.db.commit()
         self._rewrite_days(where, params)
         return target
 
     def reset_speakers(self) -> int:
         """Forget all speakers and names, and group every stored fingerprint again."""
-        self.db.execute("UPDATE utterances SET speaker_id = NULL")
-        self.db.execute("DELETE FROM speakers")
+        self.db.execute("UPDATE utterances SET speaker_id = NULL, by_voice = NULL")
+        self.db.execute("DELETE FROM speakers WHERE id NOT IN (SELECT speaker_id FROM voice_samples)")
         self.db.commit()
-        labelled = self._assign_speakers()
+        labelled = self._assign_by_voiceprint() if self.has_voiceprint() else self._assign_speakers()
         self.rewrite_all_transcripts()
         return labelled
 

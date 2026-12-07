@@ -3136,6 +3136,59 @@ $("memos").addEventListener("change", (e) => {
 
 /* Settings: what writes summaries, the Anthropic key, and importing an export. */
 let settingsPane = "pendant";  // the section last open, kept across saves
+/* Settings, Your voice: learn the wearer's voice so their lines carry their name. */
+function voicePane(voice) {
+  const note = el("p", { className: "small" });
+  const local = (ms) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+  const name = el("input", { type: "text", id: "voiceName", placeholder: "Your name", autocomplete: "off", maxLength: 80,
+    value: voice.voices[0] ? voice.voices[0].name : "" });
+  const from = el("input", { type: "datetime-local", id: "voiceFrom", value: local(Date.now() - 10 * 60000) });
+  const to = el("input", { type: "datetime-local", id: "voiceTo", value: local(Date.now()) });
+  const learn = el("button", { className: "pill busy-off" }, ...withIcon("wave", voice.voices.length ? "Learn it again" : "Learn my voice", 16));
+  learn.addEventListener("click", async () => {
+    const start = new Date(from.value).getTime(), end = new Date(to.value).getTime();
+    if (!name.value.trim()) { note.textContent = "Type your name first."; return; }
+    if (!(end > start)) { note.textContent = "The end has to be after the start."; return; }
+    note.textContent = "";
+    try { await post("/api/voice/enroll", { name: name.value.trim(), start, end }); watchJob(); }
+    catch (err) { note.textContent = err.message; }
+  });
+  const known = voice.voices.map((v) => {
+    const c = voice.check.find((r) => r.id === v.id);
+    const forget = el("button", { className: "pill busy-off", textContent: "Forget this voice" });
+    forget.addEventListener("click", async () => {
+      try { await post("/api/voice/forget", { id: v.id }); showSettings(); }
+      catch (err) { note.textContent = err.message; }
+    });
+    const parts = [el("p", {}, el("b", { textContent: v.name }),
+      ` was learned from ${v.pieces} pieces of speech on ${new Date(v.made).toLocaleDateString()}.`)];
+    if (c) {
+      parts.push(el("p", { className: "small", textContent:
+        `Of ${c.lines.toLocaleString()} pendant lines long enough to judge: ${c.split.you.toLocaleString()} ${v.name}, ` +
+        `${c.split.someone_else.toLocaleString()} someone else, ${c.split.unsure.toLocaleString()} left unlabelled because it could not tell.` }));
+      parts.push(el("p", { className: "small", textContent: c.hand
+        ? `Checked against the ${c.hand} lines you named by hand: ${c.right} right, ${c.wrong} wrong, ${c.hand - c.right - c.wrong} left unlabelled.`
+        : "To see how well it works, name about 20 lines by hand on a day's page, yours and other people's. They are checked here, and never changed." }));
+    }
+    parts.push(el("div", { className: "row" }, forget));
+    return el("div", {}, ...parts);
+  });
+  return el("section", { className: "setup" },
+    el("h2", {}, ...withIcon("chats", "Your voice", 22)),
+    el("p", { textContent: "Teach Limitful your voice, and lines from the pendant are labelled with your name, or \"Someone else\". Lines it is not sure about are left unlabelled rather than guessed. It runs on this computer, and your voice is kept with your recordings, never sent anywhere." }),
+    ...known,
+    el("ol", {},
+      el("li", { textContent: "Wear the pendant as usual and talk alone for about two minutes: read something aloud, somewhere quiet. Note the time you start and stop." }),
+      el("li", { textContent: "Sync, and wait until those lines appear on today's page." }),
+      el("li", { textContent: "Fill in your name and those times, then click the button. Only you should be speaking in that stretch." })),
+    el("div", { className: "row" }, el("label", { htmlFor: "voiceName", textContent: "Name" }), name),
+    el("div", { className: "row" }, el("label", { htmlFor: "voiceFrom", textContent: "From" }), from,
+      el("label", { htmlFor: "voiceTo", textContent: "to" }), to),
+    el("div", { className: "row" }, learn),
+    note,
+    el("p", { className: "small", textContent: "Being honest about it: speaker labels have been hard on pendant audio (see docs/experiments.md). Knowing one voice is an easier problem than telling everyone apart, but check the numbers above before relying on it." }));
+}
+
 async function showSettings() {
   leaveWelcome();
   document.title = "Lifelog, settings";
@@ -3158,6 +3211,8 @@ async function showSettings() {
     main.replaceChildren(el("p", { className: "empty", textContent: `Could not load settings. ${err.message}` }));
     return;
   }
+  let voice = { voices: [], check: [] };
+  try { voice = await get("/api/voice"); } catch { /* the pane says it is not set up */ }
   const choice = (value, name, about) => {
     const radio = el("input", { type: "radio", name: "provider", value, checked: (now.provider || "") === value });
     return el("label", { className: "choice" }, radio, el("b", { textContent: name }), el("span", { textContent: about }));
@@ -3476,6 +3531,7 @@ async function showSettings() {
     el("h2", {}, ...withIcon("find", "Search by meaning", 22)),
     el("p", { textContent: `Lets Ask and the search box find lines by what they mean, not only by their exact words, so "money" can find "budget". It runs on this computer. ${indexState}` }),
     indexing),
+    voice: voicePane(voice),
     appearance: el("section", { className: "setup" },
       el("h2", {}, ...withIcon("bright", "Appearance", 22)),
       el("p", { textContent: "Light or dark. This is remembered in this browser only." }),
@@ -3497,6 +3553,7 @@ async function showSettings() {
     ["transcription", "wave", "Transcription", () => now.transcriber === "deepgram" ? "Deepgram" : "On this computer"],
     ["summaries", "summary", "Summaries", () => now.provider === "claude" ? "Claude" : now.provider === "ollama" ? "Ollama" : "Off"],
     ["search", "find", "Search by meaning", () => !upkeep.index.total ? "Nothing to index" : !upkeep.index.indexed ? "Not set up" : upkeep.index.left ? `${count(upkeep.index.left)} lines left` : "Up to date"],
+    ["voice", "chats", "Your voice", () => voice.voices.length ? voice.voices.map((v) => v.name).join(", ") : "Not set up"],
     ["appearance", "bright", "Appearance", () => ({ light: "Light", dark: "Dark" })[theme()] || "Matches this computer"],
     ["import", "import", "Import", () => upkeep.retime.recordings ? `${count(upkeep.retime.recordings)} recordings to re-time` : "A Limitless export, or audio files"],
   ];

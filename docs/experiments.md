@@ -70,6 +70,29 @@ twenty other conversations the loudest speaker led the next by a median of
 loudness, so nothing was built on it. Six conversations is a small sample, and
 some of those names may have come from the unreliable voice linking.
 
+### Recognising the wearer's voice (enrolment): built, not yet measured
+
+Every method above tries to tell apart a room of unknown voices. The pendant's
+wearer is always one known voice, so a narrower question may work where those
+did not: is this line the wearer, or not?
+
+- Under Settings, Your voice (or `uv run limitful enroll Earl --from 12:30 --to 12:33`),
+  pick a stretch of pendant recording, about two minutes, where only you speak.
+  It is cut into five-second pieces and fingerprinted with the same small local
+  model as above.
+- Each pendant line is then compared with that voice. At or above 0.41 it gets
+  your name; at or below 0.35 it becomes "Someone else"; in between it is left
+  unlabelled rather than guessed. Names given by hand are never changed.
+- Once a voice is enrolled, the Lifelog labels new lines this way after each
+  sync. Forgetting the voice undoes the labels it gave.
+- `uv run limitful voice-check` measures it: how the enrolment pieces score
+  against each other, and how lines you named by hand score (yours and other
+  people's). Name about 20 lines by hand first.
+
+The cut-offs come from the measurement above (same voice 0.41 or more,
+different voices 0.35 or less), which is a thin margin, so this has to be
+measured on real conversations before it is relied on.
+
 ### Speaker labels from a hosted service (opt-in, measured: not better)
 
 A hosted transcription service can label speakers where local methods could

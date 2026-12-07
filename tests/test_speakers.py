@@ -216,3 +216,116 @@ def test_unlinking_keeps_named_speakers(tmp_path):
     assert store.reset_speakers() == 0
     assert set(people(store, "conv-a").values()) == {None}
     store.close()
+
+
+
+# --- an enrolled voice: "is this line me?" -------------------------------------
+
+def labels(store):
+    rows = store.db.execute(
+        "SELECT s.name, u.by_voice FROM utterances u LEFT JOIN speakers s ON s.id = u.speaker_id "
+        "ORDER BY u.start_ms").fetchall()
+    return [name for name, _by in rows]
+
+
+@pytest.fixture
+def small_enrolment(monkeypatch):
+    # The fake day has one short line per voice turn; real enrolment needs ~30 s.
+    import limitful.store as store_mod
+    monkeypatch.setattr(store_mod, "ENROL_MIN_PIECES", 1)
+
+
+def test_enrolling_needs_enough_speech(tmp_path):
+    store = make_store(tmp_path)
+    with pytest.raises(ValueError, match="need at least"):
+        store.enrol_voice("Earl", T0, T0 + 2000, Voices(), fake_audio)
+    with pytest.raises(ValueError):
+        store.enrol_voice("Someone else", T0, T0 + 2000, Voices(), fake_audio)
+    assert not store.has_voiceprint()
+    store.close()
+
+
+def test_enrolled_voice_labels_you_and_someone_else(tmp_path, small_enrolment):
+    store = make_store(tmp_path)
+    store.label_speakers(Voices(), fake_audio)  # fingerprints every line (and groups them, for now)
+    assert store.enrol_voice("Earl", T0, T0 + 2000, Voices(), fake_audio) == 1
+    want = ["Earl" if who == 0 else "Someone else" for who in WHO] + [None]  # "mm" is too short
+    assert labels(store) == want
+    # The automatic "Speaker N" groups were replaced, not kept beside it.
+    assert sorted(name for _id, name, _n in store.speakers()) == ["Earl", "Someone else"]
+    assert [v["name"] for v in store.voiceprints()] == ["Earl"]
+    text = (tmp_path / "transcripts" / "2026-11-13.md").read_text()
+    assert "Earl: line 0" in text and "Someone else: line 1" in text
+    store.close()
+
+
+def test_new_lines_are_labelled_against_the_enrolled_voice(tmp_path, small_enrolment):
+    store = make_store(tmp_path)
+    store._fingerprint_new_lines(Voices(), fake_audio)
+    store.enrol_voice("Earl", T0, T0 + 2000, Voices(), fake_audio)
+    store.db.execute("UPDATE utterances SET speaker_id = NULL, by_voice = NULL")
+    store.db.commit()
+    assert store.label_speakers(Voices(), fake_audio) == len(WHO)
+    assert labels(store)[:len(WHO)] == ["Earl" if who == 0 else "Someone else" for who in WHO]
+    store.close()
+
+
+def test_a_hand_label_survives_relabelling_and_counts_as_evidence(tmp_path, small_enrolment):
+    store = make_store(tmp_path)
+    store._fingerprint_new_lines(Voices(), fake_audio)
+    store.enrol_voice("Earl", T0, T0 + 2000, Voices(), fake_audio)
+    ids = [uid for (uid,) in store.db.execute("SELECT id FROM utterances ORDER BY start_ms")]
+    store.assign_line_speaker(ids[1], "Andrei")   # speaker 1, by hand
+    store.assign_line_speaker(ids[2], "Earl")     # speaker 0, by hand
+    store.relabel_by_voice()
+    got = labels(store)
+    assert got[1] == "Andrei" and got[2] == "Earl"
+    [check] = store.voice_check()
+    assert check["name"] == "Earl"
+    assert len(check["you"]) == 1 and check["you"][0] > 0.41
+    assert len(check["others"]) == 1 and check["others"][0] < 0.35
+    assert check["split"]["you"] == WHO.count(0)
+    store.close()
+
+
+def test_forgetting_a_voice_unlabels_its_lines_only(tmp_path, small_enrolment):
+    store = make_store(tmp_path)
+    store._fingerprint_new_lines(Voices(), fake_audio)
+    store.enrol_voice("Earl", T0, T0 + 2000, Voices(), fake_audio)
+    ids = [uid for (uid,) in store.db.execute("SELECT id FROM utterances ORDER BY start_ms")]
+    store.assign_line_speaker(ids[1], "Andrei")
+    store.forget_voice(store.voiceprints()[0]["id"])
+    assert not store.has_voiceprint()
+    got = labels(store)
+    assert got[1] == "Andrei"
+    assert set(got[:1] + got[2:]) == {None}
+    assert [name for _id, name, _n in store.speakers()] == ["Andrei"]
+    store.close()
+
+
+def test_reset_and_merge_keep_an_enrolled_voice(tmp_path, small_enrolment):
+    store = make_store(tmp_path)
+    store._fingerprint_new_lines(Voices(), fake_audio)
+    store.enrol_voice("Earl", T0, T0 + 2000, Voices(), fake_audio)
+    store.reset_speakers()
+    assert [v["name"] for v in store.voiceprints()] == ["Earl"]
+    assert labels(store)[0] == "Earl"
+    # Renaming the enrolled speaker into another name carries the voice along.
+    ids = [uid for (uid,) in store.db.execute("SELECT id FROM utterances ORDER BY start_ms")]
+    andrei = store.assign_line_speaker(ids[1], "Earl Crane")
+    store.rename_speaker(store.voiceprints()[0]["id"], "Earl Crane")
+    assert [v["name"] for v in store.voiceprints()] == ["Earl Crane"]
+    assert store.voiceprints()[0]["id"] == andrei
+    store.close()
+
+
+def test_parse_when():
+    from datetime import datetime as dt
+
+    from limitful.cli import PendantError, parse_when
+
+    now = dt(2026, 12, 7, 15, 0)
+    assert parse_when("12:30", now) == int(dt(2026, 12, 7, 12, 30).timestamp() * 1000)
+    assert parse_when("2026-12-06  09:05", now) == int(dt(2026, 12, 6, 9, 5).timestamp() * 1000)
+    with pytest.raises(PendantError):
+        parse_when("noon", now)

@@ -327,6 +327,101 @@ async def _cmd_speakers(args) -> int:
         store.close()
 
 
+def parse_when(text: str, now: datetime | None = None) -> int:
+    """A local time as epoch ms: "HH:MM" (today) or "YYYY-MM-DD HH:MM"."""
+    text = " ".join(text.split())
+    now = now or datetime.now()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return int(datetime.strptime(text, fmt).timestamp() * 1000)
+        except ValueError:
+            pass
+    for fmt in ("%H:%M:%S", "%H:%M"):
+        try:
+            t = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        return int(now.replace(hour=t.hour, minute=t.minute, second=t.second, microsecond=0).timestamp() * 1000)
+    raise PendantError(f'could not read the time "{text}"; use HH:MM or "YYYY-MM-DD HH:MM"')
+
+
+async def _cmd_enroll(args) -> int:
+    from .speakers import TitanetEmbedder, load_audio
+
+    store = Store(args.data_dir)
+    try:
+        if args.forget:
+            match = [v for v in store.voiceprints() if v["name"].casefold() == args.name.casefold()]
+            if not match:
+                raise PendantError(f'no voice called "{args.name}" is enrolled')
+            store.forget_voice(match[0]["id"])
+            print(f"Forgot {match[0]['name']}'s voice; lines it labelled are unlabelled again.")
+            return 0
+        if not (args.start and args.end):
+            raise PendantError("give --from and --to: the stretch of pendant recording where only you speak")
+        start, end = parse_when(args.start), parse_when(args.end)
+        if end <= start:
+            raise PendantError("--to must be after --from")
+        embedder = TitanetEmbedder()
+        try:
+            pieces = store.enrol_voice(args.name, start, end, embedder, load_audio)
+        except ValueError as err:
+            raise PendantError(str(err)) from None
+        print(f"Enrolled {args.name} from {pieces} piece(s) of speech.")
+
+        def progress(done: int, total: int) -> None:
+            print(f"\r  fingerprinting lines: {done}/{total}", end="", file=sys.stderr, flush=True)
+            if done == total:
+                print(file=sys.stderr)
+
+        labelled = store.label_speakers(embedder, load_audio, progress)
+        print(f"Labelled {labelled} more line(s). Run `limitful voice-check` to see how well it tells you apart.")
+        return 0
+    finally:
+        store.close()
+
+
+def _spread(scores: list[float]) -> str:
+    if not scores:
+        return "none yet"
+    ordered = sorted(scores)
+    pick = lambda q: ordered[min(len(ordered) - 1, int(q * len(ordered)))]
+    return f"{len(scores)}: lowest {ordered[0]:.2f}, middle {pick(0.5):.2f}, highest {ordered[-1]:.2f}"
+
+
+async def _cmd_voice_check(args) -> int:
+    from .speakers import VOICE_MATCH, VOICE_OTHER
+
+    store = Store(args.data_dir)
+    try:
+        results = store.voice_check()
+    finally:
+        store.close()
+    if not results:
+        print("No voice is enrolled yet (or fewer than ten lines have been fingerprinted). "
+              "See `limitful enroll --help`.")
+        return 0
+    print(f"Cut-offs: {VOICE_MATCH:.2f} or more is the enrolled voice, "
+          f"{VOICE_OTHER:.2f} or less is someone else, in between is left unlabelled.")
+    for r in results:
+        print(f"\n{r['name']}")
+        print(f"  enrolment pieces against the rest: {_spread(r['self'])}")
+        print(f"  lines you named as {r['name']} by hand: {_spread(r['you'])}")
+        print(f"  lines you named as anyone else by hand: {_spread(r['others'])}")
+        if r["you"] or r["others"]:
+            right = sum(s >= VOICE_MATCH for s in r["you"]) + sum(s <= VOICE_OTHER for s in r["others"])
+            wrong = sum(s <= VOICE_OTHER for s in r["you"]) + sum(s >= VOICE_MATCH for s in r["others"])
+            total = len(r["you"]) + len(r["others"])
+            print(f"  of those {total} hand-named lines: {right} right, {wrong} wrong, "
+                  f"{total - right - wrong} left unlabelled")
+        else:
+            print("  To measure it, name 20 or so lines by hand in the Lifelog (yours and other people's).")
+        split = r["split"]
+        print(f"  all {r['lines']} fingerprinted pendant lines: {split['you']} {r['name']}, "
+              f"{split['someone_else']} someone else, {split['unsure']} unsure")
+    return 0
+
+
 async def _cmd_demo(args) -> int:
     from . import demo
 
@@ -822,6 +917,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--unlink-imported", action="store_true",
                    help="undo --link-imported for speakers that were never named")
     p.set_defaults(func=_cmd_speakers)
+
+    p = sub.add_parser("enroll", aliases=["enrol"],
+                       help="learn your voice from a stretch of pendant recording where only you speak")
+    data_args(p)
+    p.add_argument("name", help="the name to label your lines with, e.g. Earl")
+    p.add_argument("--from", dest="start", metavar="TIME", help='start: HH:MM today, or "YYYY-MM-DD HH:MM"')
+    p.add_argument("--to", dest="end", metavar="TIME", help="end, in the same form")
+    p.add_argument("--forget", action="store_true", help="stop recognising this voice")
+    p.set_defaults(func=_cmd_enroll)
+
+    p = sub.add_parser("voice-check", help="measure how well an enrolled voice is told apart")
+    data_args(p)
+    p.set_defaults(func=_cmd_voice_check)
 
     def llm_args(p, what="what writes summaries") -> None:
         p.add_argument("--provider", choices=list(config.PROVIDERS),

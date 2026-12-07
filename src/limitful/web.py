@@ -353,6 +353,14 @@ class Library:
             raise ValueError("unknown action")
         return self.welcome()
 
+    def _embedder(self):
+        """The voice fingerprint model, loaded once."""
+        if getattr(self, "_voice_model", None) is None:
+            from .speakers import TitanetEmbedder
+
+            self._voice_model = TitanetEmbedder()
+        return self._voice_model
+
     def _transcriber(self):
         """The chosen transcriber, reporting the speech model's download if it has to be fetched."""
         from . import speech_model
@@ -588,7 +596,9 @@ class Library:
                     result = asyncio.run(watch_mod.run_cycle(
                         store, ack=True,
                         get_transcriber=self._transcriber,
-                        get_embedder=None, summarizer=summarizer,  # voice labels are opt-in: see docs/experiments.md
+                        # Voice labels are opt-in (docs/experiments.md): on once a voice is enrolled.
+                        get_embedder=self._embedder if store.has_voiceprint() else None,
+                        summarizer=summarizer,
                         on_stage=lambda stage: self.job.update(what=stage, done=0, total=0, percent=None,
                                                                detail=None),
                         on_transfer=lambda t: self.job.update(done=t.pages_done, total=t.pages_total,
@@ -706,6 +716,58 @@ class Library:
         else:
             config.update(provider=provider, api_key=key, ollama_model=ollama_model, ollama_host=ollama_host)
         return self.settings()
+
+    def voice(self) -> dict:
+        """Enrolled voices and how well each is told apart (see Store.voice_check)."""
+        from .speakers import VOICE_MATCH, VOICE_OTHER
+
+        def summary(r: dict) -> dict:
+            you, others = r["you"], r["others"]
+            right = sum(x >= VOICE_MATCH for x in you) + sum(x <= VOICE_OTHER for x in others)
+            wrong = sum(x <= VOICE_OTHER for x in you) + sum(x >= VOICE_MATCH for x in others)
+            return {"id": r["id"], "name": r["name"], "hand": len(you) + len(others),
+                    "right": right, "wrong": wrong, "split": r["split"], "lines": r["lines"]}
+
+        def read(store):
+            return {"voices": store.voiceprints(), "check": [summary(r) for r in store.voice_check()]}
+        return self._with_store(read)
+
+    def start_enrol(self, name: str, start_ms: int, end_ms: int) -> None:
+        """Learn a voice, then label every line by it, in the background."""
+        if end_ms <= start_ms:
+            raise ValueError("the end must be after the start")
+        with self._lock:
+            if self.job["running"]:
+                raise RuntimeError("Something is already running. Wait for it to finish.")
+            self.job.update(running=True, what="Learning your voice", done=0, total=0, error=None, note=None)
+        threading.Thread(target=self._enrol_job, args=(name, start_ms, end_ms), daemon=True).start()
+
+    def _enrol_job(self, name: str, start_ms: int, end_ms: int) -> None:
+        from .speakers import load_audio
+        from .store import Store
+
+        try:
+            store = Store(self.data_dir)
+            try:
+                pieces = store.enrol_voice(name, start_ms, end_ms, self._embedder(), load_audio)
+                self.job.update(what="Labelling lines by voice")
+                labelled = store.label_speakers(self._embedder(), load_audio,
+                                                lambda done, total: self.job.update(done=done, total=total))
+                self.job["note"] = (f"Learned {name}'s voice from {pieces} pieces of speech and "
+                                    f"labelled {labelled} more lines.")
+            finally:
+                store.close()
+        except Exception as err:  # e.g. too little speech between those times
+            self.job["error"] = f"Could not learn the voice: {err}"
+        finally:
+            self.job.update(running=False, what="")
+
+    def forget_voice(self, speaker_id: int) -> dict:
+        with self._lock:
+            if self.job["running"]:
+                raise RuntimeError("Something is already running. Wait for it to finish.")
+        self._with_store(lambda store: store.forget_voice(speaker_id))
+        return self.voice()
 
     def start_digest(self) -> None:
         """Summarise new conversations in the background."""
@@ -1022,6 +1084,8 @@ def make_handler(library: Library):
                     return self._json(library.welcome())
                 if path == "/api/settings":
                     return self._json(library.settings())
+                if path == "/api/voice":
+                    return self._json(library.voice())
                 if path == "/api/recordings":
                     return self._json(library.recordings())
                 if path == "/api/pendant":
@@ -1196,6 +1260,27 @@ def make_handler(library: Library):
                     length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
                     body = json.loads(self.rfile.read(length) or b"{}")
                     return self._json(library.demo(body.get("action") if isinstance(body, dict) else ""))
+                except ValueError as err:
+                    return self._text(HTTPStatus.BAD_REQUEST, str(err))
+            if path in ("/api/voice/enroll", "/api/voice/forget"):
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(body, dict):
+                        raise ValueError("send a JSON object")
+                    if path == "/api/voice/forget":
+                        if not isinstance(body.get("id"), int):
+                            raise ValueError("say which voice to forget")
+                        return self._json(library.forget_voice(body["id"]))
+                    name, start, end = body.get("name"), body.get("start"), body.get("end")
+                    if not isinstance(name, str) or not name.strip():
+                        raise ValueError("give a name")
+                    if not isinstance(start, int) or not isinstance(end, int):
+                        raise ValueError("give a start and an end time")
+                    library.start_enrol(name.strip()[:80], start, end)
+                    return self._json({"started": True})
+                except RuntimeError as err:
+                    return self._text(HTTPStatus.CONFLICT, str(err))
                 except ValueError as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
             if path in ("/api/settings", "/api/digest"):
