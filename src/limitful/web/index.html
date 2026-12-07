@@ -3181,57 +3181,66 @@ $("memos").addEventListener("change", (e) => {
 
 /* Settings: what writes summaries, the Anthropic key, and importing an export. */
 let settingsPane = "pendant";  // the section last open, kept across saves
-/* Settings, Your voice: learn the wearer's voice so their lines carry their name. */
+/* Settings, Voices: learn people's voices so pendant lines carry their names. */
 function voicePane(voice) {
   const note = el("p", { className: "small" });
-  const local = (ms) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
-  const name = el("input", { type: "text", id: "voiceName", placeholder: "Your name", autocomplete: "off", maxLength: 80,
-    value: voice.voices[0] ? voice.voices[0].name : "" });
+  const pct = (a, b) => b ? `${Math.round(100 * a / b)}%` : "–";
+  const learn = el("button", { className: "pill busy-off" }, ...withIcon("wave", voice.voices.length ? "Learn again from my names" : "Learn voices from my names", 16));
+  learn.addEventListener("click", async () => {
+    note.textContent = "";
+    try { await post("/api/voice/learn", {}); watchJob(); }
+    catch (err) { note.textContent = err.message; }
+  });
+  const known = voice.voices.map((v) => {
+    const c = voice.check.find((r) => r.id === v.id);
+    const forget = el("button", { className: "pill busy-off", textContent: "Forget" });
+    forget.title = `Stop recognising ${v.name}; lines labelled by voice go back to unlabelled`;
+    forget.addEventListener("click", async () => {
+      try { await post("/api/voice/forget", { id: v.id }); showSettings(); }
+      catch (err) { note.textContent = err.message; }
+    });
+    const from = [v.lines ? `${v.lines} named lines` : "", v.recorded ? `${v.recorded} pieces of a recording` : ""].filter(Boolean).join(" and ");
+    const parts = [el("p", {}, el("b", { textContent: v.name }), ` · learned from ${from}, on ${v.days} day${v.days === 1 ? "" : "s"}. `, forget)];
+    if (c && c.mine && c.theirs) {
+      parts.push(el("p", { className: "small", textContent:
+        `Tested on other days: it recognised ${pct(c.mine_right, c.mine)} of ${v.name}'s lines (${c.mine_right} of ${c.mine}) ` +
+        `and wrongly gave ${v.name}'s name to ${pct(c.theirs_wrong, c.theirs)} of other people's (${c.theirs_wrong} of ${c.theirs}).` }));
+    } else if (c) {
+      parts.push(el("p", { className: "small", textContent: `Not tested yet: that needs ${v.name}'s lines and other people's named on more than one day.` }));
+    }
+    if (c) parts.push(el("p", { className: "small", textContent: `${c.split.you.toLocaleString()} pendant lines are labelled ${v.name} by voice.` }));
+    return el("div", {}, ...parts);
+  });
+  const c0 = voice.check[0];
+  // A recording where only you speak: a second way in, for someone with no named lines yet.
+  const name = el("input", { type: "text", id: "voiceName", placeholder: "Your name", autocomplete: "off", maxLength: 80 });
+  const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const from = el("input", { type: "datetime-local", id: "voiceFrom", value: local(Date.now() - 10 * 60000) });
   const to = el("input", { type: "datetime-local", id: "voiceTo", value: local(Date.now()) });
-  const learn = el("button", { className: "pill busy-off" }, ...withIcon("wave", voice.voices.length ? "Learn it again" : "Learn my voice", 16));
-  learn.addEventListener("click", async () => {
+  const enrol = el("button", { className: "pill busy-off", textContent: "Add this recording" });
+  enrol.addEventListener("click", async () => {
     const start = new Date(from.value).getTime(), end = new Date(to.value).getTime();
-    if (!name.value.trim()) { note.textContent = "Type your name first."; return; }
+    if (!name.value.trim()) { note.textContent = "Type the name first."; return; }
     if (!(end > start)) { note.textContent = "The end has to be after the start."; return; }
     note.textContent = "";
     try { await post("/api/voice/enroll", { name: name.value.trim(), start, end }); watchJob(); }
     catch (err) { note.textContent = err.message; }
   });
-  const known = voice.voices.map((v) => {
-    const c = voice.check.find((r) => r.id === v.id);
-    const forget = el("button", { className: "pill busy-off", textContent: "Forget this voice" });
-    forget.addEventListener("click", async () => {
-      try { await post("/api/voice/forget", { id: v.id }); showSettings(); }
-      catch (err) { note.textContent = err.message; }
-    });
-    const parts = [el("p", {}, el("b", { textContent: v.name }),
-      ` was learned from ${v.pieces} pieces of speech on ${new Date(v.made).toLocaleDateString()}.`)];
-    if (c) {
-      parts.push(el("p", { className: "small", textContent:
-        `Of ${c.lines.toLocaleString()} pendant lines long enough to judge: ${c.split.you.toLocaleString()} ${v.name}, ` +
-        `${c.split.someone_else.toLocaleString()} someone else, ${c.split.unsure.toLocaleString()} left unlabelled because it could not tell.` }));
-      parts.push(el("p", { className: "small", textContent: c.hand
-        ? `Checked against the ${c.hand} lines you named by hand: ${c.right} right, ${c.wrong} wrong, ${c.hand - c.right - c.wrong} left unlabelled.`
-        : "To see how well it works, name about 20 lines by hand on a day's page, yours and other people's. They are checked here, and never changed." }));
-    }
-    parts.push(el("div", { className: "row" }, forget));
-    return el("div", {}, ...parts);
-  });
   return el("section", { className: "setup" },
-    el("h2", {}, ...withIcon("chats", "Your voice", 22)),
-    el("p", { textContent: "Teach Limitful your voice, and lines from the pendant are labelled with your name, or \"Someone else\". Lines it is not sure about are left unlabelled rather than guessed. It runs on this computer, and your voice is kept with your recordings, never sent anywhere." }),
+    el("h2", {}, ...withIcon("chats", "Voices", 22)),
+    el("p", { textContent: "Limitful can learn the voices of people you have named, and then label new lines from the pendant with their names, or \"Someone else\". Lines it is not sure about are left unlabelled rather than guessed, and names you give by hand are never changed. It runs on this computer; nothing is sent anywhere." }),
+    el("p", { className: "small", textContent: "It learns from lines you named by hand (click a speaker or a line on a day's page), on as many different days as possible: a voice learned in one room on one day mostly learns the room. A person needs about 20 named lines." }),
     ...known,
-    el("ol", {},
-      el("li", { textContent: "Wear the pendant as usual and talk alone for about two minutes: read something aloud, somewhere quiet. Note the time you start and stop." }),
-      el("li", { textContent: "Sync, and wait until those lines appear on today's page." }),
-      el("li", { textContent: "Fill in your name and those times, then click the button. Only you should be speaking in that stretch." })),
-    el("div", { className: "row" }, el("label", { htmlFor: "voiceName", textContent: "Name" }), name),
-    el("div", { className: "row" }, el("label", { htmlFor: "voiceFrom", textContent: "From" }), from,
-      el("label", { htmlFor: "voiceTo", textContent: "to" }), to),
+    c0 ? el("p", { className: "small", textContent: `${c0.split.someone_else.toLocaleString()} lines are labelled Someone else, and ${c0.split.unsure.toLocaleString()} were too close to call.` }) : "",
     el("div", { className: "row" }, learn),
     note,
-    el("p", { className: "small", textContent: "Being honest about it: speaker labels have been hard on pendant audio (see docs/experiments.md). Knowing one voice is an easier problem than telling everyone apart, but check the numbers above before relying on it." }));
+    el("details", { className: "more" },
+      el("summary", { textContent: "Add a recording of one voice" }),
+      el("p", { className: "small", textContent: "Wear the pendant and talk alone for a couple of minutes, sync, then give the times here. Recordings from several days help; one on its own learns the room more than the voice." }),
+      el("div", { className: "row" }, el("label", { htmlFor: "voiceName", textContent: "Name" }), name),
+      el("div", { className: "row" }, el("label", { htmlFor: "voiceFrom", textContent: "From" }), from,
+        el("label", { htmlFor: "voiceTo", textContent: "to" }), to),
+      el("div", { className: "row" }, enrol)));
 }
 
 async function showSettings() {
@@ -3598,7 +3607,7 @@ async function showSettings() {
     ["transcription", "wave", "Transcription", () => now.transcriber === "deepgram" ? "Deepgram" : "On this computer"],
     ["summaries", "summary", "Summaries", () => now.provider === "claude" ? "Claude" : now.provider === "ollama" ? "Ollama" : "Off"],
     ["search", "find", "Search by meaning", () => !upkeep.index.total ? "Nothing to index" : !upkeep.index.indexed ? "Not set up" : upkeep.index.left ? `${count(upkeep.index.left)} lines left` : "Up to date"],
-    ["voice", "chats", "Your voice", () => voice.voices.length ? voice.voices.map((v) => v.name).join(", ") : "Not set up"],
+    ["voice", "chats", "Voices", () => voice.voices.length ? voice.voices.map((v) => v.name).join(", ") : "Not set up"],
     ["appearance", "bright", "Appearance", () => ({ light: "Light", dark: "Dark" })[theme()] || "Matches this computer"],
     ["import", "import", "Import", () => upkeep.retime.recordings ? `${count(upkeep.retime.recordings)} recordings to re-time` : "A Limitless export, or audio files"],
   ];

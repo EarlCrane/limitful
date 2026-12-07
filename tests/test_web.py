@@ -895,3 +895,17 @@ def test_enrolling_with_too_little_speech_reports_why(site, monkeypatch):
         time.sleep(0.05)
     assert "Could not learn the voice" in job["error"] and "need at least" in job["error"]
     assert json.loads(site("/api/voice")[2])["voices"] == []
+
+
+def test_learning_voices_from_the_page(site, monkeypatch):
+    import limitful.web as web_mod
+    monkeypatch.setattr(web_mod.Library, "_embedder", lambda self: object())
+    status, _h, body = site("/api/voice/learn", JSON, b'{}')
+    assert (status, json.loads(body)) == (200, {"started": True})
+    for _ in range(100):
+        job = json.loads(site("/api/status")[2])
+        if not job["running"]:
+            break
+        time.sleep(0.05)
+    assert job["error"] is None and "no voice was learned" in job["note"]
+    assert site("/api/voice/learn", {"Content-Type": "text/plain"}, b'{}')[0] == 415

@@ -280,11 +280,16 @@ def test_a_hand_label_survives_relabelling_and_counts_as_evidence(tmp_path, smal
     store.relabel_by_voice()
     got = labels(store)
     assert got[1] == "Andrei" and got[2] == "Earl"
+    # Everything was said on one day, so there is nothing fair to test against.
     [check] = store.voice_check()
-    assert check["name"] == "Earl"
-    assert len(check["you"]) == 1 and check["you"][0] > 0.41
-    assert len(check["others"]) == 1 and check["others"][0] < 0.35
-    assert check["split"]["you"] == WHO.count(0)
+    assert check["name"] == "Earl" and check["you"] == [] and check["others"] == []
+    # Once the voice was learned on another day, the named lines are evidence.
+    store.db.execute("UPDATE voice_samples SET day = '2026-11-12'")
+    store.db.commit()
+    [check] = store.voice_check()
+    assert len(check["you"]) == 1 and check["you"][0] > 0.15
+    assert len(check["others"]) == 1 and check["others"][0] < 0.0
+    assert check["split"]["you"] == WHO.count(0) - 1  # one of them is now named by hand
     store.close()
 
 
@@ -348,4 +353,31 @@ def test_long_lines_are_cut_and_a_failing_clip_is_skipped(tmp_path):
     assert max(seen) <= 15 * RATE
     done = [e is not None for (e,) in store.db.execute("SELECT embedding FROM utterances ORDER BY start_ms")]
     assert done[:len(WHO)] == [who != 1 for who in WHO]
+    store.close()
+
+
+def test_voices_are_learned_from_lines_named_by_hand(tmp_path, monkeypatch):
+    import limitful.store as store_mod
+    monkeypatch.setattr(store_mod, "MIN_LEARN_LINES", 4)
+    store = make_store(tmp_path)
+    assert store.learn_named_voices(Voices(), fake_audio) == {}  # nobody named yet
+    ids = [uid for (uid,) in store.db.execute("SELECT id FROM utterances ORDER BY start_ms")]
+    for uid, who in zip(ids, WHO):
+        if who in (0, 1):
+            store.assign_line_speaker(uid, ["Earl", "Andrei"][who])
+    store.assign_line_speaker(ids[WHO.index(2)], "Karen")  # one line: too few to learn from
+    done = []
+    learned = store.learn_named_voices(Voices(), fake_audio, lambda d, t: done.append((d, t)))
+    assert learned == {"Earl": WHO.count(0), "Andrei": WHO.count(1)}
+    assert done[-1] == (10, 10)  # every named line was fingerprinted, Karen's too
+    assert {v["name"]: (v["lines"], v["days"]) for v in store.voiceprints()} == {
+        "Earl": (WHO.count(0), 1), "Andrei": (WHO.count(1), 1)}
+    # The rest of the day is then labelled by voice: speaker 2 is nobody known.
+    store.label_speakers(Voices(), fake_audio)
+    got = labels(store)
+    want = [["Earl", "Andrei", "Someone else"][who] for who in WHO] + [None]
+    want[WHO.index(2)] = "Karen"
+    assert got == want
+    # Lines labelled by voice are never learned from.
+    assert store.learn_named_voices(Voices(), fake_audio) == learned
     store.close()

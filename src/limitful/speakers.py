@@ -42,16 +42,27 @@ MATCH_THRESHOLD = 0.38
 
 SAMPLE_RATE = 16000
 
-# --- recognising an enrolled voice ("is this Earl?") -------------------------
-# A known voice is enrolled from a stretch of pendant recording where only that
-# person speaks. Each line is then compared with it, after the same subtraction
-# of the average fingerprint used above. Two cut-offs, from the same pendant
-# measurement as MATCH_THRESHOLD: at or above VOICE_MATCH the line is that
-# person; at or below VOICE_OTHER it is someone else; in between it is left
-# unlabelled rather than guessed. `limitful voice-check` measures where these
-# should sit for a given voice.
-VOICE_MATCH = 0.41
-VOICE_OTHER = 0.35
+# --- recognising known voices ("is this Earl?") -----------------------------
+# A person's voice is learned from lines somebody named by hand (on any day,
+# from any transcriber), or from a stretch of recording where only they speak.
+# Each pendant line is then compared with every learned voice, after the same
+# subtraction of the average fingerprint used above.
+#
+# Measured on one wearer's Deepgram conversations, with his voice learned only
+# from his other conversations (692 of his lines, 74 from three other people):
+# his lines scored a median of 0.33 and other people's -0.06. At 0.15 or more,
+# 87% of his lines got his name and 14% of other people's did; at 0.00 or less
+# a line becomes "Someone else"; in between it is left unlabelled rather than
+# guessed. One morning's two-minute recording alone did much worse (it learns
+# the room as much as the voice), which is why named lines from many days are
+# the main source. `limitful voice-check` repeats the measurement on your data.
+VOICE_MATCH = 0.15
+VOICE_OTHER = 0.0
+# A named person is recognised once this many of their lines are fingerprinted.
+MIN_LEARN_LINES = 20
+# At most this many of a person's named lines are fingerprinted to learn them,
+# picked at random so many days and places are covered.
+LEARN_LINES_PER_PERSON = 300
 # Lines that clearly are not an enrolled voice go to this speaker.
 SOMEONE_ELSE = "Someone else"
 # Enrolment cuts its speech into pieces this long, so a few long lines still

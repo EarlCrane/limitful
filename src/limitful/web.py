@@ -725,8 +725,10 @@ class Library:
             you, others = r["you"], r["others"]
             right = sum(x >= VOICE_MATCH for x in you) + sum(x <= VOICE_OTHER for x in others)
             wrong = sum(x <= VOICE_OTHER for x in you) + sum(x >= VOICE_MATCH for x in others)
-            return {"id": r["id"], "name": r["name"], "hand": len(you) + len(others),
-                    "right": right, "wrong": wrong, "split": r["split"], "lines": r["lines"]}
+            return {"id": r["id"], "name": r["name"], "mine": len(you), "theirs": len(others),
+                    "mine_right": sum(x >= VOICE_MATCH for x in you),
+                    "theirs_wrong": sum(x >= VOICE_MATCH for x in others),
+                    "hand": len(you) + len(others), "right": right, "wrong": wrong, "split": r["split"]}
 
         def read(store):
             return {"voices": store.voiceprints(), "check": [summary(r) for r in store.voice_check()]}
@@ -759,6 +761,40 @@ class Library:
                 store.close()
         except Exception as err:  # e.g. too little speech between those times
             self.job["error"] = f"Could not learn the voice: {err}"
+        finally:
+            self.job.update(running=False, what="")
+
+    def start_learning(self) -> None:
+        """Learn named people's voices, then label lines by them, in the background."""
+        with self._lock:
+            if self.job["running"]:
+                raise RuntimeError("Something is already running. Wait for it to finish.")
+            self.job.update(running=True, what="Learning voices from your names", done=0, total=0,
+                            error=None, note=None)
+        threading.Thread(target=self._learn_job, daemon=True).start()
+
+    def _learn_job(self) -> None:
+        from .speakers import MIN_LEARN_LINES, load_audio
+        from .store import Store
+
+        try:
+            store = Store(self.data_dir)
+            try:
+                learned = store.learn_named_voices(
+                    self._embedder(), load_audio, lambda done, total: self.job.update(done=done, total=total))
+                if not learned:
+                    self.job["note"] = (f"Nobody has {MIN_LEARN_LINES} lines named by hand yet, "
+                                        "so no voice was learned.")
+                    return
+                self.job.update(what="Labelling lines by voice", done=0, total=0)
+                labelled = store.label_speakers(self._embedder(), load_audio,
+                                                lambda done, total: self.job.update(done=done, total=total))
+                who = ", ".join(f"{name} ({lines} lines)" for name, lines in learned.items())
+                self.job["note"] = f"Learned {who}, and labelled {labelled} more lines."
+            finally:
+                store.close()
+        except Exception as err:
+            self.job["error"] = f"Could not learn the voices: {err}"
         finally:
             self.job.update(running=False, what="")
 
@@ -1265,6 +1301,12 @@ def make_handler(library: Library):
                     return self._json(library.demo(body.get("action") if isinstance(body, dict) else ""))
                 except ValueError as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
+            if path == "/api/voice/learn":
+                try:
+                    library.start_learning()
+                    return self._json({"started": True})
+                except RuntimeError as err:
+                    return self._text(HTTPStatus.CONFLICT, str(err))
             if path in ("/api/voice/enroll", "/api/voice/forget"):
                 try:
                     length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))

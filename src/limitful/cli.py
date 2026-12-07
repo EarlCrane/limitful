@@ -389,6 +389,30 @@ def _spread(scores: list[float]) -> str:
     return f"{len(scores)}: lowest {ordered[0]:.2f}, middle {pick(0.5):.2f}, highest {ordered[-1]:.2f}"
 
 
+async def _cmd_learn_voices(args) -> int:
+    from .speakers import MIN_LEARN_LINES, TitanetEmbedder, load_audio
+
+    store = Store(args.data_dir)
+    try:
+        def progress(done: int, total: int) -> None:
+            print(f"\r  listening to named lines: {done}/{total}", end="", file=sys.stderr, flush=True)
+            if done == total:
+                print(file=sys.stderr)
+
+        embedder = TitanetEmbedder()
+        learned = store.learn_named_voices(embedder, load_audio, progress)
+        if not learned:
+            print(f"Nobody has {MIN_LEARN_LINES} or more lines named by hand yet, so no voice was learned.")
+            return 0
+        for name, lines in learned.items():
+            print(f"Learned {name} from {lines} named line(s).")
+        labelled = store.label_speakers(embedder, load_audio, progress)
+        print(f"Labelled {labelled} more line(s). Run `limitful voice-check` to see how well it tells them apart.")
+        return 0
+    finally:
+        store.close()
+
+
 async def _cmd_voice_check(args) -> int:
     from .speakers import VOICE_MATCH, VOICE_OTHER
 
@@ -398,27 +422,26 @@ async def _cmd_voice_check(args) -> int:
     finally:
         store.close()
     if not results:
-        print("No voice is enrolled yet (or fewer than ten lines have been fingerprinted). "
-              "See `limitful enroll --help`.")
+        print("No voice is known yet. Run `limitful learn-voices` once you have named some lines, "
+              "or see `limitful enroll --help`.")
         return 0
-    print(f"Cut-offs: {VOICE_MATCH:.2f} or more is the enrolled voice, "
+    print(f"Cut-offs: {VOICE_MATCH:.2f} or more is that person, "
           f"{VOICE_OTHER:.2f} or less is someone else, in between is left unlabelled.")
     for r in results:
         print(f"\n{r['name']}")
-        print(f"  enrolment pieces against the rest: {_spread(r['self'])}")
-        print(f"  lines you named as {r['name']} by hand: {_spread(r['you'])}")
-        print(f"  lines you named as anyone else by hand: {_spread(r['others'])}")
+        print(f"  {r['name']}'s own lines (and recording), against the voice from other days: {_spread(r['you'])}")
+        print(f"  everyone else's named lines, likewise: {_spread(r['others'])}")
         if r["you"] or r["others"]:
             right = sum(s >= VOICE_MATCH for s in r["you"]) + sum(s <= VOICE_OTHER for s in r["others"])
             wrong = sum(s <= VOICE_OTHER for s in r["you"]) + sum(s >= VOICE_MATCH for s in r["others"])
             total = len(r["you"]) + len(r["others"])
-            print(f"  of those {total} hand-named lines: {right} right, {wrong} wrong, "
-                  f"{total - right - wrong} left unlabelled")
+            print(f"  of those {total}: {right} right, {wrong} wrong, {total - right - wrong} left unlabelled")
         else:
-            print("  To measure it, name 20 or so lines by hand in the Lifelog (yours and other people's).")
-        split = r["split"]
-        print(f"  all {r['lines']} fingerprinted pendant lines: {split['you']} {r['name']}, "
-              f"{split['someone_else']} someone else, {split['unsure']} unsure")
+            print("  To measure it, name lines by hand on more than one day (yours and other people's).")
+    split = results[0]["split"]
+    print("\nPendant lines labelled by voice now: " + ", ".join(
+        f"{r['split']['you']} {r['name']}" for r in results)
+          + f", {split['someone_else']} someone else, {split['unsure']} unsure")
     return 0
 
 
@@ -947,7 +970,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--forget", action="store_true", help="stop recognising this voice")
     p.set_defaults(func=_cmd_enroll)
 
-    p = sub.add_parser("voice-check", help="measure how well an enrolled voice is told apart")
+    p = sub.add_parser("learn-voices",
+                       help="learn the voices of people you named by hand, then label the pendant's lines")
+    data_args(p)
+    p.set_defaults(func=_cmd_learn_voices)
+
+    p = sub.add_parser("voice-check", help="measure how well each known voice is told apart")
     data_args(p)
     p.set_defaults(func=_cmd_voice_check)
 
