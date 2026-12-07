@@ -93,6 +93,26 @@ def test_reminder_states(store):
         store.set_reminder_status(999, "done")
 
 
+def test_clear_all_suggestions_leaves_kept_and_finished_ones(store):
+    say(store, 0, LONG)
+    store.digest_pending(Canned())
+    (cid,) = store.db.execute("SELECT id FROM conversations WHERE status = 'done'").fetchone()
+    for text, status in [("Kept", "accepted"), ("Finished", "done"), ("Gone", "dismissed"), ("Another", "suggested")]:
+        store.db.execute("INSERT INTO reminders (conversation_id, text, status, created_ms) VALUES (?, ?, ?, 1)",
+                         (cid, text, status))
+    store.db.commit()
+    assert store.dismiss_suggested() == 2  # "Send the template" and "Another"
+    assert sorted((r["text"], r["status"]) for r in store.reminders(include_done=True)) == [
+        ("Finished", "done"), ("Kept", "accepted")]
+    assert store.dismiss_suggested() == 0
+    # Summarising again does not bring the cleared suggestions back.
+    store.write_notes(type("Noter", (), {"name": "n", "notes": lambda self, t: {
+        "notes": [], "todos": [{"text": "Send the template", "line": None}]}})(),
+        T0 - MIN, T0 + 24 * 60 * MIN, redo=True)
+    assert store.digest_pending(Canned()) == 0
+    assert [r["status"] for r in store.reminders() if r["text"] in ("Send the template", "Another")] == []
+
+
 def test_engine_failure_keeps_finished_work_and_retries_the_rest(store):
     say(store, 0, LONG)
     say(store, 30, LONG + " second")
