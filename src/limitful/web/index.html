@@ -664,7 +664,7 @@
   }
   /* The browser's own arrow sits hard against the edge, so draw one with room around it. */
   :is(.welcome, .setup) .key select {
-    appearance: none; -webkit-appearance: none; padding-right: 2.1rem; cursor: pointer; text-overflow: ellipsis;
+    appearance: none; -webkit-appearance: none; padding-right: 2.1rem; line-height: 1.4;  /* as tall as the boxes beside it */ cursor: pointer; text-overflow: ellipsis;
     background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237a8a82' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 0.7rem center / 0.9rem;
   }
   :is(.welcome, .setup) .key small { display: block; margin-top: 0.35rem; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
