@@ -1431,6 +1431,17 @@ class Store:
             raise ValueError(f"there is no reminder {reminder_id}")
         self.db.commit()
 
+    def dismiss_suggested(self) -> int:
+        """Dismiss every reminder still waiting as a suggestion. Returns how many.
+
+        Kept, finished and already dismissed reminders are left as they are. The
+        dismissed ones stay in the table, so summarising again does not suggest
+        them a second time (a conversation that has reminders gets no new ones).
+        """
+        cur = self.db.execute("UPDATE reminders SET status = 'dismissed' WHERE status = 'suggested'")
+        self.db.commit()
+        return cur.rowcount
+
     # --- Ask threads ------------------------------------------------------------------
 
     def save_exchange(self, chat_id: int | None, question: str, answer: str, lines: dict) -> int:

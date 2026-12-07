@@ -215,6 +215,20 @@ def test_reminder_updates_reject_bad_requests(site):
     assert json.loads(site("/api/reminders")[2])[0]["status"] == "suggested"
 
 
+def test_clear_all_suggested_reminders_from_the_page(site):
+    status, _h, body = site("/api/reminders/dismiss-suggested", JSON, b"{}")
+    assert (status, json.loads(body)) == (200, {"dismissed": 1})
+    assert json.loads(site("/api/reminders?done=1")[2]) == []
+    assert json.loads(site("/api/reminders/dismiss-suggested", JSON, b"{}")[2]) == {"dismissed": 0}
+    assert site("/api/reminders/dismiss-suggested", {"Content-Type": "text/plain"}, b"{}")[0] == 415
+
+
+def test_clearing_suggestions_keeps_your_own_list(site):
+    assert site("/api/reminders/1", JSON, b'{"status": "accepted"}')[0] == 200
+    assert json.loads(site("/api/reminders/dismiss-suggested", JSON, b"{}")[2]) == {"dismissed": 0}
+    assert [r["status"] for r in json.loads(site("/api/reminders")[2])] == ["accepted"]
+
+
 ZIP = {"Content-Type": "application/zip"}
 
 

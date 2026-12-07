@@ -407,6 +407,9 @@
   .remind h2 small { font-family: var(--chrome); font-size: 0.85rem; color: var(--muted); border: 1px solid var(--rule); border-radius: 999px; padding: 0.05rem 0.55rem; }
   .remind h2 .icon { color: var(--accent); }
   .remind .about { margin: 0 0 0.4rem; color: var(--muted); line-height: 1.5; max-width: 34rem; }
+  .remind .clearing { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0.6rem 0 0.2rem; }
+  .remind .clearing .asking { color: var(--ink); font-size: 0.9rem; }
+  .remind .clearing .oops { color: var(--bad); }
   .remind h3 { margin: 1.6rem 0 0.5rem; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
   .remind .none { color: var(--muted); margin: 1rem 0; line-height: 1.5; }
   .idea, .task { display: grid; gap: 0.9rem; align-items: start; padding: 0.85rem 0; border-top: 1px solid var(--rule); }
@@ -1849,6 +1852,30 @@ async function showReminders() {
   const inbox = el("section", { className: "inbox" },
     el("h2", {}, star(22), el("span", { textContent: "Suggested" }), el("small", { textContent: String(suggested.length) })),
     el("p", { className: "about", textContent: "Things someone said they would do, found in your conversations. Keep the ones that matter; the link plays the moment it came up." }));
+  // Clear them all at once, after saying how many will go.
+  if (suggested.length) {
+    const n = suggested.length, many = `${n} suggested reminder${n === 1 ? "" : "s"}`;
+    const bar = el("div", { className: "clearing" });
+    const offer = () => {
+      const b = el("button", { className: "pill", textContent: "Clear all suggestions" });
+      b.addEventListener("click", ask);
+      bar.replaceChildren(b);
+    };
+    const ask = () => {
+      const yes = el("button", { className: "pill", textContent: `Clear ${n}` });
+      const no = el("button", { className: "pill", textContent: "Cancel" });
+      yes.addEventListener("click", async () => {
+        yes.disabled = no.disabled = true;
+        try { await post("/api/reminders/dismiss-suggested", {}); await showReminders(); }
+        catch (err) { yes.disabled = no.disabled = false; bar.append(el("small", { className: "oops", textContent: `Could not clear. ${sentence(err.message)}` })); }
+      });
+      no.addEventListener("click", offer);
+      bar.replaceChildren(el("span", { className: "asking", textContent: `Clear ${many}? They are dismissed and will not be suggested again. Your to-do list is not touched.` }), yes, no);
+      no.focus();
+    };
+    offer();
+    inbox.append(bar);
+  }
   let lastDay = null;
   for (const r of suggested) {
     const when = new Date(r.line ? r.line.start : r.start);
