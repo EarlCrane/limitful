@@ -160,7 +160,7 @@ def test_clean_accepts_sloppy_replies_and_rejects_useless_ones():
                         "reminders": ["  Call  Joseph ", "", 7, "x"] + ["more"] * 20})
     assert (got["title"], got["summary"]) == ("Budget review", ["One point."])
     assert [r["text"] for r in got["reminders"]] == ["Call Joseph", "x"] + ["more"] * 8
-    assert digest.clean({"title": "T"}) == {"title": "T", "summary": [], "reminders": []}
+    assert digest.clean({"title": "T"}) == {"title": "T", "summary": [], "reminders": [], "kind": None}
     for bad in ({"title": "   "}, {"summary": []}, ["title"], "title", {"title": 5}):
         with pytest.raises(digest.DigestError):
             digest.clean(bad)
@@ -202,7 +202,7 @@ def ollama():
 
 def test_ollama_request_and_reply(ollama):
     engine = digest.make_summarizer("ollama", "tiny", ollama_host=ollama["host"])
-    assert engine.summarize("[09:00] A: hello") == {"title": "Local title", "summary": ["S"], "reminders": []}
+    assert engine.summarize("[09:00] A: hello") == {"title": "Local title", "summary": ["S"], "reminders": [], "kind": None}
     request = ollama["request"]
     assert ollama["path"] == "/api/chat"
     assert (request["model"], request["stream"], request["format"]) == ("tiny", False, "json")
