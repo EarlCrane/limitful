@@ -35,6 +35,7 @@ class FakePendant:
         return self.connected
 
     drops = 0  # how many times to drop the link during the first write
+    drop_on = None  # (field, body) -> True to lose the link at that command
 
     async def connect(self):
         self.connected = True
@@ -63,6 +64,9 @@ class FakePendant:
         payload = parse_ble_packet(bytes(data)).payload
         field = decode_varint(payload, 0)[0] >> 3
         length, pos = decode_varint(payload, 1 if field < 16 else 2)
+        if FakePendant.drop_on is not None and FakePendant.drop_on(field, payload[pos : pos + length]):
+            self.connected = False  # the link goes away instead of taking the command
+            raise BleakError("Service Discovery has not been performed yet")
         self.commands.append((field, payload[pos : pos + length]))
         if field == 21:
             newest = self.reported_newest
@@ -96,6 +100,7 @@ def pendant(monkeypatch):
     FakePendant.reported_newest = None
     FakePendant.encryption_failures = 0
     FakePendant.drops = 0
+    FakePendant.drop_on = None
     monkeypatch.setattr(client_mod, "PAIRING_RETRY_S", 0.01)
     monkeypatch.setattr(client_mod, "PAIRING_TIMEOUT_S", 0.1)
     return FakePendant
@@ -257,3 +262,44 @@ def test_unpair_sends_the_keep_recordings_command(pendant, monkeypatch):
     monkeypatch.setattr(client_mod, "find", find)
     asyncio.run(client_mod.unpair())
     assert pendant.instance.commands[-1] == (15, b"\x08\x01")  # 1 = do not reset
+
+
+MODE_OFF = b"\x08\x00\x10\x00"
+
+
+def test_link_lost_during_download_keeps_what_arrived(pendant, tmp_path):
+    pendant.page_indices = list(range(60))
+    pendant.drop_on = lambda field, body: field == 7  # gone by the first ack
+    result, stored = run_sync(tmp_path, ack=True)
+    assert result.reason == "dropped"
+    assert stored == result.pages_received == 25
+    assert result.acked_up_to is None
+    assert not pendant.instance.connected
+
+
+def test_link_lost_at_the_end_is_not_an_error(pendant, tmp_path):
+    pendant.page_indices = list(range(10))
+    pendant.drop_on = lambda field, body: field == 8 and body == MODE_OFF
+    result, stored = run_sync(tmp_path, ack=True)
+    assert (result.reason, stored) == ("dropped", 10)
+
+
+def test_link_lost_before_download_says_so(pendant, tmp_path):
+    pendant.page_indices = [0, 1]
+    pendant.drop_on = lambda field, body: field == 21
+    with pytest.raises(client_mod.PendantError, match="disconnected before the download"):
+        run_sync(tmp_path)
+
+
+def test_other_write_errors_still_raise(pendant, tmp_path, monkeypatch):
+    pendant.page_indices = [0, 1]
+
+    async def broken(self, packet):
+        if self._pages is not None:
+            raise BleakError("something else")
+        return await original(self, packet)
+
+    original = client_mod.Pendant._write
+    monkeypatch.setattr(client_mod.Pendant, "_write", broken)
+    with pytest.raises(BleakError, match="something else"):
+        run_sync(tmp_path)

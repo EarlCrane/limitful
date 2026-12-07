@@ -263,7 +263,9 @@ async def _cmd_sync(args) -> int:
                 print("Pendant storage untouched (run with --ack to free synced pages).")
         if not args.no_export:
             _print_segments(store.export_audio())
-        return 0 if result.reason != "stalled" else 2
+        if result.reason == "dropped":
+            print("The pendant disconnected partway; the rest will come in the next sync.")
+        return 0 if result.reason not in ("stalled", "dropped") else 2
     finally:
         store.close()
 
