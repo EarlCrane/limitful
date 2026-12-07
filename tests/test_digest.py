@@ -211,6 +211,13 @@ def test_checking_ollama_before_it_is_chosen(ollama):
         digest.check_ollama("tiny", "http://127.0.0.1:9")
 
 
+def test_listing_the_models_ollama_has(ollama):
+    assert digest.ollama_models(ollama["host"]) == ["other:7b", "tiny:latest"]
+    assert digest.ollama_models(ollama["host"] + "/") == ["other:7b", "tiny:latest"]
+    with pytest.raises(digest.DigestError, match="ollama serve"):
+        digest.ollama_models("http://127.0.0.1:9")
+
+
 def test_unknown_provider():
     with pytest.raises(ValueError):
         digest.make_summarizer("gpt")

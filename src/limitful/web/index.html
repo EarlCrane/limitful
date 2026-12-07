@@ -658,9 +658,14 @@
   :is(.welcome, .setup) label.choice span { grid-column: 2; color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
   :is(.welcome, .setup) .key { margin: 0 0 1rem 1.8rem; }
   :is(.welcome, .setup) .key label { display: block; font-size: 0.9rem; margin-bottom: 0.25rem; }
-  :is(.welcome, .setup) .key input {
+  :is(.welcome, .setup) .key :is(input, select) {
     width: min(100%, 24rem); border: 1px solid var(--rule); border-radius: 6px; color: var(--ink);
     background: transparent; padding: 0.45rem 0.6rem; font-family: ui-monospace, monospace; font-size: 0.85rem;
+  }
+  /* The browser's own arrow sits hard against the edge, so draw one with room around it. */
+  :is(.welcome, .setup) .key select {
+    appearance: none; -webkit-appearance: none; padding-right: 2.1rem; cursor: pointer; text-overflow: ellipsis;
+    background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237a8a82' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 0.7rem center / 0.9rem;
   }
   :is(.welcome, .setup) .key small { display: block; margin-top: 0.35rem; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
   .setup .row { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
@@ -3315,11 +3320,39 @@ async function showSettings() {
     : "Optional. Leave it empty to use your sign-in from the Anthropic command-line tool (ant auth login). A key is kept on this computer in ~/.config/limitful/config.json and sent only to Anthropic." });
   const forget = el("button", { className: "pill", textContent: "Remove saved key", hidden: !now.has_key });
   const keyBox = el("div", { className: "key" }, el("label", { htmlFor: "key", textContent: "Anthropic API key" }), key, keyHelp);
-  const ollamaModel = el("input", { type: "text", id: "ollamaModel", value: now.ollama_model, autocomplete: "off", spellcheck: false });
+  // The model is picked from what the Ollama server has. If the server cannot be asked,
+  // the list gives way to a box to type the name in.
+  const ollamaPick = el("select", { id: "ollamaModel" }, el("option", { value: now.ollama_model, textContent: now.ollama_model }));
+  const ollamaType = el("input", { type: "text", value: now.ollama_model, autocomplete: "off", spellcheck: false, hidden: true, ariaLabel: "Ollama model" });
+  const ollamaModel = { get value() { return ollamaPick.hidden ? ollamaType.value : ollamaPick.value; } };
   const ollamaHost = el("input", { type: "url", id: "ollamaHost", value: now.ollama_host, autocomplete: "url", spellcheck: false });
+  const ollamaHelp = el("small", { textContent: "Looking for the models Ollama has…" });
+  let ollamaAsked = null;
+  const listOllamaModels = async () => {
+    const host = ollamaHost.value.trim(), wanted = ollamaModel.value.trim() || now.ollama_model;
+    if (ollamaAsked === host) return;
+    ollamaAsked = host;
+    let models = null, why = "";
+    try { models = (await post("/api/ollama/models", { host })).models; } catch (err) { why = sentence(err.message); }
+    if (ollamaAsked !== host) return;  // the address changed while this one was being asked
+    const typed = !models || !models.length;
+    ollamaPick.hidden = typed; ollamaType.hidden = !typed; ollamaType.value = wanted;
+    if (typed) {
+      ollamaHelp.textContent = `${models ? "Ollama has no models yet. Run ollama pull with a model name." : why} Until then, type the name of a model, such as llama3.1 or qwen2.5:7b.`;
+      return;
+    }
+    // "llama3.1" and "llama3.1:latest" are the same model.
+    const have = models.find((m) => m === wanted || m === `${wanted}:latest`);
+    ollamaPick.replaceChildren(
+      ...(have ? [] : [el("option", { value: wanted, textContent: `${wanted} (not installed)` })]),
+      ...models.map((m) => el("option", { value: m, textContent: m })));
+    ollamaPick.value = have || wanted;
+    ollamaHelp.textContent = have ? "The models installed on this Ollama server."
+      : `${wanted} is not installed on this Ollama server. Pick one that is, or run ollama pull ${wanted}.`;
+  };
+  ollamaHost.addEventListener("change", listOllamaModels);
   const ollamaBox = el("div", { className: "key" },
-    el("label", { htmlFor: "ollamaModel", textContent: "Ollama model" }), ollamaModel,
-    el("small", { textContent: "Enter an installed model name, such as llama3.1 or qwen2.5:7b." }),
+    el("label", { htmlFor: "ollamaModel", textContent: "Ollama model" }), ollamaPick, ollamaType, ollamaHelp,
     el("label", { htmlFor: "ollamaHost", textContent: "Ollama URL" }), ollamaHost,
     el("small", { textContent: "The Ollama server address, for example http://localhost:11434. Conversation text is sent to this server." }));
   // The page is drawn again after a save, so the note is found by name to say how it went.
@@ -3339,6 +3372,7 @@ async function showSettings() {
   const showProviderSettings = () => {
     keyBox.hidden = picked() !== "claude";
     ollamaBox.hidden = picked() !== "ollama";
+    if (!ollamaBox.hidden) listOllamaModels();  // asked only once Ollama is chosen
   };
   options.addEventListener("change", showProviderSettings);
   showProviderSettings();

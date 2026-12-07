@@ -402,14 +402,20 @@ class OllamaSummarizer:
             raise DigestError("the local model's reply was not valid JSON") from None
 
 
-def check_ollama(model: str = OLLAMA_MODEL, host: str = OLLAMA_HOST) -> None:
-    """Confirm Ollama is running here and has the model. Raises DigestError if not."""
+def ollama_models(host: str = OLLAMA_HOST) -> list[str]:
+    """The names of the models an Ollama server has, in order. Raises DigestError if it cannot be asked."""
     try:
         with urllib.request.urlopen(f"{host.rstrip('/')}/api/tags", timeout=5) as response:
             listed = json.loads(response.read())
-        names = {m.get("name", "") for m in listed.get("models", [])}
-    except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError, AttributeError):
+        names = {m.get("name") for m in listed.get("models", [])}
+    except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError, AttributeError, TypeError):
         raise DigestError(f"could not reach Ollama at {host}. Start it with `ollama serve`") from None
+    return sorted(n for n in names if isinstance(n, str) and n)
+
+
+def check_ollama(model: str = OLLAMA_MODEL, host: str = OLLAMA_HOST) -> None:
+    """Confirm Ollama is running here and has the model. Raises DigestError if not."""
+    names = ollama_models(host)
     wanted = model if ":" in model else f"{model}:latest"
     if model not in names and wanted not in names:
         raise DigestError(f"Ollama does not have the model {model}. Run `ollama pull {model}`")

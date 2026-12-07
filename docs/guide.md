@@ -115,8 +115,8 @@ what writes them, under Settings, Summaries:
   `ANTHROPIC_API_KEY` environment variable or an `ant auth login` sign-in.
   The text of each conversation is sent to Anthropic; audio is not.
 - **Ollama**: a model served by Ollama (`llama3.1` at
-  `http://localhost:11434` by default). Settings lets you enter another model
-  and server URL; it checks that the server is running and has the model before
+  `http://localhost:11434` by default). Settings lets you pick from the models
+  that server has and enter another server URL; it checks that the server is running and has the model before
   saving the choice. Conversation text is sent to that server, so a remote
   Ollama server receives it. Run `ollama pull <model>` first. Tried on the
   made-up demo conversations, it took about seven seconds each and wrote

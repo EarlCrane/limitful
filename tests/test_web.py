@@ -330,6 +330,19 @@ def test_settings_reject_a_key_anthropic_refuses(site, monkeypatch):
                             b'{"provider": "", "ollama_host": "ftp://ollama.local:11434"}')
     assert status == 400 and b"must be an http" in body and config.load() == {}
     assert site("/api/settings", JSON, b'{"provider": "gpt"}')[0] == 400
+
+    # The models a server has, for the page to offer. Nothing is saved by asking.
+    asked = []
+    monkeypatch.setattr(digest, "ollama_models", lambda host: asked.append(host) or ["other:7b", "tiny:latest"])
+    status, _h, body = site("/api/ollama/models", JSON, b'{"host": " http://ollama.local:11434/ "}')
+    assert status == 200 and json.loads(body) == {"models": ["other:7b", "tiny:latest"]}
+    assert asked == ["http://ollama.local:11434"] and config.load() == {}
+    assert site("/api/ollama/models", JSON, b'{"host": "ftp://ollama.local"}')[0] == 400
+    assert site("/api/ollama/models", JSON, b'{"host": 7}')[0] == 400
+    assert site("/api/ollama/models")[0] == 404  # not answered to a plain GET
+    monkeypatch.setattr(digest, "ollama_models", lambda host: absent("", host))
+    status, _h, body = site("/api/ollama/models", JSON, b'{}')
+    assert status == 400 and b"http://localhost:11434" in body and b"ollama serve" in body
     assert site("/api/settings", {"Content-Type": "text/plain"}, b'{}')[0] == 415
     assert site("/api/settings", dict(JSON, Host="evil.example"), b'{}')[0] == 403
 
