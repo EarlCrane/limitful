@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 from .digest import DigestDeclined, Summarizer
 from .events import Event
 from .events import best as best_event
+from .events import describe as describe_event
+from .events import hints as event_hints
 from .ogg import packet_samples, write_ogg_opus
 from .protocol import MIN_VALID_TIMESTAMP_MS, FlashPage, extract_opus_frames
 from .speakers import MATCH_THRESHOLD, MIN_FINGERPRINTS, MIN_SPEAKER_MS, SAMPLE_RATE, Embedder
@@ -492,13 +494,16 @@ class Store:
         follows = on_audio is not None and getattr(transcriber, "reports_progress", False)
         for n, (path, start_ms, duration_ms) in enumerate(pending, 1):
             utterances = []
+            extra = {}
+            if getattr(transcriber, "takes_hints", False):
+                extra["hints"] = self.hints_between(start_ms, start_ms + duration_ms) or None
             if duration_ms >= MIN_TRANSCRIBE_MS and follows:
                 utterances = transcriber.transcribe(
                     self.data_dir / path,
                     on_heard=lambda s, base=heard_ms, length=duration_ms:
-                        on_audio(base + min(int(s * 1000), length), all_ms))
+                        on_audio(base + min(int(s * 1000), length), all_ms), **extra)
             elif duration_ms >= MIN_TRANSCRIBE_MS:
-                utterances = transcriber.transcribe(self.data_dir / path)
+                utterances = transcriber.transcribe(self.data_dir / path, **extra)
             heard_ms += duration_ms
             if on_audio:
                 on_audio(heard_ms, all_ms)
@@ -608,8 +613,12 @@ class Store:
         for n, session in enumerate(sessions, 1):
             audio, pieces = self.session_audio(session)
             total_s = pieces[-1][2] + pieces[-1][3]
+            extra = {}
+            if getattr(service, "takes_hints", False):
+                last = session[-1]
+                extra["hints"] = self.hints_between(session[0][1], last[1] + last[2]) or None
             # Too short to hold speech: not worth a request.
-            lines = service.transcribe_session(audio) if total_s >= MIN_TRANSCRIBE_MS / 1000 else []
+            lines = service.transcribe_session(audio, **extra) if total_s >= MIN_TRANSCRIBE_MS / 1000 else []
             group = f"{service.name.split(':')[0]}:{session[0][1]}"
             starts = [piece[2] for piece in pieces]
             rows = []
@@ -1145,7 +1154,7 @@ class Store:
             found: dict = {"notes": [], "todos": []}
             if words >= MIN_DIGEST_WORDS:
                 try:
-                    found = summarizer.notes(text)
+                    found = summarizer.notes(self.event_note(start_ms, end_ms) + text)
                 except DigestDeclined:
                     pass
             for item in [*found["notes"], *found["todos"]]:
@@ -1202,7 +1211,7 @@ class Store:
                 self.db.execute("UPDATE conversations SET status = 'short' WHERE id = ?", (cid,))
             else:
                 try:
-                    result = summarizer.summarize(text)
+                    result = summarizer.summarize(self.event_note(start_ms, end_ms) + text)
                 except DigestDeclined:
                     self.db.execute("UPDATE conversations SET status = 'skipped' WHERE id = ?", (cid,))
                 else:
@@ -1340,6 +1349,16 @@ class Store:
                 for start, end, title, location, people in self.db.execute(
                     "SELECT start_ms, end_ms, title, location, people FROM events "
                     "WHERE end_ms > ? AND start_ms < ? ORDER BY start_ms, id", (lo_ms, hi_ms))]
+
+    def hints_between(self, lo_ms: int, hi_ms: int) -> list[str]:
+        """Names a transcriber should expect in a stretch of audio: from the events on at the time."""
+        return event_hints(self.events_between(lo_ms, hi_ms))
+
+    def event_note(self, start_ms: int, end_ms: int) -> str:
+        """What the calendar had booked over a conversation, as a line to put above its
+        transcript for the summary writer. Empty when there was nothing."""
+        event = best_event(start_ms, end_ms, self.events_between(start_ms, end_ms))
+        return f"Calendar event at this time: {describe_event(event)}\n\n" if event else ""
 
     def conversations(self, lo_ms: int, hi_ms: int) -> list[dict]:
         rows = self.db.execute(

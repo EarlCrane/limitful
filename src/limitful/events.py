@@ -159,3 +159,28 @@ def best(start_ms: int, end_ms: int, events: list[Event]) -> Event | None:
         if shared >= MIN_OVERLAP_MS and shared * 2 >= shorter and shared > most:
             chosen, most = event, shared
     return chosen
+
+
+MAX_HINTS = 30  # names and titles offered to a transcriber at once
+
+
+def hints(events: list[Event]) -> list[str]:
+    """Words a transcriber should expect while these events are on: the names of the
+    people invited, then the events' titles. Email addresses are left out: nobody says them."""
+    out: list[str] = []
+    for text in [name for e in events for name in e.people] + [e.title for e in events]:
+        text = text.strip()[:60]
+        if text and "@" not in text and text != "Untitled event" and text not in out:
+            out.append(text)
+    return out[:MAX_HINTS]
+
+
+def describe(event: Event) -> str:
+    """One line saying what the calendar had booked: for a summary writer, or an assistant."""
+    from datetime import datetime as when
+
+    clock = lambda ms: when.fromtimestamp(ms / 1000).strftime("%H:%M")  # noqa: E731
+    people = [name for name in event.people if name][:12]
+    return (f'"{event.title}", {clock(event.start_ms)} to {clock(event.end_ms)}'
+            + (f", invited: {', '.join(people)}" if people else "")
+            + (f", at {event.location}" if event.location else ""))

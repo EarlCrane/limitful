@@ -3613,7 +3613,7 @@ async function showSettings() {
       themes),
     integrations: el("section", { className: "setup" },
       el("h2", {}, ...withIcon("link", "Integrations", 22)),
-      el("p", { textContent: "Connect a calendar and each conversation shows the meeting it was: the event it overlaps, and who was invited. Calendars are only read, and only the events since your Lifelog began are copied here. All-day events are left out." }),
+      el("p", { textContent: "Connect a calendar and each conversation shows the meeting it was: the event it overlaps, and who was invited. Transcription, summaries and Ask are told the event and who was invited, so names come out right; if you chose Deepgram or Claude, that goes to them with the conversation. Calendars are only read, and only the events since your Lifelog began are copied here. All-day events are left out." }),
       calendarPanel(() => restate())),
     import: el("section", { className: "setup" },
     el("h2", {}, ...withIcon("import", "Import from Limitless", 22)),

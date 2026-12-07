@@ -9,8 +9,6 @@ says what already works and what has not been verified.
 - Let Ask search reminders.
 - Let an assistant act through the MCP server (keep or dismiss a reminder, rename a
   conversation). Today it only reads.
-- Use a conversation's calendar event for its title, and for the names the
-  transcriber should expect.
 - Try the people invited to an event as the shortlist for speaker labels, and
   keep it only if it beats always guessing the main speaker.
 - Open firmware. Research only so far.

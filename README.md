@@ -28,7 +28,7 @@ https://github.com/user-attachments/assets/4c651f8a-7ab8-4a4d-a4d8-974244b0b999
   behind the answer.
 - **Imports your Limitless export**: transcripts, audio and reminders.
 - **Takes other recordings**: drop any audio file on the page, or let it bring in the Voice Memos your Mac syncs from your iPhone.
-- **Knows your calendar**: connect Google Calendar, or any calendar by its private link, and each conversation shows the meeting it was.
+- **Knows your calendar**: connect Google Calendar, or any calendar by its private link. Each conversation shows the meeting it was, and names come out spelled as the calendar spells them.
 - **Works with other apps**: an MCP server lets an assistant such as Claude search and read your Lifelog.
 - **Pendant controls**: battery, storage, light, pause, pair and unpair.
 
@@ -87,8 +87,9 @@ Two choices in Settings send data out, and both are off until you make them:
 On the command line, a flag or an environment variable makes the same choice for one run,
 and the `score-speakers` experiment sends the audio of the imported conversations it measures to Deepgram.
 
-Connecting a calendar downloads its events from Google, or from the address of the link you paste.
-Nothing from your Lifelog is sent there, and calendar events are not sent to Anthropic or Deepgram.
+Connecting a calendar downloads its events from Google, or from the address of the link you paste;
+nothing from your Lifelog is sent there. If you have also chosen Claude or Deepgram, the name of the event
+a conversation overlaps and the names of the people invited go to that service along with the conversation.
 
 API keys, the calendar link and the Google sign-in are kept in `~/.config/limitful/config.json`, readable only by you.
 Models are downloaded on first use from Hugging Face and GitHub.
