@@ -835,6 +835,27 @@ class Library:
         else:
             config.update(transcriber=engine, deepgram_api_key=key)
 
+    @staticmethod
+    def _ollama_host(text: str) -> str:
+        """An Ollama address as it is kept. Raises ValueError for anything but a plain http(s) URL."""
+        host = text.strip().rstrip("/")
+        parts = urlsplit(host)
+        if (parts.scheme not in ("http", "https") or not parts.netloc or
+                parts.username is not None or parts.password is not None or
+                parts.query or parts.fragment):
+            raise ValueError("Ollama URL must be an http:// or https:// URL without credentials or query parameters")
+        return host
+
+    def ollama_models(self, body: dict) -> dict:
+        """The models installed on the Ollama server at body["host"], for the Settings page to offer."""
+        host = body.get("host", config.ollama_host())
+        if not isinstance(host, str):
+            raise ValueError("Ollama URL must be text")
+        try:
+            return {"models": digest_mod.ollama_models(self._ollama_host(host))}
+        except digest_mod.DigestError as err:
+            raise ValueError(str(err)) from None
+
     def save_settings(self, body: dict) -> dict:
         if "transcriber" in body or "deepgram_api_key" in body:
             self._save_transcription(body)
@@ -853,12 +874,7 @@ class Library:
         if not isinstance(ollama_model, str) or not isinstance(ollama_host, str):
             raise ValueError("Ollama model and URL must be text")
         ollama_model = ollama_model.strip() or config.DEFAULT_OLLAMA_MODEL
-        ollama_host = ollama_host.strip().rstrip("/")
-        parts = urlsplit(ollama_host)
-        if (parts.scheme not in ("http", "https") or not parts.netloc or
-                parts.username is not None or parts.password is not None or
-                parts.query or parts.fragment):
-            raise ValueError("Ollama URL must be an http:// or https:// URL without credentials or query parameters")
+        ollama_host = self._ollama_host(ollama_host)
         if provider == "claude":
             # Check before saving, so a mistyped key is caught here and not hours later.
             candidate = key.strip() if key else (config.api_key() if key is None else None)
@@ -1403,7 +1419,7 @@ def make_handler(library: Library):
                     return self._json(library.demo(body.get("action") if isinstance(body, dict) else ""))
                 except ValueError as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
-            if path in ("/api/settings", "/api/digest"):
+            if path in ("/api/settings", "/api/digest", "/api/ollama/models"):
                 try:
                     length = max(0, min(int(self.headers.get("Content-Length") or 0), 8192))
                     body = json.loads(self.rfile.read(length) or b"{}")
@@ -1411,6 +1427,9 @@ def make_handler(library: Library):
                         raise ValueError("send a JSON object")
                     if path == "/api/settings":
                         return self._json(library.save_settings(body))
+                    if path == "/api/ollama/models":
+                        # A POST, so that another website cannot make this computer call an address.
+                        return self._json(library.ollama_models(body))
                     library.start_digest()
                     return self._json({"started": True})
                 except RuntimeError as err:
