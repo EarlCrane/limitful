@@ -5,6 +5,11 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md).
 
+## 2026-12-07
+
+- Syncing shows how the download is going: pages and megabytes so far, the
+  rate, and about how long is left, on the page and in `limitful sync`.
+
 ## 2026-12-06
 
 - The calendar is put to use. Transcription is told the names of the people
