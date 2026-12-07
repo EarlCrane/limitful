@@ -3315,6 +3315,13 @@ async function showSettings() {
     : "Optional. Leave it empty to use your sign-in from the Anthropic command-line tool (ant auth login). A key is kept on this computer in ~/.config/limitful/config.json and sent only to Anthropic." });
   const forget = el("button", { className: "pill", textContent: "Remove saved key", hidden: !now.has_key });
   const keyBox = el("div", { className: "key" }, el("label", { htmlFor: "key", textContent: "Anthropic API key" }), key, keyHelp);
+  const ollamaModel = el("input", { type: "text", id: "ollamaModel", value: now.ollama_model, autocomplete: "off", spellcheck: false });
+  const ollamaHost = el("input", { type: "url", id: "ollamaHost", value: now.ollama_host, autocomplete: "url", spellcheck: false });
+  const ollamaBox = el("div", { className: "key" },
+    el("label", { htmlFor: "ollamaModel", textContent: "Ollama model" }), ollamaModel,
+    el("small", { textContent: "Enter an installed model name, such as llama3.1 or qwen2.5:7b." }),
+    el("label", { htmlFor: "ollamaHost", textContent: "Ollama URL" }), ollamaHost,
+    el("small", { textContent: "The Ollama server address, for example http://localhost:11434. Conversation text is sent to this server." }));
   // The page is drawn again after a save, so the note is found by name to say how it went.
   const note = el("p", { className: "note", role: "status", id: "summariesNote" });
   const tell = (text, failed) => { note.textContent = text; note.classList.toggle("failed", Boolean(failed)); };
@@ -3327,18 +3334,23 @@ async function showSettings() {
     choice("", "Off", "Conversations recorded from the pendant keep their opening words as a title."),
     choice("claude", "Claude", `Best results, using ${now.claude_model}. The text of each conversation is sent to Anthropic, and usage is billed to your Anthropic account.`),
     keyBox,
-    choice("ollama", "Ollama", `Runs on this computer with the ${now.ollama_model} model, so nothing leaves it. Weaker, and Ollama must be running.`));
-  const showKey = () => { keyBox.hidden = picked() !== "claude"; };
-  options.addEventListener("change", showKey);
+    choice("ollama", "Ollama", `Sends conversation text to ${now.ollama_host} to run ${now.ollama_model}. With localhost, it stays on this computer.`),
+    ollamaBox);
+  const showProviderSettings = () => {
+    keyBox.hidden = picked() !== "claude";
+    ollamaBox.hidden = picked() !== "ollama";
+  };
+  options.addEventListener("change", showProviderSettings);
+  showProviderSettings();
 
   const send = async (body, done) => {
     save.disabled = true;
-    tell(body.provider === "claude" ? "Checking with Anthropic…" : "Saving…");
+    tell(body.provider === "claude" ? "Checking with Anthropic…" : body.provider === "ollama" ? "Checking with Ollama…" : "Saving…");
     try { await post("/api/settings", body); await showSettings(); $("summariesNote").textContent = done; }
     catch (err) { tell(`Could not save. ${sentence(err.message)}`, true); save.disabled = false; }
   };
   save.addEventListener("click", () => {
-    const body = { provider: picked() };
+    const body = { provider: picked(), ollama_model: ollamaModel.value, ollama_host: ollamaHost.value };
     if (key.value.trim()) body.api_key = key.value.trim();
     send(body, "Settings saved.");
   });
@@ -3659,7 +3671,7 @@ async function showSettings() {
     el("div", { className: "about" }, wordmark(30), el("small", { textContent: `Version ${now.version}. Limits apply.` })),
     (() => { const b = el("button", { className: "pill", textContent: "Set up again" }); b.title = "Run the setup guide: connect a pendant, import history, choose summaries"; b.addEventListener("click", () => showWelcome()); return el("p", { className: "small" }, b); })())));
   open(panes[settingsPane] ? settingsPane : "pendant");
-  showKey();
+  showProviderSettings();
   showDgKey();
   watchJob();
 }
@@ -3717,7 +3729,7 @@ function showAsk(question) {
   const thread = el("div", { className: "thread" });
   const side = el("aside", { className: "side", ariaLabel: "Your chats" });
   const box = el("div", { className: "chat" }, thread, side);
-  // What Claude is doing right now, with the mark turning while it works.
+  // What the model is doing right now, with the mark turning while it works.
   const workingText = el("span");
   const working = el("p", { className: "working", role: "status", hidden: true }, star(20), workingText);
   const tell = (text, { busy = false, failed = false } = {}) => {
@@ -3730,6 +3742,17 @@ function showAsk(question) {
   const go = el("button", { type: "submit", ariaLabel: "Send question", title: "Send question" }, icon("send", 20));
   const form = el("form", { className: "composer" }, field, go);
   const grow = () => { field.style.height = "auto"; field.style.height = `${Math.min(field.scrollHeight, 192)}px`; };
+  // Where the questions go depends on the model chosen under Settings, Summaries.
+  const fine = el("p", { className: "fine" });
+  get("/api/settings").then((s) => {
+    let host = "";
+    try { host = new URL(s.ollama_host).hostname; } catch (err) { host = s.ollama_host || ""; }
+    const here = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(host);
+    fine.textContent = s.provider === "claude" ? "Your questions and the transcript lines Claude reads are sent to Anthropic."
+      : s.provider === "ollama" ? (here ? `Answered by ${s.ollama_model} through Ollama on this computer; your questions and transcripts stay here.`
+        : `Your questions and the transcript lines ${s.ollama_model} reads are sent to Ollama at ${host}.`)
+      : "Choose Claude or Ollama under Settings, Summaries to use Ask.";
+  }).catch(() => {});
 
   const paintSide = () => {
     const fresh = el("button", { className: "pill new", type: "button" }, ...withIcon("plus", "New chat", 16));
@@ -3776,8 +3799,7 @@ function showAsk(question) {
       el("h2", { textContent: "What do you want to find?" }),
       el("p", { textContent: "Ask what was said, what you agreed to, or when something came up. Every answer links to the lines it came from, so you can hear the moment." }),
       el("div", { className: "tries" }, ...tries))];
-    thread.replaceChildren(...hero, ...turns, working, el("div", { className: "dock" }, form,
-      el("p", { className: "fine", textContent: "Your questions and the transcript lines Claude reads are sent to Anthropic." })));
+    thread.replaceChildren(...hero, ...turns, working, el("div", { className: "dock" }, form, fine));
     paintSide();
     grow();
   };

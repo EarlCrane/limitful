@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse, urlsplit
 
 import asyncio
 
@@ -218,7 +218,9 @@ class Library:
             if provider:
                 self.job.update(what="Summarising conversations", done=0, total=0, percent=None)
                 store.digest_pending(
-                    digest_mod.make_summarizer(provider, None, config.api_key()),
+                    digest_mod.make_summarizer(
+                        provider, config.ollama_model() if provider == "ollama" else None,
+                        config.api_key(), config.ollama_host()),
                     lambda done, total: self.job.update(done=done, total=total))
         finally:
             self.job.update(percent=None)
@@ -747,7 +749,9 @@ class Library:
                 raise RuntimeError("the pendant is busy")
             try:
                 provider = config.provider()
-                summarizer = (digest_mod.make_summarizer(provider, None, config.api_key())
+                summarizer = (digest_mod.make_summarizer(
+                    provider, config.ollama_model() if provider == "ollama" else None,
+                    config.api_key(), config.ollama_host())
                               if provider else None)
                 store = Store(self.data_dir)
                 try:
@@ -795,7 +799,8 @@ class Library:
             "has_key": bool(key),
             "key_hint": self._hint(key),
             "claude_model": digest_mod.CLAUDE_MODEL,
-            "ollama_model": digest_mod.OLLAMA_MODEL,
+            "ollama_model": config.ollama_model(),
+            "ollama_host": config.ollama_host(),
             "transcriber": config.load().get("transcriber") or "local",
             "has_deepgram_key": bool(config.deepgram_api_key()),
             "deepgram_key_hint": self._hint(config.deepgram_api_key()),
@@ -843,6 +848,17 @@ class Library:
             raise ValueError("the key must be text")
         if provider is not None and provider not in config.PROVIDERS:
             raise ValueError("choose Claude, Ollama or no summaries")
+        ollama_model = body.get("ollama_model", config.ollama_model())
+        ollama_host = body.get("ollama_host", config.ollama_host())
+        if not isinstance(ollama_model, str) or not isinstance(ollama_host, str):
+            raise ValueError("Ollama model and URL must be text")
+        ollama_model = ollama_model.strip() or config.DEFAULT_OLLAMA_MODEL
+        ollama_host = ollama_host.strip().rstrip("/")
+        parts = urlsplit(ollama_host)
+        if (parts.scheme not in ("http", "https") or not parts.netloc or
+                parts.username is not None or parts.password is not None or
+                parts.query or parts.fragment):
+            raise ValueError("Ollama URL must be an http:// or https:// URL without credentials or query parameters")
         if provider == "claude":
             # Check before saving, so a mistyped key is caught here and not hours later.
             candidate = key.strip() if key else (config.api_key() if key is None else None)
@@ -852,13 +868,13 @@ class Library:
                 raise ValueError(f"{err}. Nothing was saved.") from None
         if provider == "ollama":
             try:  # the same early check: is it running, and does it have the model
-                digest_mod.check_ollama()
+                digest_mod.check_ollama(ollama_model, ollama_host)
             except digest_mod.DigestError as err:
                 raise ValueError(f"{err}. Nothing was saved.") from None
         if key is None:
-            config.update(provider=provider)
+            config.update(provider=provider, ollama_model=ollama_model, ollama_host=ollama_host)
         else:
-            config.update(provider=provider, api_key=key)
+            config.update(provider=provider, api_key=key, ollama_model=ollama_model, ollama_host=ollama_host)
         return self.settings()
 
     def start_digest(self) -> None:
@@ -876,7 +892,9 @@ class Library:
         from .store import Store
 
         try:
-            summarizer = digest_mod.make_summarizer(provider, None, config.api_key())
+            summarizer = digest_mod.make_summarizer(
+                provider, config.ollama_model() if provider == "ollama" else None,
+                config.api_key(), config.ollama_host())
             store = Store(self.data_dir)
             try:
                 store.digest_pending(
@@ -1065,7 +1083,9 @@ class Library:
         provider = config.provider()
         if not provider:
             raise ValueError("Choose what writes summaries first, under Settings.")
-        summarizer = digest_mod.make_summarizer(provider, None, config.api_key())
+        summarizer = digest_mod.make_summarizer(
+            provider, config.ollama_model() if provider == "ollama" else None,
+            config.api_key(), config.ollama_host())
         try:
             written = self._with_store(lambda store: store.recap_day(day, summarizer))
         except (digest_mod.DigestError, digest_mod.DigestDeclined) as err:
@@ -1451,10 +1471,10 @@ def make_handler(library: Library):
                     raise ValueError("chat must be a thread id")
             except ValueError as err:
                 return self._text(HTTPStatus.BAD_REQUEST, str(err))
-            if config.provider() != "claude":
+            provider = config.provider()
+            if provider is None:
                 return self._text(HTTPStatus.BAD_REQUEST,
-                                  "Ask needs Claude. Choose Claude in Settings first; "
-                                  "your questions and the transcripts it reads are sent to Anthropic.")
+                                  "Ask needs a model. Choose Claude or Ollama under Settings, Summaries first.")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Cache-Control", "no-store")
@@ -1475,7 +1495,9 @@ def make_handler(library: Library):
                 history.append({"role": "user", "content": question})
                 result = ask_mod.answer(library.data_dir, history, config.api_key(),
                                         on_step=lambda step: emit({"step": step}),
-                                        on_text=lambda text: emit({"text": text}))
+                                        on_text=lambda text: emit({"text": text}),
+                                        provider=provider, ollama_model=config.ollama_model(),
+                                        ollama_host=config.ollama_host())
                 # Saved only once answered, so a failed question leaves no half-thread.
                 result["chat"] = library.save_exchange(
                     chat_id, question, result["answer"], result["lines"])

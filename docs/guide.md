@@ -114,9 +114,11 @@ what writes them, under Settings, Summaries:
 - **Claude**: paste an Anthropic API key, or leave the field empty to use the
   `ANTHROPIC_API_KEY` environment variable or an `ant auth login` sign-in.
   The text of each conversation is sent to Anthropic; audio is not.
-- **Ollama**: a model running on your own machine (`llama3.1` by default), so
-  nothing leaves it. Run `ollama pull llama3.1` first; Settings checks that
-  Ollama is running and has the model before saving the choice. Tried on the
+- **Ollama**: a model served by Ollama (`llama3.1` at
+  `http://localhost:11434` by default). Settings lets you enter another model
+  and server URL; it checks that the server is running and has the model before
+  saving the choice. Conversation text is sent to that server, so a remote
+  Ollama server receives it. Run `ollama pull <model>` first. Tried on the
   made-up demo conversations, it took about seven seconds each and wrote
   usable titles and summaries, but suggested three times as many reminders as
   Claude and got some details wrong.
@@ -151,9 +153,15 @@ crown?" by searching and reading your transcripts. Answers cite the lines they
 rest on, and each citation opens that line. Chats are saved. From the command
 line: `uv run limitful ask "..."`.
 
-Ask needs Claude chosen under Settings, Summaries. Your questions, the
-earlier messages of that chat and whatever Claude reads to answer (search
-hits, conversation titles, whole conversations) are sent to Anthropic.
+Ask uses the model chosen under Settings, Summaries, Claude or Ollama. Your
+questions, the earlier messages of that chat and whatever the model reads to
+answer (search hits, conversation titles, whole conversations) go to that
+model: to Anthropic for Claude, or to the Ollama server named in Settings,
+which may be this computer or another machine on your network. With Ollama,
+pick a model that supports tool calling (such as gpt-oss, qwen3 or llama3.1);
+a model that cannot call tools is given the best search hits up front and
+answers once. A model with a long context length set in its Modelfile
+(num_ctx) reads more before it answers.
 
 ## Bringing your Limitless history
 

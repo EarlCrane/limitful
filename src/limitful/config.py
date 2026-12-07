@@ -15,6 +15,8 @@ from typing import Any
 
 PROVIDERS = ("claude", "ollama")
 TRANSCRIBERS = ("local", "deepgram")  # local Whisper, or a hosted service with speaker labels
+DEFAULT_OLLAMA_MODEL = "llama3.1"
+DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 
 
 def config_path() -> Path:
@@ -48,11 +50,13 @@ _updating = threading.Lock()
 
 def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _KEEP,
            transcriber: Any = _KEEP, deepgram_api_key: Any = _KEEP,
+           ollama_model: Any = _KEEP, ollama_host: Any = _KEEP,
            voice_memos: Any = _KEEP, voice_memos_since: Any = _KEEP, calendar: Any = _KEEP,
            google_calendar: Any = _KEEP) -> dict:
     """Change the given settings and return the result. `None` clears a setting."""
     with _updating:  # two requests saving at once must not undo each other
-        settings = _update(provider, api_key, led_brightness, transcriber, deepgram_api_key)
+        settings = _update(provider, api_key, led_brightness, transcriber, deepgram_api_key,
+                           ollama_model, ollama_host)
         if google_calendar is not _KEEP:
             if google_calendar:
                 settings["google_calendar"] = dict(google_calendar)
@@ -73,7 +77,8 @@ def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _K
         return settings
 
 
-def _update(provider: Any, api_key: Any, led_brightness: Any, transcriber: Any, deepgram_api_key: Any) -> dict:
+def _update(provider: Any, api_key: Any, led_brightness: Any, transcriber: Any, deepgram_api_key: Any,
+            ollama_model: Any, ollama_host: Any) -> dict:
     settings = load()
     if provider is not _KEEP:
         if provider is not None and provider not in PROVIDERS:
@@ -95,6 +100,18 @@ def _update(provider: Any, api_key: Any, led_brightness: Any, transcriber: Any, 
             settings["deepgram_api_key"] = key
         else:
             settings.pop("deepgram_api_key", None)
+    if ollama_model is not _KEEP:
+        model = (ollama_model or "").strip()
+        if model:
+            settings["ollama_model"] = model
+        else:
+            settings.pop("ollama_model", None)
+    if ollama_host is not _KEEP:
+        host = (ollama_host or "").strip().rstrip("/")
+        if host:
+            settings["ollama_host"] = host
+        else:
+            settings.pop("ollama_host", None)
     if led_brightness is not _KEEP:
         settings["led_brightness"] = led_brightness  # the pendant cannot be asked, so remember it
     save(settings)
@@ -109,6 +126,14 @@ def provider() -> str | None:
 
 def api_key() -> str | None:
     return load().get("anthropic_api_key") or None
+
+
+def ollama_model() -> str:
+    return load().get("ollama_model") or DEFAULT_OLLAMA_MODEL
+
+
+def ollama_host() -> str:
+    return load().get("ollama_host") or DEFAULT_OLLAMA_HOST
 
 
 def transcriber() -> str:
