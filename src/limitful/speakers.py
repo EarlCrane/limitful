@@ -29,6 +29,9 @@ MODEL_SHA256 = "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e
 
 # Shorter lines do not carry enough voice to fingerprint reliably.
 MIN_SPEAKER_MS = 1500
+# Longer lines are judged by their first this-many milliseconds: the model
+# cannot take clips much over two minutes, and a line's voice is clear by then.
+MAX_FINGERPRINT_MS = 15000
 # Wait for this many fingerprints before grouping: the average of all of them
 # is subtracted to cancel the pendant's own sound, and needs a few to be stable.
 MIN_FINGERPRINTS = 10

@@ -25,7 +25,8 @@ if TYPE_CHECKING:
 from .digest import DigestDeclined, Summarizer
 from .ogg import packet_samples, write_ogg_opus
 from .protocol import MIN_VALID_TIMESTAMP_MS, FlashPage, extract_opus_frames
-from .speakers import (ENROL_MIN_PIECES, ENROL_PIECE_MS, MATCH_THRESHOLD, MIN_FINGERPRINTS, MIN_SPEAKER_MS,
+from .speakers import (ENROL_MIN_PIECES, ENROL_PIECE_MS, MATCH_THRESHOLD, MAX_FINGERPRINT_MS, MIN_FINGERPRINTS,
+                       MIN_SPEAKER_MS,
                        SAMPLE_RATE, SOMEONE_ELSE, VOICE_MATCH, VOICE_OTHER, Embedder)
 from .transcribe import Transcriber
 
@@ -710,10 +711,13 @@ class Store:
         for n, (uid, segment, offset_ms, duration_ms) in enumerate(todo, 1):
             if loaded is None or loaded[0] != segment:
                 loaded = (segment, load_audio(self.data_dir / segment))
-            first = offset_ms * SAMPLE_RATE // 1000
-            clip = loaded[1][first : first + duration_ms * SAMPLE_RATE // 1000]
+            first = max(0, offset_ms) * SAMPLE_RATE // 1000
+            clip = loaded[1][first : first + min(duration_ms, MAX_FINGERPRINT_MS) * SAMPLE_RATE // 1000]
             if len(clip) >= MIN_SPEAKER_MS * SAMPLE_RATE // 1000:  # else the file is shorter than claimed
-                voice = np.asarray(embedder.embed(clip), dtype=np.float32)
+                try:
+                    voice = np.asarray(embedder.embed(clip), dtype=np.float32)
+                except Exception:  # one clip the model cannot take must not stop the rest
+                    continue
                 self.db.execute("UPDATE utterances SET embedding = ? WHERE id = ?", (voice.tobytes(), uid))
                 self.db.commit()  # keep write locks short: the Lifelog may be saving too
             if on_progress:

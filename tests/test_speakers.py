@@ -329,3 +329,23 @@ def test_parse_when():
     assert parse_when("2026-12-06  09:05", now) == int(dt(2026, 12, 6, 9, 5).timestamp() * 1000)
     with pytest.raises(PendantError):
         parse_when("noon", now)
+
+
+def test_long_lines_are_cut_and_a_failing_clip_is_skipped(tmp_path):
+    store = make_store(tmp_path)
+    store.db.execute("UPDATE utterances SET end_ms = start_ms + 600000 WHERE text = 'line 0'")  # a 10-minute line
+    store.db.commit()
+    seen = []
+
+    class Picky(Voices):
+        def embed(self, clip):
+            seen.append(len(clip))
+            if int(clip[0]) == 1:
+                raise RuntimeError("the model refused this clip")
+            return super().embed(clip)
+
+    store._fingerprint_new_lines(Picky(), fake_audio)
+    assert max(seen) <= 15 * RATE
+    done = [e is not None for (e,) in store.db.execute("SELECT embedding FROM utterances ORDER BY start_ms")]
+    assert done[:len(WHO)] == [who != 1 for who in WHO]
+    store.close()
