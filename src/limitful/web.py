@@ -111,8 +111,9 @@ class Library:
         self._lock = threading.Lock()
         # What the server is busy with, shown in the Lifelog.
         # `percent` is set while a step can say how far through it is; otherwise done of total, or neither.
+        # `detail`, when set, is a fuller line for done of total (the pendant download's rate and time left).
         self.job = {"running": False, "what": "", "done": 0, "total": 0, "error": None, "note": None,
-                    "percent": None}
+                    "percent": None, "detail": None}
         # One Bluetooth conversation with the pendant at a time.
         self._radio = threading.Lock()
         self._pendant: dict = {"checked": None, "error": None}
@@ -564,7 +565,7 @@ class Library:
                 elif memos_only and not memos:
                     self.job["note"] = "No new Voice Memos."
         finally:
-            self.job.update(running=False, what="")
+            self.job.update(running=False, what="", detail=None)
 
     def _pendant_sync(self, quiet: bool = False) -> None:
         from . import watch as watch_mod
@@ -583,7 +584,10 @@ class Library:
                         store, ack=True,
                         get_transcriber=self._transcriber,
                         get_embedder=None, summarizer=summarizer,  # voice labels are opt-in: see docs/experiments.md
-                        on_stage=lambda stage: self.job.update(what=stage, done=0, total=0, percent=None),
+                        on_stage=lambda stage: self.job.update(what=stage, done=0, total=0, percent=None,
+                                                               detail=None),
+                        on_transfer=lambda t: self.job.update(done=t.pages_done, total=t.pages_total,
+                                                              detail=t.describe()),
                         on_audio=lambda ms, of: self.job.update(percent=min(99, ms * 100 // of)),
                         on_indexing=lambda done, total: self.job.update(
                             what="Adding the new lines to search", done=done, total=total, percent=None)))
