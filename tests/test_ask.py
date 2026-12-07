@@ -1,4 +1,4 @@
-"""The lookups behind Ask AI, and the endpoint, without calling Claude."""
+"""The lookups behind Ask AI, and the endpoint, without calling Claude or a real Ollama."""
 
 import json
 from datetime import datetime
@@ -87,8 +87,11 @@ def test_ask_endpoint_streams_steps_then_the_answer(tmp_path, monkeypatch):
 
     from limitful.web import make_server
 
+    providers = []
+
     def fake_answer(data_dir, history, api_key=None, model=None, on_step=lambda s: None,
-                    on_text=lambda t: None):
+                    on_text=lambda t: None, **kwargs):
+        providers.append((kwargs.get("provider"), kwargs.get("ollama_model"), kwargs.get("ollama_host")))
         on_text("Let me look.")
         on_text(None)
         on_step("Searching for “budget”")
@@ -118,7 +121,9 @@ def test_ask_endpoint_streams_steps_then_the_answer(tmp_path, monkeypatch):
 
     question = {"question": "what about the budget?"}
     status, body = post(question)
-    assert status == 400 and "Choose Claude in Settings" in body  # nothing is sent until Claude is chosen
+    assert status == 400 and "Choose Claude or Ollama" in body  # nothing is sent until a model is chosen
+    assert providers == []
+
 
     config.update(provider="claude")
     assert post(question) == (200, [
@@ -155,5 +160,136 @@ def test_ask_endpoint_streams_steps_then_the_answer(tmp_path, monkeypatch):
     with urllib.request.urlopen(req) as res:
         assert json.loads(res.read()) == {"deleted": 1}
     assert get("/api/chats") == [] and get("/api/chats/1") == []
+
+    # Ollama answers too, with the model and server chosen in Settings.
+    providers.clear()
+    config.update(provider="ollama", ollama_model="qwen3:8b", ollama_host="http://ollama-box:11434")
+    assert post(question)[1][-1]["answer"].startswith("You asked:")
+    assert providers == [("ollama", "qwen3:8b", "http://ollama-box:11434")]
     server.shutdown()
     server.server_close()
+
+
+class FakeOllama:
+    """An Ollama server that plays back scripted /api/chat turns and records what it was sent."""
+
+    def __init__(self, turns, show=None, refuse_tools=False):
+        import http.server
+        import threading
+
+        self.turns, self.sent, self.show = list(turns), [], show or {"parameters": "num_ctx 131072"}
+        outer = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/api/show":
+                    reply = json.dumps(outer.show).encode()
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(reply)
+                    return
+                outer.sent.append(body)
+                if refuse_tools and "tools" in body:
+                    self.send_response(400)
+                    self.end_headers()
+                    self.wfile.write(b'{"error":"registry.ollama.ai/library/tiny does not support tools"}')
+                    return
+                self.send_response(200)
+                self.end_headers()
+                for chunk in outer.turns.pop(0):
+                    self.wfile.write(json.dumps(chunk).encode() + b"\n")
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.host = f"http://127.0.0.1:{self.server.server_port}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def _said(text):
+    return {"message": {"role": "assistant", "content": text}, "done": False}
+
+
+@pytest.fixture
+def lifelog(lookup, tmp_path):
+    return tmp_path  # the lookup fixture filled the database
+
+
+def test_ollama_looks_things_up_then_answers_with_citations(lifelog):
+    fake = FakeOllama([
+        [{"message": {"role": "assistant", "content": "", "thinking": "search first",
+                      "tool_calls": [{"function": {"name": "search_lines", "arguments": {"query": "budget"}}},
+                                     {"function": {"name": "read_conversation",
+                                                   "arguments": '{"conversation_id": 7}'}}]}, "done": False},
+         {"done": True}],
+        [_said("You agreed to confirm the budget "), _said("by Friday [L1]."), {"done": True}],
+    ])
+    steps, written = [], []
+    try:
+        result = ask.answer(lifelog, [{"role": "user", "content": "what about the budget?"}],
+                            on_step=steps.append, on_text=written.append,
+                            provider="ollama", ollama_model="qwen3:8b", ollama_host=fake.host + "/")
+    finally:
+        fake.close()
+    assert result["answer"] == "You agreed to confirm the budget by Friday [L1]."
+    assert set(result["lines"]) == {"1"}
+    assert steps == ["Searching for “budget”", "Reading “Budget talk”"]
+    assert "".join(w for w in written if w) == result["answer"]
+    first, second = fake.sent
+    assert first["model"] == "qwen3:8b" and "options" not in first  # the model's own num_ctx is kept
+    assert {t["function"]["name"] for t in first["tools"]} == {"search_lines", "list_conversations", "read_conversation"}
+    assert first["messages"][0]["role"] == "system" and "[L123]" in first["messages"][0]["content"]
+    # The model's turn goes back whole, then one result per lookup, in order.
+    assert second["messages"][2]["thinking"] == "search first"
+    tools = second["messages"][3:]
+    assert [m["role"] for m in tools] == ["tool", "tool"]
+    assert tools[0]["tool_name"] == "search_lines" and "[L1]" in tools[0]["content"]
+    assert tools[1]["content"].startswith('Conversation 7, "Budget talk"')
+
+
+def test_ollama_without_a_context_setting_is_asked_for_more(lifelog):
+    fake = FakeOllama([[_said("Nothing about that [L3]."), {"done": True}]],
+                      show={"parameters": "", "model_info": {"llama.context_length": 131072}})
+    try:
+        ask.answer(lifelog, [{"role": "user", "content": "lunch?"}], provider="ollama",
+                   ollama_model="llama3.1", ollama_host=fake.host)
+    finally:
+        fake.close()
+    assert fake.sent[0]["options"] == {"num_ctx": ask.OLLAMA_MAX_CTX}
+
+
+def test_a_model_without_tools_is_handed_the_search_hits(lifelog):
+    fake = FakeOllama([[_said("Confirm the budget before Friday [L1]."), {"done": True}]], refuse_tools=True)
+    try:
+        result = ask.answer(lifelog, [{"role": "user", "content": "hardware budget"}], provider="ollama",
+                            ollama_model="tiny", ollama_host=fake.host)
+    finally:
+        fake.close()
+    assert result["answer"] == "Confirm the budget before Friday [L1]."
+    assert "tools" not in fake.sent[-1]
+    system = fake.sent[-1]["messages"][0]["content"]
+    assert "cannot use the tools" in system and "[L1]" in system and "[L4]" in system
+
+
+def test_fitting_empties_the_oldest_lookups_first():
+    messages = [{"role": "system", "content": "s" * 10}, {"role": "user", "content": "q"},
+                {"role": "tool", "content": "a" * 100}, {"role": "tool", "content": "b" * 100}]
+    ask._fit(messages, 150)
+    assert messages[2]["content"] == "(dropped to save room)" and messages[3]["content"] == "b" * 100
+
+
+def test_ollama_errors_are_plain(lifelog):
+    with pytest.raises(digest.DigestError, match="could not reach Ollama at http://127.0.0.1:9"):
+        ask.answer(lifelog, [{"role": "user", "content": "x"}], provider="ollama",
+                   ollama_model="m", ollama_host="http://127.0.0.1:9")
+
+
+def test_loose_citations_are_split_into_links():
+    assert ask._tidy_citations("a [L1-L5] b [L7–9] c [L2, L4 and L6] d [L3]") == \
+        "a [L1][L5] b [L7][L9] c [L2][L4][L6] d [L3]"

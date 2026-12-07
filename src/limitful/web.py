@@ -1464,10 +1464,10 @@ def make_handler(library: Library):
                     raise ValueError("chat must be a thread id")
             except ValueError as err:
                 return self._text(HTTPStatus.BAD_REQUEST, str(err))
-            if config.provider() != "claude":
+            provider = config.provider()
+            if provider is None:
                 return self._text(HTTPStatus.BAD_REQUEST,
-                                  "Ask needs Claude. Choose Claude in Settings first; "
-                                  "your questions and the transcripts it reads are sent to Anthropic.")
+                                  "Ask needs a model. Choose Claude or Ollama under Settings, Summaries first.")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Cache-Control", "no-store")
@@ -1488,7 +1488,9 @@ def make_handler(library: Library):
                 history.append({"role": "user", "content": question})
                 result = ask_mod.answer(library.data_dir, history, config.api_key(),
                                         on_step=lambda step: emit({"step": step}),
-                                        on_text=lambda text: emit({"text": text}))
+                                        on_text=lambda text: emit({"text": text}),
+                                        provider=provider, ollama_model=config.ollama_model(),
+                                        ollama_host=config.ollama_host())
                 # Saved only once answered, so a failed question leaves no half-thread.
                 result["chat"] = library.save_exchange(
                     chat_id, question, result["answer"], result["lines"])
