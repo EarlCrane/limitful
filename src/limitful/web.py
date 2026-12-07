@@ -550,8 +550,9 @@ class Library:
             try:
                 if not memos_only:
                     self._pendant_sync(quiet)
-            except Exception as err:  # shown in the page
+            except Exception as err:  # shown in the page, and kept in the log
                 self.job["error"] = f"Sync stopped: {err}"
+                print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  sync stopped: {err!r}", flush=True)
                 self.job["note"] = None
             try:
                 memos = self._voice_memos_step()
@@ -608,7 +609,9 @@ class Library:
             self.job["note"] = (f"Synced {result.pages_new} new pages: {result.audio_files} recordings, "
                                 f"{result.lines} lines of speech."
                                 + (f" Deleted {result.pages_discarded} pages recorded while paused."
-                                   if result.pages_discarded else ""))
+                                   if result.pages_discarded else "")
+                                + (" The pendant disconnected partway; the rest will come in the next sync."
+                                   if result.cut_short else ""))
         except Exception:
             self.job["note"] = None
             raise
