@@ -184,6 +184,17 @@ def test_a_conversation_can_be_renamed(site, tmp_path):
     assert json.loads(site("/api/conversations/2026-11-13")[2])[0]["title"] == "Groceries, then Joseph"
 
 
+def test_a_conversation_can_be_marked_as_a_podcast(site):
+    (talk,) = json.loads(site("/api/conversations/2026-11-13")[2])
+    assert talk["kind"] == "talk"
+    status, _h, body = site(f"/api/conversations/{talk['id']}", JSON, b'{"kind": "podcast"}')
+    assert status == 200 and json.loads(body)["kind"] == "podcast"
+    (after,) = json.loads(site("/api/conversations/2026-11-13")[2])
+    assert (after["kind"], after["kind_by"], after["title"]) == ("podcast", "you", talk["title"])
+    assert site(f"/api/conversations/{talk['id']}", JSON, b'{"kind": "music"}')[0] == 400
+    assert site(f"/api/conversations/{talk['id']}", JSON, b'{"kind": 3}')[0] == 400
+
+
 def test_conversations_and_reminders(site):
     (talk,) = json.loads(site("/api/conversations/2026-11-13")[2])
     assert (talk["title"], talk["summary"], talk["start"]) == ("Shopping and a call", ["Oat milk is needed."], T0)
@@ -854,3 +865,63 @@ def test_voice_memos_through_the_page(site, tmp_path, monkeypatch):
     assert site("/api/recordings/remove", JSON, b'{"path": "audio/2026-11-08/nope.ogg"}')[0] == 400
     assert site("/api/recordings/move", JSON, json.dumps({"path": left[0]["path"], "start_ms": "soon"}).encode())[0] == 400
     assert site("/api/voicememos", dict(JSON, Host="evil.example"), b'{"enabled": true}')[0] == 403
+
+
+def test_voice_pane_starts_empty_and_rejects_bad_requests(site):
+    assert json.loads(site("/api/voice")[2]) == {"voices": [], "check": []}
+    assert site("/api/voice/enroll", JSON, b'{"name": " ", "start": 1, "end": 2}')[0] == 400
+    assert site("/api/voice/enroll", JSON, b'{"name": "Earl", "start": "9:00", "end": 2}')[0] == 400
+    assert site("/api/voice/enroll", JSON, b'{"name": "Earl", "start": 5, "end": 2}')[0] == 400
+    assert site("/api/voice/forget", JSON, b'{"id": "x"}')[0] == 400
+    assert site("/api/voice/enroll", dict(JSON, Host="evil.example"), b'{}')[0] == 403
+
+
+def test_enrolling_with_too_little_speech_reports_why(site, monkeypatch):
+    import limitful.web as web_mod
+
+    class Fake:
+        def embed(self, clip):
+            import numpy as np
+            return np.ones(4, dtype=np.float32)
+
+    monkeypatch.setattr(web_mod.Library, "_embedder", lambda self: Fake())
+    status, _h, body = site("/api/voice/enroll", JSON,
+                            json.dumps({"name": "Earl", "start": T0, "end": T0 + 5000}).encode())
+    assert (status, json.loads(body)) == (200, {"started": True})
+    for _ in range(100):
+        job = json.loads(site("/api/status")[2])
+        if not job["running"]:
+            break
+        time.sleep(0.05)
+    assert "Could not learn the voice" in job["error"] and "need at least" in job["error"]
+    assert json.loads(site("/api/voice")[2])["voices"] == []
+
+
+def test_learning_voices_from_the_page(site, monkeypatch):
+    import limitful.web as web_mod
+    monkeypatch.setattr(web_mod.Library, "_embedder", lambda self: object())
+    status, _h, body = site("/api/voice/learn", JSON, b'{}')
+    assert (status, json.loads(body)) == (200, {"started": True})
+    for _ in range(100):
+        job = json.loads(site("/api/status")[2])
+        if not job["running"]:
+            break
+        time.sleep(0.05)
+    assert job["error"] is None and "no voice was learned" in job["note"]
+    assert site("/api/voice/learn", {"Content-Type": "text/plain"}, b'{}')[0] == 415
+
+
+def test_podcast_lines_can_be_marked_and_are_left_out_of_search(site):
+    lines = json.loads(site("/api/day/2026-11-13")[2])
+    assert len(json.loads(site("/api/search?q=JOSEPH")[2])) == 2
+    joseph = [u["id"] for u in lines if "joseph" in u["text"].lower()]
+    status, _h, body = site("/api/podcast", JSON, json.dumps({"first": joseph[0], "last": joseph[0], "podcast": True}).encode())
+    assert (status, json.loads(body)) == (200, {"changed": 1})
+    assert len(json.loads(site("/api/search?q=JOSEPH")[2])) == 1  # the podcast line is not found
+    assert len(json.loads(site("/api/search?q=JOSEPH&by=Podcast")[2])) == 1  # unless asked for
+    (talk,) = json.loads(site("/api/conversations/2026-11-13")[2])
+    assert talk["podcast_lines"] == 1
+    assert site("/api/podcast", JSON, b'{"first": 1, "last": 2}')[0] == 400
+    assert site("/api/podcast", JSON, b'{"first": 1, "last": 999999, "podcast": true}')[0] == 400
+    assert site("/api/podcast", dict(JSON, Host="evil.example"), b'{"first": 1, "last": 1, "podcast": true}')[0] == 403
+    assert site("/api/resummarize", JSON, b'{"conversation": "x"}')[0] == 400

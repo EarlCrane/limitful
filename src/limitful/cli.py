@@ -327,6 +327,124 @@ async def _cmd_speakers(args) -> int:
         store.close()
 
 
+def parse_when(text: str, now: datetime | None = None) -> int:
+    """A local time as epoch ms: "HH:MM" (today) or "YYYY-MM-DD HH:MM"."""
+    text = " ".join(text.split())
+    now = now or datetime.now()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return int(datetime.strptime(text, fmt).timestamp() * 1000)
+        except ValueError:
+            pass
+    for fmt in ("%H:%M:%S", "%H:%M"):
+        try:
+            t = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        return int(now.replace(hour=t.hour, minute=t.minute, second=t.second, microsecond=0).timestamp() * 1000)
+    raise PendantError(f'could not read the time "{text}"; use HH:MM or "YYYY-MM-DD HH:MM"')
+
+
+async def _cmd_enroll(args) -> int:
+    from .speakers import TitanetEmbedder, load_audio
+
+    store = Store(args.data_dir)
+    try:
+        if args.forget:
+            match = [v for v in store.voiceprints() if v["name"].casefold() == args.name.casefold()]
+            if not match:
+                raise PendantError(f'no voice called "{args.name}" is enrolled')
+            store.forget_voice(match[0]["id"])
+            print(f"Forgot {match[0]['name']}'s voice; lines it labelled are unlabelled again.")
+            return 0
+        if not (args.start and args.end):
+            raise PendantError("give --from and --to: the stretch of pendant recording where only you speak")
+        start, end = parse_when(args.start), parse_when(args.end)
+        if end <= start:
+            raise PendantError("--to must be after --from")
+        embedder = TitanetEmbedder()
+        try:
+            pieces = store.enrol_voice(args.name, start, end, embedder, load_audio)
+        except ValueError as err:
+            raise PendantError(str(err)) from None
+        print(f"Enrolled {args.name} from {pieces} piece(s) of speech.")
+
+        def progress(done: int, total: int) -> None:
+            print(f"\r  fingerprinting lines: {done}/{total}", end="", file=sys.stderr, flush=True)
+            if done == total:
+                print(file=sys.stderr)
+
+        labelled = store.label_speakers(embedder, load_audio, progress)
+        print(f"Labelled {labelled} more line(s). Run `limitful voice-check` to see how well it tells you apart.")
+        return 0
+    finally:
+        store.close()
+
+
+def _spread(scores: list[float]) -> str:
+    if not scores:
+        return "none yet"
+    ordered = sorted(scores)
+    pick = lambda q: ordered[min(len(ordered) - 1, int(q * len(ordered)))]
+    return f"{len(scores)}: lowest {ordered[0]:.2f}, middle {pick(0.5):.2f}, highest {ordered[-1]:.2f}"
+
+
+async def _cmd_learn_voices(args) -> int:
+    from .speakers import MIN_LEARN_LINES, TitanetEmbedder, load_audio
+
+    store = Store(args.data_dir)
+    try:
+        def progress(done: int, total: int) -> None:
+            print(f"\r  listening to named lines: {done}/{total}", end="", file=sys.stderr, flush=True)
+            if done == total:
+                print(file=sys.stderr)
+
+        embedder = TitanetEmbedder()
+        learned = store.learn_named_voices(embedder, load_audio, progress)
+        if not learned:
+            print(f"Nobody has {MIN_LEARN_LINES} or more lines named by hand yet, so no voice was learned.")
+            return 0
+        for name, lines in learned.items():
+            print(f"Learned {name} from {lines} named line(s).")
+        labelled = store.label_speakers(embedder, load_audio, progress)
+        print(f"Labelled {labelled} more line(s). Run `limitful voice-check` to see how well it tells them apart.")
+        return 0
+    finally:
+        store.close()
+
+
+async def _cmd_voice_check(args) -> int:
+    from .speakers import VOICE_MATCH, VOICE_OTHER
+
+    store = Store(args.data_dir)
+    try:
+        results = store.voice_check()
+    finally:
+        store.close()
+    if not results:
+        print("No voice is known yet. Run `limitful learn-voices` once you have named some lines, "
+              "or see `limitful enroll --help`.")
+        return 0
+    print(f"Cut-offs: {VOICE_MATCH:.2f} or more is that person, "
+          f"{VOICE_OTHER:.2f} or less is someone else, in between is left unlabelled.")
+    for r in results:
+        print(f"\n{r['name']}")
+        print(f"  {r['name']}'s own lines (and recording), against the voice from other days: {_spread(r['you'])}")
+        print(f"  everyone else's named lines, likewise: {_spread(r['others'])}")
+        if r["you"] or r["others"]:
+            right = sum(s >= VOICE_MATCH for s in r["you"]) + sum(s <= VOICE_OTHER for s in r["others"])
+            wrong = sum(s <= VOICE_OTHER for s in r["you"]) + sum(s >= VOICE_MATCH for s in r["others"])
+            total = len(r["you"]) + len(r["others"])
+            print(f"  of those {total}: {right} right, {wrong} wrong, {total - right - wrong} left unlabelled")
+        else:
+            print("  To measure it, name lines by hand on more than one day (yours and other people's).")
+    split = results[0]["split"]
+    print("\nPendant lines labelled by voice now: " + ", ".join(
+        f"{r['split']['you']} {r['name']}" for r in results)
+          + f", {split['someone_else']} someone else, {split['unsure']} unsure")
+    return 0
+
+
 async def _cmd_demo(args) -> int:
     from . import demo
 
@@ -552,13 +670,30 @@ async def _cmd_digest(args) -> int:
         store.close()
 
 
+async def _cmd_podcasts(args) -> int:
+    """How much of the Lifelog is podcasts. Reads only; changes nothing."""
+    store = Store(args.data_dir)
+    try:
+        counts = await asyncio.to_thread(store.kinds)
+    finally:
+        store.close()
+    names = {"talk": "Conversations", "podcast": "Podcasts", "mixed": "Part podcast"}
+    who = {"ai": "by the summariser", "you": "by you", "guess": "guessed from what was said"}
+    for kind, row in counts.items():
+        hours = row["minutes"] / 60
+        by = ", ".join(f"{n} {who.get(k, k)}" for k, n in sorted(row["by"].items()))
+        print(f"{names[kind]}: {row['conversations']} ({hours:.0f} h){f'  [{by}]' if by else ''}")
+    return 0
+
+
 async def _cmd_ask(args) -> int:
     from . import ask
     from .digest import DigestError
 
-    if (args.provider or config.provider()) != "claude":
-        raise PendantError("ask needs Claude: pass --provider claude or choose it in Settings. "
-                           "Your question and the transcripts it reads are sent to Anthropic.")
+    provider = args.provider or config.provider()
+    if provider is None:
+        raise PendantError("ask needs a model: pass --provider claude or --provider ollama, "
+                           "or choose one in Settings.")
     Store(args.data_dir).close()  # make sure the database is up to date
     written = []
 
@@ -574,7 +709,10 @@ async def _cmd_ask(args) -> int:
     try:
         await asyncio.to_thread(
             ask.answer, args.data_dir, [{"role": "user", "content": args.question}], config.api_key(),
-            args.llm_model or ask.CLAUDE_MODEL, lambda step: print(f"  {step}", file=sys.stderr), on_text)
+            (args.llm_model if provider == "claude" else None) or ask.CLAUDE_MODEL,
+            lambda step: print(f"  {step}", file=sys.stderr), on_text,
+            provider=provider, ollama_model=(args.llm_model if provider == "ollama" else None)
+            or config.ollama_model(), ollama_host=config.ollama_host())
     except DigestError as err:
         raise PendantError(str(err)) from None
     print()
@@ -823,6 +961,24 @@ def main(argv: list[str] | None = None) -> int:
                    help="undo --link-imported for speakers that were never named")
     p.set_defaults(func=_cmd_speakers)
 
+    p = sub.add_parser("enroll", aliases=["enrol"],
+                       help="learn your voice from a stretch of pendant recording where only you speak")
+    data_args(p)
+    p.add_argument("name", help="the name to label your lines with, e.g. Earl")
+    p.add_argument("--from", dest="start", metavar="TIME", help='start: HH:MM today, or "YYYY-MM-DD HH:MM"')
+    p.add_argument("--to", dest="end", metavar="TIME", help="end, in the same form")
+    p.add_argument("--forget", action="store_true", help="stop recognising this voice")
+    p.set_defaults(func=_cmd_enroll)
+
+    p = sub.add_parser("learn-voices",
+                       help="learn the voices of people you named by hand, then label the pendant's lines")
+    data_args(p)
+    p.set_defaults(func=_cmd_learn_voices)
+
+    p = sub.add_parser("voice-check", help="measure how well each known voice is told apart")
+    data_args(p)
+    p.set_defaults(func=_cmd_voice_check)
+
     def llm_args(p, what="what writes summaries") -> None:
         p.add_argument("--provider", choices=list(config.PROVIDERS),
                        help=f"{what} (default: the choice saved in Settings)")
@@ -837,6 +993,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="also write a recap for every finished day that lacks one, imported history "
                         "included (sends those days' titles and summaries to the provider)")
     p.set_defaults(func=_cmd_digest)
+
+    p = sub.add_parser("podcasts", help="count conversations that were podcasts you listened to, and how many hours")
+    data_args(p)
+    p.set_defaults(func=_cmd_podcasts)
 
     p = sub.add_parser("mcp", help="let another app read the Lifelog: a Model Context Protocol server on stdin and stdout")
     data_args(p)
@@ -871,10 +1031,10 @@ def main(argv: list[str] | None = None) -> int:
     data_args(p)
     p.set_defaults(func=_cmd_voice_memos)
 
-    p = sub.add_parser("ask", help="ask a question about what was said (uses Claude)")
+    p = sub.add_parser("ask", help="ask a question about what was said (uses Claude or Ollama)")
     p.add_argument("question")
     data_args(p)
-    llm_args(p, "what answers; only claude can")
+    llm_args(p, "what answers")
     p.set_defaults(func=_cmd_ask)
 
     p = sub.add_parser("watch", help="keep syncing and transcribing in the background")

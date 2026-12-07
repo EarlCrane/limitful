@@ -15,3 +15,16 @@ dist/
 
 # The assembled website (sh site/build.sh).
 _site/
+
+# Live Lifelog data when the data folder is this repo folder (as on a Mac
+# where ~/Limitful and this checkout are the same folder). pendant.db holds
+# transcripts, voice fingerprints and enrolled voiceprints. Never commit these.
+/pendant.db
+/pendant.db-*
+/search.db
+/search.db-*
+/audio/
+/transcripts/
+/imports/
+/limitful.log
+*.voiceprint
