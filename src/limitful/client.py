@@ -48,6 +48,10 @@ _DROPPED = (
     "holding its old pairing: remove Pendant under Bluetooth in System Settings, "
     "turn Bluetooth off and on, then pair again."
 )
+_LOST = (
+    "the pendant disconnected before the download started. Check it is nearby "
+    "and charged; the next sync will try again"
+)
 PAIRING_RETRY_S = 2
 _SETTLE_S = 1.0  # the pendant needs a moment after connect and after subscribing
 
@@ -58,7 +62,7 @@ class PendantError(Exception):
 
 @dataclass(frozen=True)
 class SyncResult:
-    reason: str  # "caught_up", "stalled" or "empty"
+    reason: str  # "caught_up", "stalled", "dropped" (link lost partway) or "empty"
     pages_received: int
     pages_new: int
     acked_up_to: int | None
@@ -283,8 +287,16 @@ class Pendant:
         With ack=False nothing is removed from the pendant. With ack=True the
         pendant is told to free pages, but only after they are committed to
         disk and only up to the last page with no gap before it.
+
+        If the link drops partway, what arrived is kept and the result's
+        reason is "dropped"; the next sync carries on from there.
         """
-        state = await self.status()
+        try:
+            state = await self.status()
+        except (BleakError, asyncio.TimeoutError):
+            if self._client.is_connected:
+                raise
+            raise PendantError(_LOST) from None
         if state.page_count == 0:
             return SyncResult("empty", 0, 0, None)
 
@@ -307,14 +319,27 @@ class Pendant:
                 await self._write(self._encoder.acknowledge(contiguous_to))
                 acked_to = contiguous_to
 
+        def lost(err: BaseException) -> bool:
+            """True when err only means the pendant went away (bleak then says
+            "Service Discovery has not been performed yet")."""
+            return isinstance(err, (BleakError, asyncio.TimeoutError)) and not self._client.is_connected
+
         self._reassembler.clear()
         self._pages = asyncio.Queue()
-        await self._write(self._encoder.set_mode(download=True, realtime=False))
+        try:
+            await self._write(self._encoder.set_mode(download=True, realtime=False))
+        except (BleakError, asyncio.TimeoutError) as err:
+            self._pages = None
+            if lost(err):
+                raise PendantError(_LOST) from None
+            raise
         try:
             while True:
                 try:
                     page = await asyncio.wait_for(self._pages.get(), STALL_TIMEOUT_S)
                 except asyncio.TimeoutError:
+                    if not self._client.is_connected:
+                        reason = "dropped"
                     break
                 received += 1
                 if store.add_page(page):
@@ -333,11 +358,22 @@ class Pendant:
                 if max_seen >= end_page:
                     reason = "caught_up"
                     break
+        except (BleakError, asyncio.TimeoutError) as err:
+            if not lost(err):
+                raise
+            reason = "dropped"
         finally:
             self._pages = None
+            store.commit()  # whatever arrived is kept, even if the link is gone
             try:
-                await checkpoint()
-            finally:
-                # Always hand the pendant back to recording-to-flash.
-                await self._write(self._encoder.set_mode(download=False, realtime=False))
+                try:
+                    await checkpoint()
+                finally:
+                    # Always hand the pendant back to recording-to-flash.
+                    await self._write(self._encoder.set_mode(download=False, realtime=False))
+            except (BleakError, asyncio.TimeoutError) as err:
+                # With the link gone there is nobody to tell; the pages are on disk.
+                if not lost(err):
+                    raise
+                reason = "dropped"
         return SyncResult(reason, received, new, acked_to, store.discarded_pages - discarded_before)

@@ -25,6 +25,7 @@ class CycleResult:
     lines: int = 0
     error: str | None = None
     pages_discarded: int = 0
+    cut_short: bool = False  # the pendant disconnected partway; the rest comes next time
 
 
 def _stamp(message: str) -> None:
@@ -74,7 +75,8 @@ async def run_cycle(
             return CycleResult(True, result.pages_new, len(segments), lines,
                                error=f"summaries: {err}", pages_discarded=result.pages_discarded)
     return CycleResult(True, result.pages_new, len(segments), lines,
-                       pages_discarded=result.pages_discarded)
+                       pages_discarded=result.pages_discarded,
+                       cut_short=result.reason == "dropped")
 
 
 async def watch(
