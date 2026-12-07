@@ -29,6 +29,7 @@ from . import config
 from . import digest as digest_mod
 from . import hosted as hosted_mod
 from . import upkeep
+from .podcast import NOT_PODCAST_SQL
 
 _INDEX = Path(__file__).parent / "web" / "index.html"
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -353,6 +354,14 @@ class Library:
             raise ValueError("unknown action")
         return self.welcome()
 
+    def _embedder(self):
+        """The voice fingerprint model, loaded once."""
+        if getattr(self, "_voice_model", None) is None:
+            from .speakers import TitanetEmbedder
+
+            self._voice_model = TitanetEmbedder()
+        return self._voice_model
+
     def _transcriber(self):
         """The chosen transcriber, reporting the speech model's download if it has to be fetched."""
         from . import speech_model
@@ -588,7 +597,9 @@ class Library:
                     result = asyncio.run(watch_mod.run_cycle(
                         store, ack=True,
                         get_transcriber=self._transcriber,
-                        get_embedder=None, summarizer=summarizer,  # voice labels are opt-in: see docs/experiments.md
+                        # Voice labels are opt-in (docs/experiments.md): on once a voice is enrolled.
+                        get_embedder=self._embedder if store.has_voiceprint() else None,
+                        summarizer=summarizer,
                         on_stage=lambda stage: self.job.update(what=stage, done=0, total=0, percent=None,
                                                                detail=None),
                         on_transfer=lambda t: self.job.update(done=t.pages_done, total=t.pages_total,
@@ -707,6 +718,94 @@ class Library:
             config.update(provider=provider, api_key=key, ollama_model=ollama_model, ollama_host=ollama_host)
         return self.settings()
 
+    def voice(self) -> dict:
+        """Enrolled voices and how well each is told apart (see Store.voice_check)."""
+        from .speakers import VOICE_MATCH, VOICE_OTHER
+
+        def summary(r: dict) -> dict:
+            you, others = r["you"], r["others"]
+            right = sum(x >= VOICE_MATCH for x in you) + sum(x <= VOICE_OTHER for x in others)
+            wrong = sum(x <= VOICE_OTHER for x in you) + sum(x >= VOICE_MATCH for x in others)
+            return {"id": r["id"], "name": r["name"], "mine": len(you), "theirs": len(others),
+                    "mine_right": sum(x >= VOICE_MATCH for x in you),
+                    "theirs_wrong": sum(x >= VOICE_MATCH for x in others),
+                    "hand": len(you) + len(others), "right": right, "wrong": wrong, "split": r["split"]}
+
+        def read(store):
+            return {"voices": store.voiceprints(), "check": [summary(r) for r in store.voice_check()]}
+        return self._with_store(read)
+
+    def start_enrol(self, name: str, start_ms: int, end_ms: int) -> None:
+        """Learn a voice, then label every line by it, in the background."""
+        if end_ms <= start_ms:
+            raise ValueError("the end must be after the start")
+        with self._lock:
+            if self.job["running"]:
+                raise RuntimeError("Something is already running. Wait for it to finish.")
+            self.job.update(running=True, what="Learning your voice", done=0, total=0, error=None, note=None)
+        threading.Thread(target=self._enrol_job, args=(name, start_ms, end_ms), daemon=True).start()
+
+    def _enrol_job(self, name: str, start_ms: int, end_ms: int) -> None:
+        from .speakers import load_audio
+        from .store import Store
+
+        try:
+            store = Store(self.data_dir)
+            try:
+                pieces = store.enrol_voice(name, start_ms, end_ms, self._embedder(), load_audio)
+                self.job.update(what="Labelling lines by voice")
+                labelled = store.label_speakers(self._embedder(), load_audio,
+                                                lambda done, total: self.job.update(done=done, total=total))
+                self.job["note"] = (f"Learned {name}'s voice from {pieces} pieces of speech and "
+                                    f"labelled {labelled} more lines.")
+            finally:
+                store.close()
+        except Exception as err:  # e.g. too little speech between those times
+            self.job["error"] = f"Could not learn the voice: {err}"
+        finally:
+            self.job.update(running=False, what="")
+
+    def start_learning(self) -> None:
+        """Learn named people's voices, then label lines by them, in the background."""
+        with self._lock:
+            if self.job["running"]:
+                raise RuntimeError("Something is already running. Wait for it to finish.")
+            self.job.update(running=True, what="Learning voices from your names", done=0, total=0,
+                            error=None, note=None)
+        threading.Thread(target=self._learn_job, daemon=True).start()
+
+    def _learn_job(self) -> None:
+        from .speakers import MIN_LEARN_LINES, load_audio
+        from .store import Store
+
+        try:
+            store = Store(self.data_dir)
+            try:
+                learned = store.learn_named_voices(
+                    self._embedder(), load_audio, lambda done, total: self.job.update(done=done, total=total))
+                if not learned:
+                    self.job["note"] = (f"Nobody has {MIN_LEARN_LINES} lines named by hand yet, "
+                                        "so no voice was learned.")
+                    return
+                self.job.update(what="Labelling lines by voice", done=0, total=0)
+                labelled = store.label_speakers(self._embedder(), load_audio,
+                                                lambda done, total: self.job.update(done=done, total=total))
+                who = ", ".join(f"{name} ({lines} lines)" for name, lines in learned.items())
+                self.job["note"] = f"Learned {who}, and labelled {labelled} more lines."
+            finally:
+                store.close()
+        except Exception as err:
+            self.job["error"] = f"Could not learn the voices: {err}"
+        finally:
+            self.job.update(running=False, what="")
+
+    def forget_voice(self, speaker_id: int) -> dict:
+        with self._lock:
+            if self.job["running"]:
+                raise RuntimeError("Something is already running. Wait for it to finish.")
+        self._with_store(lambda store: store.forget_voice(speaker_id))
+        return self.voice()
+
     def start_digest(self) -> None:
         """Summarise new conversations in the background."""
         provider = config.provider()
@@ -791,7 +890,8 @@ class Library:
         """Lines containing `query`, newest first. `by` keeps only what that named person said;
         with no query it lists everything they said."""
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        said_by, who = ("AND p.name = ? COLLATE NOCASE ", (by,)) if by else ("", ())
+        # Podcast lines are not anything anyone here said: found only when asked for by that name.
+        said_by, who = ("AND p.name = ? COLLATE NOCASE ", (by,)) if by else (f"AND {NOT_PODCAST_SQL} ", ())
         db = self._db()
         try:
             rows = db.execute(
@@ -841,6 +941,12 @@ class Library:
                 only = {uid for (uid,) in db.execute(
                     "SELECT u.id FROM utterances u JOIN speakers p ON p.id = u.speaker_id "
                     "WHERE p.name = ? COLLATE NOCASE", (by,))}
+            else:
+                on_air = {uid for (uid,) in db.execute(
+                    "SELECT u.id FROM utterances u JOIN speakers p ON p.id = u.speaker_id "
+                    f"WHERE NOT ({NOT_PODCAST_SQL})")}
+                if on_air:
+                    only = set(start_of) - on_air
             hits = search_mod.spread(index.search(search_mod.make_embedder(), query, limit=200, only=only),
                                      start_of, _MEANING_LIMIT, apart_ms=search_mod.NEIGHBOUR_GAP_MS)
             # A hit is a line that matched together with its neighbours, and on its own
@@ -878,6 +984,24 @@ class Library:
 
     def rename_conversation(self, conversation_id: int, title: str) -> str:
         return self._with_store(lambda store: store.rename_conversation(conversation_id, title))
+
+    def set_conversation_kind(self, conversation_id: int, kind: str) -> str:
+        return self._with_store(lambda store: store.set_conversation_kind(conversation_id, kind))
+
+    def mark_podcast(self, first_id: int, last_id: int, is_podcast: bool) -> int:
+        return self._with_store(lambda store: store.mark_podcast(first_id, last_id, is_podcast))
+
+    def resummarize(self, conversation_id: int) -> dict:
+        provider = config.provider()
+        if not provider:
+            raise ValueError("Choose what writes summaries first, under Settings.")
+        summarizer = digest_mod.make_summarizer(
+            provider, config.ollama_model() if provider == "ollama" else None,
+            config.api_key(), config.ollama_host())
+        try:
+            return self._with_store(lambda store: store.resummarize(conversation_id, summarizer))
+        except (digest_mod.DigestError, digest_mod.DigestDeclined) as err:
+            raise ValueError(f"Could not summarise it again: {err}") from None
 
     def chats(self) -> list[dict]:
         return self._with_store(lambda store: store.chats())
@@ -1025,6 +1149,8 @@ def make_handler(library: Library):
                     return self._json(library.welcome())
                 if path == "/api/settings":
                     return self._json(library.settings())
+                if path == "/api/voice":
+                    return self._json(library.voice())
                 if path == "/api/recordings":
                     return self._json(library.recordings())
                 if path == "/api/pendant":
@@ -1059,7 +1185,7 @@ def make_handler(library: Library):
 
         def _post(self) -> None:
             """POST /api/speakers/<id> {"name": ...}, /api/reminders/<id> {"status": ...}
-            or /api/conversations/<id> {"title": ...}."""
+            or /api/conversations/<id> {"title": ...} or {"kind": "talk" | "podcast" | "mixed"}."""
             host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
             if host not in _LOCAL_HOSTS:
                 return self._text(HTTPStatus.FORBIDDEN, "This app only answers on localhost.")
@@ -1082,6 +1208,24 @@ def make_handler(library: Library):
                     return self._json({"dismissed": library.dismiss_suggested()})
                 except sqlite3.Error as err:
                     return self._text(HTTPStatus.INTERNAL_SERVER_ERROR, str(err))
+            if path in ("/api/podcast", "/api/resummarize"):
+                # {"first": line id, "last": line id, "podcast": true or false}: label a stretch;
+                # {"conversation": id}: write a conversation's summary again.
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    body = body if isinstance(body, dict) else {}
+                    whole = lambda x: isinstance(x, int) and not isinstance(x, bool)  # noqa: E731
+                    if path == "/api/resummarize":
+                        if not whole(body.get("conversation")):
+                            raise ValueError("say which conversation")
+                        return self._json(library.resummarize(body["conversation"]))
+                    first, last, on = body.get("first"), body.get("last"), body.get("podcast")
+                    if not (whole(first) and whole(last) and isinstance(on, bool)):
+                        raise ValueError("send first and last line ids, and podcast true or false")
+                    return self._json({"changed": library.mark_podcast(first, last, on)})
+                except (ValueError, sqlite3.Error) as err:
+                    return self._text(HTTPStatus.BAD_REQUEST, str(err))
             if path == "/api/forget":
                 # Delete for good: one stretch as {"start_ms": ..., "end_ms": ...}, or several
                 # as {"spans": [[start_ms, end_ms], ...]}.
@@ -1207,6 +1351,33 @@ def make_handler(library: Library):
                     return self._json(library.demo(body.get("action") if isinstance(body, dict) else ""))
                 except ValueError as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
+            if path == "/api/voice/learn":
+                try:
+                    library.start_learning()
+                    return self._json({"started": True})
+                except RuntimeError as err:
+                    return self._text(HTTPStatus.CONFLICT, str(err))
+            if path in ("/api/voice/enroll", "/api/voice/forget"):
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(body, dict):
+                        raise ValueError("send a JSON object")
+                    if path == "/api/voice/forget":
+                        if not isinstance(body.get("id"), int):
+                            raise ValueError("say which voice to forget")
+                        return self._json(library.forget_voice(body["id"]))
+                    name, start, end = body.get("name"), body.get("start"), body.get("end")
+                    if not isinstance(name, str) or not name.strip():
+                        raise ValueError("give a name")
+                    if not isinstance(start, int) or not isinstance(end, int):
+                        raise ValueError("give a start and an end time")
+                    library.start_enrol(name.strip()[:80], start, end)
+                    return self._json({"started": True})
+                except RuntimeError as err:
+                    return self._text(HTTPStatus.CONFLICT, str(err))
+                except ValueError as err:
+                    return self._text(HTTPStatus.BAD_REQUEST, str(err))
             if path in ("/api/settings", "/api/digest"):
                 try:
                     length = max(0, min(int(self.headers.get("Content-Length") or 0), 8192))
@@ -1237,6 +1408,11 @@ def make_handler(library: Library):
                         raise ValueError("a speaker needs a name")
                     change = library.rename_speaker if kind == "speakers" else library.assign_line_speaker
                     return self._json({"id": change(item, name[:80])})
+                if kind == "conversations" and "kind" in body:
+                    label = body["kind"]
+                    if not isinstance(label, str):
+                        raise ValueError("send talk, podcast or mixed")
+                    return self._json({"id": item, "kind": library.set_conversation_kind(item, label)})
                 if kind == "conversations":
                     title = body.get("title", "")
                     if not isinstance(title, str):
@@ -1275,10 +1451,10 @@ def make_handler(library: Library):
                     raise ValueError("chat must be a thread id")
             except ValueError as err:
                 return self._text(HTTPStatus.BAD_REQUEST, str(err))
-            if config.provider() != "claude":
+            provider = config.provider()
+            if provider is None:
                 return self._text(HTTPStatus.BAD_REQUEST,
-                                  "Ask needs Claude. Choose Claude in Settings first; "
-                                  "your questions and the transcripts it reads are sent to Anthropic.")
+                                  "Ask needs a model. Choose Claude or Ollama under Settings, Summaries first.")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Cache-Control", "no-store")
@@ -1299,7 +1475,9 @@ def make_handler(library: Library):
                 history.append({"role": "user", "content": question})
                 result = ask_mod.answer(library.data_dir, history, config.api_key(),
                                         on_step=lambda step: emit({"step": step}),
-                                        on_text=lambda text: emit({"text": text}))
+                                        on_text=lambda text: emit({"text": text}),
+                                        provider=provider, ollama_model=config.ollama_model(),
+                                        ollama_host=config.ollama_host())
                 # Saved only once answered, so a failed question leaves no half-thread.
                 result["chat"] = library.save_exchange(
                     chat_id, question, result["answer"], result["lines"])

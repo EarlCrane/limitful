@@ -70,6 +70,47 @@ twenty other conversations the loudest speaker led the next by a median of
 loudness, so nothing was built on it. Six conversations is a small sample, and
 some of those names may have come from the unreliable voice linking.
 
+### Recognising known voices: learned from named lines (measured, promising)
+
+Every method above tries to tell apart a room of unknown voices. A narrower
+question works better: is this line a voice that has already been named?
+
+What was measured, on one wearer's four Deepgram conversations (two days),
+where he had named groups of lines by hand: 692 lines as himself, 74 as three
+other people. Each line was scored against his voice as learned from his
+*other* conversations only, so no line was compared with itself or its own
+room. As the chance that one of his lines outscores one of theirs (0.5 is a
+coin flip):
+
+| His voice learned from | Score |
+|---|---|
+| Two minutes of him alone, on one morning | 0.36 |
+| His named lines in other conversations | 0.93 |
+| The same, only the conversation where he and two others share a room | 0.87 |
+
+At the cut-off used (0.15), 87% of his lines get his name and 14% of other
+people's lines wrongly do. The one-morning recording failed because lines from
+that same session scored 0.6 to 0.8 and his lines from other days about 0: the
+fingerprint learns the room and the day as much as the voice. Caveats: 74 lines
+from three people is a small sample, his named groups came from Deepgram and
+may hold a few other voices, and most older pendant lines (unlabelled) do not
+match his voice, which could not be checked.
+
+How it works now:
+
+- Under Settings, Voices, "Learn voices from my names" (or
+  `uv run limitful learn-voices`) fingerprints up to 300 lines named by hand
+  for each person (from any day and any transcriber, picked at random), and
+  learns everyone with 20 or more.
+- Each pendant line is compared with every learned voice: 0.15 or more gets
+  that name, 0.00 or less becomes "Someone else", in between is left
+  unlabelled. Names given by hand are never changed, and lines labelled by
+  voice are never learned from. New lines are labelled after each sync.
+- `uv run limitful voice-check` repeats the measurement above on your own
+  named lines, always against the voice learned on other days.
+- A recording of one voice (`uv run limitful enroll`) can still be added, but
+  on its own it learns the room more than the voice.
+
 ### Speaker labels from a hosted service (opt-in, measured: not better)
 
 A hosted transcription service can label speakers where local methods could
