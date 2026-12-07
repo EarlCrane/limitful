@@ -84,16 +84,24 @@ class DeepgramTranscriber:
         self._base = base_url.rstrip("/")
         self.name = f"deepgram:{model}"
 
-    def transcribe_session(self, audio: bytes, content_type: str = "audio/ogg") -> list[SpokenLine]:
-        query = {
-            "model": self._model,
-            "diarize_model": "latest",   # turns speaker labels on; `diarize=true` is the old spelling
-            "utterances": "true",
-            "punctuate": "true",
-            "smart_format": "true",
-        }
+    takes_hints = True  # names to expect can be sent along ("keyterm", on nova-3)
+
+    def transcribe_session(self, audio: bytes, content_type: str = "audio/ogg",
+                           hints: list[str] | None = None) -> list[SpokenLine]:
+        """`hints` are names and phrases likely to be said (from the calendar). They are
+        sent to Deepgram with the audio, and kept out of its usage records."""
+        query: list[tuple[str, str]] = [
+            ("model", self._model),
+            ("diarize_model", "latest"),   # turns speaker labels on; `diarize=true` is the old spelling
+            ("utterances", "true"),
+            ("punctuate", "true"),
+            ("smart_format", "true"),
+        ]
         if self._language:
-            query["language"] = self._language
+            query.append(("language", self._language))
+        if hints and self._model.startswith("nova-3"):
+            # One `keyterm` each; the limit is 500 tokens over all of them.
+            query += [("keyterm", hint) for hint in hints] + [("redact_usage", "true")]
         request = urllib.request.Request(
             f"{self._base}/v1/listen?{urllib.parse.urlencode(query)}", data=audio,
             headers={"Authorization": f"Token {self._key}", "Content-Type": content_type})

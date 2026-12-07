@@ -402,3 +402,96 @@ def test_sign_in_with_google_needs_no_client_once_limitful_has_its_own(site, mon
     site(f"/api/google/callback?state={state}&code=mine")
     assert [form["client_id"] for path, form, _a in google.asked if path == "/token"][-1] == CLIENT["client_id"]
     assert _calendar(site)["google"]["configured"] is True
+
+
+# --- what the calendar is used for ----------------------------------------------------
+
+REVIEW = Event(T0 - 5 * MIN, T0 + 30 * MIN, "Budget review", "Room 4", ("Dana Ruiz", "lee@example.com"))
+
+
+def test_hints_are_names_then_titles_without_email_addresses():
+    other = Event(T0, T0 + MIN, "Untitled event", "", ("Dana Ruiz", "Hiro Tanaka"))
+    assert events.hints([REVIEW, other]) == ["Dana Ruiz", "Hiro Tanaka", "Budget review"]
+    assert events.hints([]) == []
+    assert len(events.hints([Event(T0, T0 + MIN, f"Event {n}") for n in range(80)])) == events.MAX_HINTS
+    assert events.describe(REVIEW).startswith('"Budget review", ') and events.describe(REVIEW).endswith(
+        "invited: Dana Ruiz, lee@example.com, at Room 4")
+
+
+def test_a_transcriber_that_takes_hints_gets_the_names_on_the_calendar(tmp_path):
+    from limitful.protocol import FlashPage
+    from limitful.transcribe import Utterance
+    from wire import flash_page, opus_frame
+
+    class Hinted:
+        name, takes_hints, got = "fake", True, []
+
+        def transcribe(self, audio_path, hints=None):
+            self.got.append(hints)
+            return [Utterance(0, 900, "the budget is fine")]
+
+    store = Store(tmp_path)
+    try:
+        frames = [opus_frame(i) for i in range(50)]
+        for index, ts in [(0, T0), (1, T0 + 1000), (2, T0 + 3 * 3_600_000)]:
+            store.add_page(FlashPage(index=index, session=1, seq=0, data=flash_page(ts, frames)))
+        store.commit()
+        store.export_audio()
+        store.replace_events([REVIEW], "google")
+        store.transcribe_pending(Hinted())
+        assert Hinted.got == [["Dana Ruiz", "Budget review"], None]  # the second recording is hours later
+    finally:
+        store.close()
+
+
+def test_deepgram_is_sent_the_names_as_keyterms(monkeypatch):
+    from limitful import hosted
+
+    seen = []
+
+    def answer(request, timeout=None):
+        seen.append(parse_qs(urlparse(request.full_url).query))
+        return _Body({"results": {"utterances": []}})
+
+    monkeypatch.setattr(hosted.urllib.request, "urlopen", answer)
+    service = hosted.DeepgramTranscriber("k")
+    service.transcribe_session(b"x", hints=["Dana Ruiz", "Budget review"])
+    service.transcribe_session(b"x")
+    assert seen[0]["keyterm"] == ["Dana Ruiz", "Budget review"] and seen[0]["redact_usage"] == ["true"]
+    assert "keyterm" not in seen[1] and "redact_usage" not in seen[1]
+    hosted.DeepgramTranscriber("k", model="nova-2").transcribe_session(b"x", hints=["Dana Ruiz"])
+    assert "keyterm" not in seen[2]  # only nova-3 understands them
+
+
+def test_the_summary_writer_and_ask_are_told_what_was_booked(site, tmp_path):  # noqa: F811
+    from limitful.ask import Lookup
+
+    class Writer:
+        name, seen = "fake", []
+
+        def notes(self, transcript):
+            self.seen.append(transcript)
+            return {"notes": [], "todos": []}
+
+    store = Store(tmp_path)
+    try:
+        # Stretch the fixture's conversation so it holds enough words and overlaps the booking.
+        store.db.execute("UPDATE conversations SET end_ms = ?, notes = NULL WHERE id = 1", (T0 + 20 * MIN,))
+        store.db.execute("INSERT INTO utterances (segment, start_ms, end_ms, text) VALUES ('x.ogg', ?, ?, ?)",
+                         (T0 + 5000, T0 + 9000, " ".join(["word"] * 40)))
+        store.db.commit()
+        assert store.write_notes(Writer(), T0 - MIN, T0 + MIN) == 1
+        assert not Writer.seen[0].startswith("Calendar event")
+        store.replace_events([REVIEW], "google")
+        assert store.write_notes(Writer(), T0 - MIN, T0 + MIN, redo=True) == 1
+        first, rest = Writer.seen[1].split("\n\n", 1)
+        assert first.startswith('Calendar event at this time: "Budget review", ') and "Dana Ruiz" in first
+        assert rest == Writer.seen[0]  # the numbered lines are untouched
+    finally:
+        store.close()
+    lookup = Lookup(tmp_path)
+    try:
+        assert '| calendar: "Budget review", ' in lookup.conversations("2026-11-13", "2026-11-13")
+        assert 'The calendar had booked at this time: "Budget review"' in lookup.read(1).split("\n")[1]
+    finally:
+        lookup.close()

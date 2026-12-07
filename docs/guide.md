@@ -273,6 +273,22 @@ Paste the calendar's private `.ics` link:
 - **Outlook**: Settings, Calendar, Shared calendars, Publish a calendar, then
   copy the ICS link.
 
+### What the calendar is used for
+
+- Each conversation shows the event it overlaps.
+- **Transcription** is told the names of the people invited and the event's
+  title, so they come out spelled right. This applies to recordings
+  transcribed from then on.
+- **Summaries and notes** are told which event was booked, to recognise the
+  meeting and spell names. They are told to go by the transcript when the two
+  disagree.
+- **Ask and the MCP server** see the event beside each conversation, so "the
+  budget review" finds the right one.
+
+With local Whisper and Ollama none of this leaves your computer. If you chose
+Deepgram or Claude, the event's name and the names invited are sent to that
+service with the conversation. Email addresses are not used as name hints.
+
 ### How it behaves
 
 - Anyone holding a calendar link can read the calendar, so it is kept like an API
