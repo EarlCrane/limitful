@@ -552,6 +552,22 @@ async def _cmd_digest(args) -> int:
         store.close()
 
 
+async def _cmd_podcasts(args) -> int:
+    """How much of the Lifelog is podcasts. Reads only; changes nothing."""
+    store = Store(args.data_dir)
+    try:
+        counts = await asyncio.to_thread(store.kinds)
+    finally:
+        store.close()
+    names = {"talk": "Conversations", "podcast": "Podcasts", "mixed": "Part podcast"}
+    who = {"ai": "by the summariser", "you": "by you", "guess": "guessed from what was said"}
+    for kind, row in counts.items():
+        hours = row["minutes"] / 60
+        by = ", ".join(f"{n} {who.get(k, k)}" for k, n in sorted(row["by"].items()))
+        print(f"{names[kind]}: {row['conversations']} ({hours:.0f} h){f'  [{by}]' if by else ''}")
+    return 0
+
+
 async def _cmd_ask(args) -> int:
     from . import ask
     from .digest import DigestError
@@ -837,6 +853,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="also write a recap for every finished day that lacks one, imported history "
                         "included (sends those days' titles and summaries to the provider)")
     p.set_defaults(func=_cmd_digest)
+
+    p = sub.add_parser("podcasts", help="count conversations that were podcasts you listened to, and how many hours")
+    data_args(p)
+    p.set_defaults(func=_cmd_podcasts)
 
     p = sub.add_parser("mcp", help="let another app read the Lifelog: a Model Context Protocol server on stdin and stdout")
     data_args(p)

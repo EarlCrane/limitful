@@ -879,6 +879,9 @@ class Library:
     def rename_conversation(self, conversation_id: int, title: str) -> str:
         return self._with_store(lambda store: store.rename_conversation(conversation_id, title))
 
+    def set_conversation_kind(self, conversation_id: int, kind: str) -> str:
+        return self._with_store(lambda store: store.set_conversation_kind(conversation_id, kind))
+
     def chats(self) -> list[dict]:
         return self._with_store(lambda store: store.chats())
 
@@ -1056,7 +1059,7 @@ def make_handler(library: Library):
 
         def _post(self) -> None:
             """POST /api/speakers/<id> {"name": ...}, /api/reminders/<id> {"status": ...}
-            or /api/conversations/<id> {"title": ...}."""
+            or /api/conversations/<id> {"title": ...} or {"kind": "talk" | "podcast" | "mixed"}."""
             host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
             if host not in _LOCAL_HOSTS:
                 return self._text(HTTPStatus.FORBIDDEN, "This app only answers on localhost.")
@@ -1228,6 +1231,11 @@ def make_handler(library: Library):
                         raise ValueError("a speaker needs a name")
                     change = library.rename_speaker if kind == "speakers" else library.assign_line_speaker
                     return self._json({"id": change(item, name[:80])})
+                if kind == "conversations" and "kind" in body:
+                    label = body["kind"]
+                    if not isinstance(label, str):
+                        raise ValueError("send talk, podcast or mixed")
+                    return self._json({"id": item, "kind": library.set_conversation_kind(item, label)})
                 if kind == "conversations":
                     title = body.get("title", "")
                     if not isinstance(title, str):

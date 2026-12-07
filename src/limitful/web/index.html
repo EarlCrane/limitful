@@ -329,6 +329,12 @@
   .card .rename { display: none; margin-left: 0.5rem; padding: 0.15rem; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; vertical-align: -0.1rem; }
   .card[open] > summary .rename { display: inline-block; }
   .card .rename:hover, .card .rename:focus-visible { color: var(--accent); }
+  /* A podcast (or radio, or audiobook) the wearer was listening to, rather than a conversation. */
+  .kindtag { display: inline-block; margin-left: 0.5rem; padding: 0 0.45rem; border: 1px solid var(--rule); border-radius: 999px; color: var(--muted); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.02em; vertical-align: 0.15rem; }
+  .card.podcast > summary h2 { color: var(--muted); }
+  .card .kindset { display: none; margin-left: 0.5rem; padding: 0 0.45rem; border: 1px dashed var(--rule); border-radius: 999px; background: none; color: var(--muted); font-size: 0.72rem; cursor: pointer; vertical-align: 0.15rem; }
+  .card[open] > summary .kindset { display: inline-block; }
+  .card .kindset:hover, .card .kindset:focus-visible { border-color: var(--accent); color: var(--accent); }
   .card > summary input.retitle {
     display: block; width: 100%; max-width: 68ch; box-sizing: border-box; margin: -0.2rem 0 0 -0.4rem; padding: 0.1rem 0.35rem;
     border: 1px solid var(--accent); border-radius: 4px; background: transparent; color: var(--ink);
@@ -2067,11 +2073,11 @@ async function showWithout(gone) {
 
 /* The row above a day's conversations: how many there are and "Open all"; or, after "Select",
    how many are ticked and "Delete…" for those. Deleting asks first, in place, as it does for one. */
-function pickTools(count, toggleAll, stray) {
+function pickTools(count, toggleAll, stray, podcastToggle = null) {
   const row = el("div", { className: "tools" });
   const make = (text, className, act) => { const b = el("button", { className, textContent: text }); b.addEventListener("click", act); return b; };
   if (!picking) {
-    row.append(el("span", { textContent: count }), toggleAll,
+    row.append(el("span", { textContent: count }), toggleAll, ...(podcastToggle ? [podcastToggle] : []),
       make("Select", "copy", () => { picking = { day, keys: new Set(), watch: [], trouble: "" }; renderDay(); }));
     return row;
   }
@@ -2148,7 +2154,7 @@ function renderDay() {
   const toggleAll = el("button", { id: "all", textContent: "Open all" });
   toggleAll.addEventListener("click", () => {
     const open = toggleAll.textContent === "Open all";
-    groups.forEach((g) => g.setOpen(open));
+    groups.forEach((g) => { if (!$(`g${g.key}`)?.hidden) g.setOpen(open); });  // hidden podcasts stay hidden
     document.querySelectorAll(".scraps").forEach((box) => { box.open = open; });
     toggleAll.textContent = open ? "Close all" : "Open all";
   });
@@ -2167,21 +2173,34 @@ function renderDay() {
     if (parts && partOf(ms) !== part) { part = partOf(ms); rows.push(el("h3", { className: "part" }, ...withIcon(PART_ICONS[part], part, 15))); }
   };
   const flush = () => { if (run.length) { landmark(run[0].start); rows.push(scraps(run)); strays += run.length; run = []; } };
+  const hidden = hidePodcasts ? groups.filter((g) => g.kind === "podcast") : [];
   for (const g of groups) {
+    // A hidden podcast stays in the page, out of sight, so a jump to one of its lines still finds it.
+    if (hidden.includes(g)) { const box = card(g, longest); box.hidden = true; rows.push(box); continue; }
     if (fold && stray(g)) {
       if (run.length && partOf(g.start) !== partOf(run[0].start)) flush();  // a fold does not straddle two parts
       run.push(g);
     } else { flush(); landmark(g.start); rows.push(card(g, longest)); }
   }
   flush();
-  const real = groups.length - strays;
-  const count = `${real} conversation${real === 1 ? "" : "s"}${strays ? `, ${strays} short moment${strays === 1 ? "" : "s"}` : ""}`;
+  const real = groups.length - strays - hidden.length;
+  const count = `${real} conversation${real === 1 ? "" : "s"}${strays ? `, ${strays} short moment${strays === 1 ? "" : "s"}` : ""}`
+    + (hidden.length ? `, ${hidden.length} podcast${hidden.length === 1 ? "" : "s"} hidden` : "");
+  const podcasts = groups.filter((g) => g.kind === "podcast").length;
+  const podcastToggle = podcasts ? el("button", { className: "copy", id: "podcasts",
+    textContent: hidePodcasts ? "Show podcasts" : `Hide podcasts (${podcasts})`,
+    title: "Podcasts, radio and audiobooks you were listening to" }) : null;
+  podcastToggle?.addEventListener("click", () => {
+    hidePodcasts = !hidePodcasts;
+    try { localStorage.setItem("limitful-podcasts", hidePodcasts ? "hide" : "show"); } catch { /* applies until the page closes */ }
+    renderDay();
+  });
   const recap = el("section", { className: "recap", hidden: true });
   const talk = el("section", { className: "recap talk", hidden: true });
   const side = [talk, recap, ...followUps(), ...peopleList];
   const glance = el("aside", { className: "glance", ariaLabel: "This day at a glance" }, ...side);
   const grid = el("div", { className: "daygrid" },
-    el("div", { className: picking ? "talks picking" : "talks" }, pickTools(count, toggleAll, (g) => fold && stray(g)), ...rows),
+    el("div", { className: picking ? "talks picking" : "talks" }, pickTools(count, toggleAll, (g) => fold && stray(g), podcastToggle), ...rows),
     glance);
   main.replaceChildren(grid);
   // With nothing to put beside them, the conversations take the full width.
@@ -2212,7 +2231,7 @@ function renderDay() {
       el("ul", {}, ...now.summary.map((t) => el("li", { textContent: t }))));
   };
   showRecap(recap, day).then(solo);
-  if (groups.length === 1) groups[0].setOpen(true);
+  if (groups.length === 1 && !hidden.length) groups[0].setOpen(true);
   refreshTalk();
   markPlaying();
   if (wanted) {
@@ -2406,7 +2425,9 @@ function card(g, longest = 0) {
   const heading = el("h2", { textContent: title, className: g.title ? "" : "untitled" });
   const about = el("p", { className: "meta", textContent: meta.join(", ") });
   if (g.id) heading.append(renameButton(g, heading, about));  // runs of lines with no summary have nothing to rename
-  const box = el("details", { className: "card", id: `g${g.key}` },
+  if (KIND_TAGS[g.kind]) heading.append(el("span", { className: "kindtag", textContent: KIND_TAGS[g.kind], title: KIND_WHY[g.kind_by] || "" }));
+  if (g.id) heading.append(kindButton(g, about));
+  const box = el("details", { className: g.kind === "podcast" ? "card podcast" : "card", id: `g${g.key}` },
     el("summary", {},
       el("div", { className: "when" }, el("time", { textContent: clock.format(new Date(g.start)) }), length),
       el("div", {}, heading, about)),
@@ -2427,13 +2448,37 @@ function card(g, longest = 0) {
     if (box.open) { openCards.add(g.key); fill(); } else openCards.delete(g.key);
     refreshTalk();
   });
-  g.setOpen = (open) => { if (open) { openCards.add(g.key); fill(); } else openCards.delete(g.key); box.open = open; refreshTalk(); };
+  g.setOpen = (open) => { if (open) { box.hidden = false; openCards.add(g.key); fill(); } else openCards.delete(g.key); box.open = open; refreshTalk(); };
   if (openCards.has(g.key)) g.setOpen(true);
   box.addEventListener("mouseenter", () => lightUp(g));
   box.addEventListener("mouseleave", () => lightUp(null));
   box.firstChild.addEventListener("focus", () => lightUp(g));
   box.firstChild.addEventListener("blur", () => lightUp(null));
   return box;
+}
+
+/* Podcasts: the tag on a card, and the button on an open card that says it is or is not one. */
+const KIND_TAGS = { podcast: "Podcast", mixed: "Part podcast" };
+const KIND_WHY = { ai: "Labelled when it was summarised", you: "You labelled this", guess: "Guessed from what was said" };
+let hidePodcasts = false;
+try { hidePodcasts = localStorage.getItem("limitful-podcasts") === "hide"; } catch { /* shown */ }
+function kindButton(g, about) {
+  const next = g.kind === "podcast" ? "talk" : "podcast";
+  const button = el("button", { className: "kindset", textContent: next === "podcast" ? "Mark as podcast" : "Not a podcast",
+    title: next === "podcast" ? "This was a podcast, radio or audiobook I was listening to" : "This was a real conversation" });
+  button.addEventListener("click", async (e) => {
+    e.preventDefault(); e.stopPropagation();  // the button sits in the part that opens and closes the card
+    button.disabled = true;
+    try {
+      await post(`/api/conversations/${g.id}`, { kind: next });
+      talks = await get(`/api/conversations/${day}`);
+      renderDay();
+    } catch (err) {
+      button.disabled = false;
+      about.textContent = `Could not change it. ${sentence(err.message)}`;
+    }
+  });
+  return button;
 }
 
 /* The pencil beside an open conversation's title. It turns the title into a field: Enter keeps
