@@ -10,6 +10,7 @@ pendant restarts its page and session counters from zero when it is reset
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import sqlite3
@@ -22,6 +23,7 @@ from typing import TYPE_CHECKING, Callable
 if TYPE_CHECKING:
     import numpy as np
 
+from . import podcast
 from .digest import DigestDeclined, Summarizer
 from .ogg import packet_samples, write_ogg_opus
 from .protocol import MIN_VALID_TIMESTAMP_MS, FlashPage, extract_opus_frames
@@ -167,6 +169,10 @@ _MIGRATIONS = [
     # 1 when a line's speaker came from comparing it with an enrolled voice, so
     # those labels can be redone; a label given by hand is never touched.
     ("utterances", "by_voice", "INTEGER"),
+    # talk, podcast or mixed (some of each); NULL until labelled. kind_by says who
+    # labelled it: the summariser ("ai") or the person ("you").
+    ("conversations", "kind", "TEXT"),
+    ("conversations", "kind_by", "TEXT"),
 ]
 
 # A hosted service's speaker numbers only hold within one request, so recordings
@@ -1409,9 +1415,10 @@ class Store:
                     self.db.execute("UPDATE conversations SET status = 'skipped' WHERE id = ?", (cid,))
                 else:
                     self.db.execute(
-                        "UPDATE conversations SET status = 'done', title = ?, summary = ?, engine = ? "
-                        "WHERE id = ?",
-                        (result["title"], json.dumps(result["summary"]), summarizer.name, cid))
+                        "UPDATE conversations SET status = 'done', title = ?, summary = ?, engine = ?, "
+                        "kind = ?, kind_by = ? WHERE id = ?",
+                        (result["title"], json.dumps(result["summary"]), summarizer.name,
+                         result.get("kind"), "ai" if result.get("kind") else None, cid))
                     for reminder in result["reminders"]:
                         # The model cites a line number; fall back to matching the wording.
                         if isinstance(reminder, str):
@@ -1522,20 +1529,24 @@ class Store:
 
     def conversations(self, lo_ms: int, hi_ms: int) -> list[dict]:
         rows = self.db.execute(
-            "SELECT id, start_ms, end_ms, title, summary, notes FROM conversations "
+            "SELECT id, start_ms, end_ms, title, summary, notes, kind, kind_by FROM conversations "
             "WHERE status = 'done' AND start_ms >= ? AND start_ms < ? ORDER BY start_ms",
             (lo_ms, hi_ms),
         ).fetchall()
         out = []
-        for cid, start_ms, end_ms, title, summary, notes in rows:
-            (line_count,) = self.db.execute(
-                "SELECT COUNT(*) FROM utterances WHERE start_ms >= ? AND start_ms <= ?",
-                (start_ms, end_ms)).fetchone()
+        for cid, start_ms, end_ms, title, summary, notes, kind, kind_by in rows:
+            said = [text for (text,) in self.db.execute(
+                "SELECT text FROM utterances WHERE start_ms >= ? AND start_ms <= ?",
+                (start_ms, end_ms))]
+            points = json.loads(summary or "[]")
+            if kind is None:  # not labelled: guess from what was said, without saving
+                kind, kind_by = podcast.guess(title, points, said), "guess"
             out.append({
                 "id": cid, "start": start_ms, "end": end_ms, "title": title,
-                "summary": json.loads(summary or "[]"),
+                "summary": points,
+                "kind": kind, "kind_by": kind_by,
                 "notes": json.loads(notes) if notes is not None else None,  # None: not written yet
-                "lines": line_count,
+                "lines": len(said),
                 "sections": [
                     {"start": at, "level": level, "title": heading}
                     for at, level, heading in self.db.execute(
@@ -1549,6 +1560,42 @@ class Store:
                         "WHERE conversation_id = ? ORDER BY id", (cid,))
                 ],
             })
+        return out
+
+    def set_conversation_kind(self, conversation_id: int, kind: str) -> str:
+        """Label a conversation talk, podcast or mixed, as the person says. Kept from then on."""
+        if kind not in podcast.KINDS:
+            raise ValueError(f"a conversation is one of {', '.join(podcast.KINDS)}")
+        found = self.db.execute(
+            "UPDATE conversations SET kind = ?, kind_by = 'you' WHERE id = ? AND status = 'done'",
+            (kind, conversation_id)).rowcount
+        if not found:
+            raise ValueError("no such conversation")
+        self.db.commit()
+        return kind
+
+    def kinds(self) -> dict[str, dict]:
+        """For every summarised conversation: how many are of each kind and how many
+        minutes they hold, with who labelled them (ai, you, or guess for unlabelled)."""
+        convs = self.db.execute(
+            "SELECT id, start_ms, end_ms, title, summary, kind, kind_by FROM conversations "
+            "WHERE status = 'done' ORDER BY start_ms").fetchall()
+        said: dict[int, list[str]] = {}
+        unlabelled = [c for c in convs if c[5] is None]
+        if unlabelled:
+            starts = [c[1] for c in unlabelled]
+            for start, text in self.db.execute("SELECT start_ms, text FROM utterances ORDER BY start_ms"):
+                i = bisect.bisect_right(starts, start) - 1
+                if i >= 0 and start <= unlabelled[i][2]:
+                    said.setdefault(unlabelled[i][0], []).append(text)
+        out: dict[str, dict] = {k: {"conversations": 0, "minutes": 0, "by": {}} for k in podcast.KINDS}
+        for cid, start_ms, end_ms, title, summary, kind, kind_by in convs:
+            if kind is None:
+                kind, kind_by = podcast.guess(title, json.loads(summary or "[]"), said.get(cid, [])), "guess"
+            row = out[kind]
+            row["conversations"] += 1
+            row["minutes"] += round((end_ms - start_ms) / 60000)
+            row["by"][kind_by] = row["by"].get(kind_by, 0) + 1
         return out
 
     def reminders(self, include_done: bool = False) -> list[dict]:
