@@ -113,8 +113,9 @@ class Library:
         self._lock = threading.Lock()
         # What the server is busy with, shown in the Lifelog.
         # `percent` is set while a step can say how far through it is; otherwise done of total, or neither.
+        # `detail`, when set, is a fuller line for done of total (the pendant download's rate and time left).
         self.job = {"running": False, "what": "", "done": 0, "total": 0, "error": None, "note": None,
-                    "percent": None}
+                    "percent": None, "detail": None}
         # One Bluetooth conversation with the pendant at a time.
         self._radio = threading.Lock()
         self._pendant: dict = {"checked": None, "error": None}
@@ -716,8 +717,9 @@ class Library:
             try:
                 if not memos_only:
                     self._pendant_sync(quiet)
-            except Exception as err:  # shown in the page
+            except Exception as err:  # shown in the page, and kept in the log
                 self.job["error"] = f"Sync stopped: {err}"
+                print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  sync stopped: {err!r}", flush=True)
                 self.job["note"] = None
             try:
                 memos = self._voice_memos_step()
@@ -736,7 +738,7 @@ class Library:
                 except Exception:
                     pass  # Settings shows a calendar that cannot be read; a sync does not fail over it
         finally:
-            self.job.update(running=False, what="")
+            self.job.update(running=False, what="", detail=None)
 
     def _pendant_sync(self, quiet: bool = False) -> None:
         from . import watch as watch_mod
@@ -757,7 +759,10 @@ class Library:
                         store, ack=True,
                         get_transcriber=self._transcriber,
                         get_embedder=None, summarizer=summarizer,  # voice labels are opt-in: see docs/experiments.md
-                        on_stage=lambda stage: self.job.update(what=stage, done=0, total=0, percent=None),
+                        on_stage=lambda stage: self.job.update(what=stage, done=0, total=0, percent=None,
+                                                               detail=None),
+                        on_transfer=lambda t: self.job.update(done=t.pages_done, total=t.pages_total,
+                                                              detail=t.describe()),
                         on_audio=lambda ms, of: self.job.update(percent=min(99, ms * 100 // of)),
                         on_indexing=lambda done, total: self.job.update(
                             what="Adding the new lines to search", done=done, total=total, percent=None)))
@@ -778,7 +783,9 @@ class Library:
             self.job["note"] = (f"Synced {result.pages_new} new pages: {result.audio_files} recordings, "
                                 f"{result.lines} lines of speech."
                                 + (f" Deleted {result.pages_discarded} pages recorded while paused."
-                                   if result.pages_discarded else ""))
+                                   if result.pages_discarded else "")
+                                + (" The pendant disconnected partway; the rest will come in the next sync."
+                                   if result.cut_short else ""))
         except Exception:
             self.job["note"] = None
             raise

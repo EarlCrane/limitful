@@ -241,11 +241,12 @@ async def _cmd_sync(args) -> int:
     try:
         device = await _resolve(args.address, args.timeout)
 
-        def progress(received: int, total: int) -> None:
-            print(f"\r  {received}/{total} pages", end="", file=sys.stderr, flush=True)
+        def progress(transfer) -> None:
+            # Clear to the end of the line: the text can get shorter as the estimate settles.
+            print(f"\r  {transfer.describe()}\033[K", end="", file=sys.stderr, flush=True)
 
         async with Pendant(device) as pendant:
-            result = await pendant.sync(store, ack=args.ack, on_progress=progress)
+            result = await pendant.sync(store, ack=args.ack, on_transfer=progress)
         if result.pages_received:
             print(file=sys.stderr)
 
@@ -262,7 +263,9 @@ async def _cmd_sync(args) -> int:
                 print("Pendant storage untouched (run with --ack to free synced pages).")
         if not args.no_export:
             _print_segments(store.export_audio())
-        return 0 if result.reason != "stalled" else 2
+        if result.reason == "dropped":
+            print("The pendant disconnected partway; the rest will come in the next sync.")
+        return 0 if result.reason not in ("stalled", "dropped") else 2
     finally:
         store.close()
 
