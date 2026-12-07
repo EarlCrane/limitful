@@ -29,6 +29,7 @@ from . import config
 from . import digest as digest_mod
 from . import hosted as hosted_mod
 from . import upkeep
+from .podcast import NOT_PODCAST_SQL
 
 _INDEX = Path(__file__).parent / "web" / "index.html"
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -853,7 +854,8 @@ class Library:
         """Lines containing `query`, newest first. `by` keeps only what that named person said;
         with no query it lists everything they said."""
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        said_by, who = ("AND p.name = ? COLLATE NOCASE ", (by,)) if by else ("", ())
+        # Podcast lines are not anything anyone here said: found only when asked for by that name.
+        said_by, who = ("AND p.name = ? COLLATE NOCASE ", (by,)) if by else (f"AND {NOT_PODCAST_SQL} ", ())
         db = self._db()
         try:
             rows = db.execute(
@@ -903,6 +905,12 @@ class Library:
                 only = {uid for (uid,) in db.execute(
                     "SELECT u.id FROM utterances u JOIN speakers p ON p.id = u.speaker_id "
                     "WHERE p.name = ? COLLATE NOCASE", (by,))}
+            else:
+                on_air = {uid for (uid,) in db.execute(
+                    "SELECT u.id FROM utterances u JOIN speakers p ON p.id = u.speaker_id "
+                    f"WHERE NOT ({NOT_PODCAST_SQL})")}
+                if on_air:
+                    only = set(start_of) - on_air
             hits = search_mod.spread(index.search(search_mod.make_embedder(), query, limit=200, only=only),
                                      start_of, _MEANING_LIMIT, apart_ms=search_mod.NEIGHBOUR_GAP_MS)
             # A hit is a line that matched together with its neighbours, and on its own
@@ -943,6 +951,21 @@ class Library:
 
     def set_conversation_kind(self, conversation_id: int, kind: str) -> str:
         return self._with_store(lambda store: store.set_conversation_kind(conversation_id, kind))
+
+    def mark_podcast(self, first_id: int, last_id: int, is_podcast: bool) -> int:
+        return self._with_store(lambda store: store.mark_podcast(first_id, last_id, is_podcast))
+
+    def resummarize(self, conversation_id: int) -> dict:
+        provider = config.provider()
+        if not provider:
+            raise ValueError("Choose what writes summaries first, under Settings.")
+        summarizer = digest_mod.make_summarizer(
+            provider, config.ollama_model() if provider == "ollama" else None,
+            config.api_key(), config.ollama_host())
+        try:
+            return self._with_store(lambda store: store.resummarize(conversation_id, summarizer))
+        except (digest_mod.DigestError, digest_mod.DigestDeclined) as err:
+            raise ValueError(f"Could not summarise it again: {err}") from None
 
     def chats(self) -> list[dict]:
         return self._with_store(lambda store: store.chats())
@@ -1140,6 +1163,24 @@ def make_handler(library: Library):
                 return self._import()
             if path == "/api/recordings":
                 return self._recording()
+            if path in ("/api/podcast", "/api/resummarize"):
+                # {"first": line id, "last": line id, "podcast": true or false}: label a stretch;
+                # {"conversation": id}: write a conversation's summary again.
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    body = body if isinstance(body, dict) else {}
+                    whole = lambda x: isinstance(x, int) and not isinstance(x, bool)  # noqa: E731
+                    if path == "/api/resummarize":
+                        if not whole(body.get("conversation")):
+                            raise ValueError("say which conversation")
+                        return self._json(library.resummarize(body["conversation"]))
+                    first, last, on = body.get("first"), body.get("last"), body.get("podcast")
+                    if not (whole(first) and whole(last) and isinstance(on, bool)):
+                        raise ValueError("send first and last line ids, and podcast true or false")
+                    return self._json({"changed": library.mark_podcast(first, last, on)})
+                except (ValueError, sqlite3.Error) as err:
+                    return self._text(HTTPStatus.BAD_REQUEST, str(err))
             if path == "/api/forget":
                 # Delete for good: one stretch as {"start_ms": ..., "end_ms": ...}, or several
                 # as {"spans": [[start_ms, end_ms], ...]}.
