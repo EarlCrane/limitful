@@ -153,9 +153,15 @@ crown?" by searching and reading your transcripts. Answers cite the lines they
 rest on, and each citation opens that line. Chats are saved. From the command
 line: `uv run limitful ask "..."`.
 
-Ask needs Claude chosen under Settings, Summaries. Your questions, the
-earlier messages of that chat and whatever Claude reads to answer (search
-hits, conversation titles, whole conversations) are sent to Anthropic.
+Ask uses the model chosen under Settings, Summaries, Claude or Ollama. Your
+questions, the earlier messages of that chat and whatever the model reads to
+answer (search hits, conversation titles, whole conversations) go to that
+model: to Anthropic for Claude, or to the Ollama server named in Settings,
+which may be this computer or another machine on your network. With Ollama,
+pick a model that supports tool calling (such as gpt-oss, qwen3 or llama3.1);
+a model that cannot call tools is given the best search hits up front and
+answers once. A model with a long context length set in its Modelfile
+(num_ctx) reads more before it answers.
 
 ## Bringing your Limitless history
 

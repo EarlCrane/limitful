@@ -3578,7 +3578,7 @@ function showAsk(question) {
   const thread = el("div", { className: "thread" });
   const side = el("aside", { className: "side", ariaLabel: "Your chats" });
   const box = el("div", { className: "chat" }, thread, side);
-  // What Claude is doing right now, with the mark turning while it works.
+  // What the model is doing right now, with the mark turning while it works.
   const workingText = el("span");
   const working = el("p", { className: "working", role: "status", hidden: true }, star(20), workingText);
   const tell = (text, { busy = false, failed = false } = {}) => {
@@ -3591,6 +3591,17 @@ function showAsk(question) {
   const go = el("button", { type: "submit", ariaLabel: "Send question", title: "Send question" }, icon("send", 20));
   const form = el("form", { className: "composer" }, field, go);
   const grow = () => { field.style.height = "auto"; field.style.height = `${Math.min(field.scrollHeight, 192)}px`; };
+  // Where the questions go depends on the model chosen under Settings, Summaries.
+  const fine = el("p", { className: "fine" });
+  get("/api/settings").then((s) => {
+    let host = "";
+    try { host = new URL(s.ollama_host).hostname; } catch (err) { host = s.ollama_host || ""; }
+    const here = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(host);
+    fine.textContent = s.provider === "claude" ? "Your questions and the transcript lines Claude reads are sent to Anthropic."
+      : s.provider === "ollama" ? (here ? `Answered by ${s.ollama_model} through Ollama on this computer; your questions and transcripts stay here.`
+        : `Your questions and the transcript lines ${s.ollama_model} reads are sent to Ollama at ${host}.`)
+      : "Choose Claude or Ollama under Settings, Summaries to use Ask.";
+  }).catch(() => {});
 
   const paintSide = () => {
     const fresh = el("button", { className: "pill new", type: "button" }, ...withIcon("plus", "New chat", 16));
@@ -3637,8 +3648,7 @@ function showAsk(question) {
       el("h2", { textContent: "What do you want to find?" }),
       el("p", { textContent: "Ask what was said, what you agreed to, or when something came up. Every answer links to the lines it came from, so you can hear the moment." }),
       el("div", { className: "tries" }, ...tries))];
-    thread.replaceChildren(...hero, ...turns, working, el("div", { className: "dock" }, form,
-      el("p", { className: "fine", textContent: "Your questions and the transcript lines Claude reads are sent to Anthropic." })));
+    thread.replaceChildren(...hero, ...turns, working, el("div", { className: "dock" }, form, fine));
     paintSide();
     grow();
   };
