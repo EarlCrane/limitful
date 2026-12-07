@@ -459,7 +459,8 @@ def _summarizer(args):
     if not provider:
         raise PendantError(_CHOOSE_PROVIDER)
     try:
-        return make_summarizer(provider, args.llm_model, config.api_key())
+        model = args.llm_model or (config.ollama_model() if provider == "ollama" else None)
+        return make_summarizer(provider, model, config.api_key(), config.ollama_host())
     except ValueError as err:
         raise PendantError(str(err)) from None
 
