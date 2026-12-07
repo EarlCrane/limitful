@@ -241,11 +241,12 @@ async def _cmd_sync(args) -> int:
     try:
         device = await _resolve(args.address, args.timeout)
 
-        def progress(received: int, total: int) -> None:
-            print(f"\r  {received}/{total} pages", end="", file=sys.stderr, flush=True)
+        def progress(transfer) -> None:
+            # Clear to the end of the line: the text can get shorter as the estimate settles.
+            print(f"\r  {transfer.describe()}\033[K", end="", file=sys.stderr, flush=True)
 
         async with Pendant(device) as pendant:
-            result = await pendant.sync(store, ack=args.ack, on_progress=progress)
+            result = await pendant.sync(store, ack=args.ack, on_transfer=progress)
         if result.pages_received:
             print(file=sys.stderr)
 
