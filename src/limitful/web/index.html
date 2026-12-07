@@ -3764,7 +3764,7 @@ async function showSettings() {
     el("div", { className: "about" }, wordmark(30), el("small", { textContent: `Version ${now.version}. Limits apply.` })),
     (() => { const b = el("button", { className: "pill", textContent: "Set up again" }); b.title = "Run the setup guide: connect a pendant, import history, choose summaries"; b.addEventListener("click", () => showWelcome()); return el("p", { className: "small" }, b); })())));
   open(panes[settingsPane] ? settingsPane : "pendant");
-  showKey();
+  showProviderSettings();
   showDgKey();
   watchJob();
 }
