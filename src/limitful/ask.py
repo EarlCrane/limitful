@@ -26,6 +26,7 @@ from typing import Callable
 
 from . import search as search_mod
 from .digest import CLAUDE_MODEL, OLLAMA_HOST, OLLAMA_MODEL, DigestError
+from .podcast import NOT_PODCAST_SQL
 
 MAX_TURNS = 14          # model turns in one answer, tool calls included
 SEARCH_LIMIT = 40
@@ -59,7 +60,10 @@ likely misspellings before concluding something is not there.
 line on its own is easy to misread.
 - A named speaker is someone the owner has identified. "Speaker 1", "Speaker \
 2" are only labels within one conversation and say nothing about who it is \
-elsewhere. "Unknown" means the speaker was not identified.
+elsewhere. "Unknown" means the speaker was not identified. "Podcast" marks \
+a podcast, radio show or audiobook the owner was listening to: nobody there \
+said those lines, so never attribute them to the owner or anyone present. \
+Searches leave them out; reading a conversation shows them.
 - Times are the owner's local time.
 
 Cite as you go. Every line the tools show you starts with an id such as \
@@ -214,7 +218,7 @@ class Lookup:
             "(SELECT c.id || ' \"' || c.title || '\"' FROM conversations c WHERE c.status = 'done' "
             " AND u.start_ms BETWEEN c.start_ms AND c.end_ms LIMIT 1) "
             "FROM utterances u LEFT JOIN speakers p ON p.id = u.speaker_id "
-            f"WHERE ({clauses}) AND u.start_ms >= ? AND u.start_ms < ?",
+            f"WHERE ({clauses}) AND {NOT_PODCAST_SQL} AND u.start_ms >= ? AND u.start_ms < ?",
             (*patterns, lo, hi)).fetchall()
         if not rows:
             return f"No line contains any of: {', '.join(words)}."
@@ -240,9 +244,11 @@ class Lookup:
             return "Dates must look like 2026-11-08."
         dated = bool(start_date or end_date)
         start_of = dict(self.db.execute(
-            "SELECT id, start_ms FROM utterances WHERE start_ms >= ? AND start_ms < ?", (lo, hi)))
+            "SELECT u.id, u.start_ms FROM utterances u LEFT JOIN speakers p ON p.id = u.speaker_id "
+            f"WHERE u.start_ms >= ? AND u.start_ms < ? AND {NOT_PODCAST_SQL}", (lo, hi)))
+        (on_air,) = self.db.execute("SELECT COUNT(*) FROM speakers WHERE name LIKE 'podcast'").fetchone()
         hits = self.index.search(embedder or search_mod.make_embedder(), query, limit=400,
-                                 only=set(start_of) if dated else None)
+                                 only=set(start_of) if dated or on_air else None)
         hits = search_mod.spread(hits, start_of, search_mod.SEARCH_LIMIT)
         if not hits:
             return "Nothing is indexed" + (" in those dates." if dated else " yet.")

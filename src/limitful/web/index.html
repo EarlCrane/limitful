@@ -334,6 +334,13 @@
   .card.podcast > summary h2 { color: var(--muted); }
   .card .kindset { display: none; margin-left: 0.5rem; padding: 0 0.45rem; border: 1px dashed var(--rule); border-radius: 999px; background: none; color: var(--muted); font-size: 0.72rem; cursor: pointer; vertical-align: 0.15rem; }
   .card[open] > summary .kindset { display: inline-block; }
+  /* A run of podcast lines in a transcript, and stretches that look like one. */
+  details.onair { margin: 0.4rem 0; padding: 0.2rem 0.6rem; border-left: 3px dashed var(--rule); }
+  details.onair > summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; display: flex; align-items: center; gap: 0.6rem; }
+  details.onair[open] { opacity: 0.75; }
+  .airask { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.4rem 0; padding: 0.4rem 0.6rem; border: 1px dashed var(--rule); border-radius: 6px; color: var(--muted); font-size: 0.85rem; }
+  .words.choosing .say { cursor: crosshair; }
+  .words.choosing .say:hover, .words .say.airstart { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 3px; }
   .card .kindset:hover, .card .kindset:focus-visible { border-color: var(--accent); color: var(--accent); }
   .card > summary input.retitle {
     display: block; width: 100%; max-width: 68ch; box-sizing: border-box; margin: -0.2rem 0 0 -0.4rem; padding: 0.1rem 0.35rem;
@@ -2035,7 +2042,7 @@ function people() {
   const heard = new Map();
   for (const g of groups) {
     for (const u of g.own) {
-      if (!u.speaker || u.speaker.id === null) continue;
+      if (!u.speaker || u.speaker.id === null || u.speaker.name.toLowerCase() === "podcast") continue;  // not a person
       const p = heard.get(u.speaker.id) || { speaker: u.speaker, ms: 0, first: g };
       p.ms += Math.max(0, u.end - u.start);
       heard.set(u.speaker.id, p);
@@ -2173,7 +2180,8 @@ function renderDay() {
     if (parts && partOf(ms) !== part) { part = partOf(ms); rows.push(el("h3", { className: "part" }, ...withIcon(PART_ICONS[part], part, 15))); }
   };
   const flush = () => { if (run.length) { landmark(run[0].start); rows.push(scraps(run)); strays += run.length; run = []; } };
-  const hidden = hidePodcasts ? groups.filter((g) => g.kind === "podcast") : [];
+  // A podcast card goes; one where some lines are labelled Podcast and some not stays, its podcast folded.
+  const hidden = hidePodcasts ? groups.filter((g) => g.kind === "podcast" && (!g.podcast_lines || g.podcast_lines >= g.lines)) : [];
   for (const g of groups) {
     // A hidden podcast stays in the page, out of sight, so a jump to one of its lines still finds it.
     if (hidden.includes(g)) { const box = card(g, longest); box.hidden = true; rows.push(box); continue; }
@@ -2186,7 +2194,8 @@ function renderDay() {
   const real = groups.length - strays - hidden.length;
   const count = `${real} conversation${real === 1 ? "" : "s"}${strays ? `, ${strays} short moment${strays === 1 ? "" : "s"}` : ""}`
     + (hidden.length ? `, ${hidden.length} podcast${hidden.length === 1 ? "" : "s"} hidden` : "");
-  const podcasts = groups.filter((g) => g.kind === "podcast").length;
+  // Whole podcasts, and conversations with podcast lines in them: hiding folds those lines away too.
+  const podcasts = groups.filter((g) => g.kind === "podcast" || g.podcast_lines).length;
   const podcastToggle = podcasts ? el("button", { className: "copy", id: "podcasts",
     textContent: hidePodcasts ? "Show podcasts" : `Hide podcasts (${podcasts})`,
     title: "Podcasts, radio and audiobooks you were listening to" }) : null;
@@ -2574,6 +2583,8 @@ function cardBody(g) {
   });
 
   const labelled = g.own.some((u) => u.speaker);
+  const onAir = (u) => Boolean(u && u.speaker && u.speaker.name.toLowerCase() === "podcast");
+  let airRun = -1;
   const tint = dayTint;
   const who = (x) => x.speaker ? (x.speaker.id ?? x.speaker.name) : 0;
   const headings = [...g.sections];
@@ -2588,12 +2599,16 @@ function cardBody(g) {
       nodes.push(mark);
       fresh = true;
     }
+    if (onAir(u) && !onAir(before)) airRun++;
+    // Podcast lines are tagged with their run, to be folded together below.
+    const tag = (node) => { if (onAir(u)) node.dataset.air = String(airRun); return node; };
     const gap = before && u.start - before.end > QUIET_MS;
-    if (gap) nodes.push(el("div", { className: "quiet", textContent: quietFor(u.start - before.end) }));
+    if (gap) nodes.push(onAir(before) ? tag(el("div", { className: "quiet", textContent: quietFor(u.start - before.end) }))
+      : el("div", { className: "quiet", textContent: quietFor(u.start - before.end) }));
     const changed = fresh || gap || who(before) !== who(u);
     const colour = tint(u.speaker);
     // Say who is speaking whenever it changes, and at the top of each section.
-    if (labelled && changed) nodes.push(whoRow(u.speaker, colour));
+    if (labelled && changed) nodes.push(tag(whoRow(u.speaker, colour)));
     // A turn runs on as one paragraph until the speaker changes, pauses, or has said a good deal.
     if (changed || !turn || u.start - before.end > TURN_PAUSE_MS || chars > TURN_CHARS) {
       const minute = Math.floor(u.start / 60000);
@@ -2602,15 +2617,17 @@ function cardBody(g) {
         el("time", { textContent: minute === lastTimed ? "" : clock.format(new Date(u.start)) }), text);
       lastTimed = minute;
       if (colour) { turn.classList.add("tinted"); turn.style.setProperty("--who", colour); }
-      nodes.push(turn);
+      nodes.push(tag(turn));
       chars = 0;
     }
     turn.lastChild.append(saying(u), " ");
     chars += u.text.length;
   });
-  const words = el("div", { className: "words" }, ...nodes);
+  const words = el("div", { className: "words" }, ...foldAir(g, nodes, onAir));
   const remove = deleteButton(g);
-  if (!hasNotes(g)) return [el("div", { className: "viewbar" }, copy, remove), words];
+  const podTools = podcastTools(g, words);
+  const asked = suggestions(g);
+  if (!hasNotes(g)) return [el("div", { className: "viewbar" }, copy, ...podTools, remove), ...asked, words];
 
   const notes = el("div", { className: "notes" });
   const sides = { notes: el("button", { textContent: "Notes" }), transcript: el("button", { textContent: "Transcript" }) };
@@ -2659,7 +2676,94 @@ function cardBody(g) {
     else notes.append(el("h4", { textContent: "What it covered" }), outline);
   }
   g.show(viewOf(g));
-  return [el("div", { className: "viewbar" }, el("div", { className: "seg", role: "group", ariaLabel: "What to show" }, sides.notes, sides.transcript), copy, remove), notes, words];
+  return [el("div", { className: "viewbar" }, el("div", { className: "seg", role: "group", ariaLabel: "What to show" }, sides.notes, sides.transcript), copy, ...podTools, remove), ...asked, notes, words];
+}
+
+/* Podcast lines inside a conversation. Each run of them is folded into one row that says how
+   long it ran; it is closed while podcasts are hidden, open otherwise, and can be unmarked. */
+async function reloadDay() {
+  [lines, talks] = await Promise.all([get(`/api/day/${day}`), get(`/api/conversations/${day}`)]);
+  renderDay();
+}
+async function markAir(first, last, on, trouble) {
+  try { await post("/api/podcast", { first, last, podcast: on }); await reloadDay(); }
+  catch (err) { trouble(`Could not change it. ${sentence(err.message)}`); }
+}
+function foldAir(g, nodes, onAir) {
+  const runs = [];  // [first line, last line] of each run of podcast lines
+  g.own.forEach((u, n) => {
+    if (!onAir(u)) return;
+    if (!onAir(g.own[n - 1])) runs.push([u, u]); else runs[runs.length - 1][1] = u;
+  });
+  const out = [];
+  let box = null, boxRun = null;
+  for (const node of nodes) {
+    const run = node.dataset.air;
+    if (run === undefined) { box = null; out.push(node); continue; }
+    if (!box || boxRun !== run) {
+      const [first, last] = runs[Number(run)];
+      const count = g.own.filter((u) => onAir(u) && u.start >= first.start && u.start <= last.start).length;
+      const unmark = el("button", { className: "copy", textContent: "Not a podcast" });
+      const label = el("span", { textContent: `Podcast, ${lengthOf(last.end - first.start)}, ${count} line${count === 1 ? "" : "s"}` });
+      unmark.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); markAir(first.id, last.id, false, (t) => { label.textContent = t; }); });
+      box = el("details", { className: "onair", open: !hidePodcasts }, el("summary", {}, label, unmark));
+      boxRun = run;
+      out.push(box);
+    }
+    box.append(node);
+  }
+  return out;
+}
+/* The buttons for podcasts in an open conversation: mark a stretch, and summarise it again. */
+function podcastTools(g, words) {
+  const tools = [];
+  const mark = el("button", { className: "copy", textContent: "Mark podcast stretch", title: "Click the first line of the podcast, then the last" });
+  let first = null;
+  const stop = () => { first = null; words.classList.remove("choosing"); words.querySelectorAll(".airstart").forEach((n) => n.classList.remove("airstart")); mark.textContent = "Mark podcast stretch"; };
+  mark.addEventListener("click", () => {
+    if (words.classList.contains("choosing")) { stop(); return; }
+    if (g.show) g.show("transcript");
+    words.classList.add("choosing");
+    mark.textContent = "Click the first line…";
+  });
+  // While choosing, a click on a line picks it instead of playing it.
+  words.addEventListener("click", (e) => {
+    if (!words.classList.contains("choosing")) return;
+    const said = e.target.closest(".say");
+    if (!said) return;
+    e.preventDefault(); e.stopPropagation();
+    const id = Number(said.id.slice(1));
+    if (first === null) { first = id; said.classList.add("airstart"); mark.textContent = "Now the last line… (click here to cancel)"; return; }
+    const from = first;
+    stop();
+    mark.textContent = "Marking…";
+    markAir(from, id, true, (t) => { mark.textContent = t; });
+  }, true);
+  tools.push(mark);
+  if (g.id && g.podcast_lines) {
+    const redo = el("button", { className: "copy", textContent: "Re-summarize", title: "Write the title and summary again, leaving the podcast out" });
+    redo.addEventListener("click", async () => {
+      redo.disabled = true;
+      redo.textContent = "Summarizing…";
+      try { await post("/api/resummarize", { conversation: g.id }); await reloadDay(); }
+      catch (err) { redo.disabled = false; redo.textContent = `Could not. ${sentence(err.message)}`; }
+    });
+    tools.push(redo);
+  }
+  return tools;
+}
+/* Stretches that look like a podcast, asked about rather than hidden. */
+function suggestions(g) {
+  return (g.suggest || []).map((s) => {
+    const note = el("span", { textContent: `Looks like a podcast: ${clock.format(new Date(s.start))} to ${clock.format(new Date(s.end))}, ${s.lines} line${s.lines === 1 ? "" : "s"} (${s.why}).` });
+    const yes = el("button", { className: "copy", textContent: "Yes, mark it" });
+    const no = el("button", { className: "copy", textContent: "No" });
+    const look = el("button", { className: "copy", textContent: "Show me" });
+    yes.addEventListener("click", () => markAir(s.first, s.last, true, (t) => { note.textContent = t; }));
+    no.addEventListener("click", () => markAir(s.first, s.last, false, (t) => { note.textContent = t; }));
+    look.addEventListener("click", () => reveal(s.first, true));
+    return el("div", { className: "airask" }, note, look, yes, no);
+  });
 }
 
 function asMarkdown(g) {
@@ -2683,6 +2787,8 @@ function reveal(id, mark) {
   if (g.show) g.show("transcript");  // a line is in the transcript, whichever side was showing
   const node = $(`u${id}`);
   if (!node) return;
+  const fold = node.closest("details.onair");
+  if (fold) fold.open = true;  // a folded podcast opens to show its line
   node.scrollIntoView({ block: "center" });
   if (mark) document.querySelectorAll(".found").forEach((n) => n.classList.remove("found"));
   if (mark) node.classList.add("found"); else node.focus({ preventScroll: true });

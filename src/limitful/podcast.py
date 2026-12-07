@@ -85,3 +85,77 @@ def clean_kind(value: object) -> str | None:
     if isinstance(value, str) and value.strip().lower() in KINDS:
         return value.strip().lower()
     return None
+
+
+# --- podcast stretches inside a conversation --------------------------------------
+
+# The name lines are given when they came out of a speaker rather than a person.
+SPEAKER = "Podcast"
+# SQL true for a line whose speaker (joined as `p`) is not the podcast.
+NOT_PODCAST_SQL = "COALESCE(p.name, '') NOT LIKE 'podcast'"
+
+# Asking a voice assistant to play something: what follows is likely the show.
+_PLAY = re.compile(r"\b(?:siri|alexa|hey google|ok google)\b.*\bplay\b", re.IGNORECASE)
+
+SUGGEST_MIN_MS = 30_000        # a stretch shorter than this is not worth asking about
+QUIET_SUGGEST_MS = 2 * 60_000  # this long without the wearer's voice, and nobody named, looks like a broadcast
+
+
+def is_podcast_name(name: str | None) -> bool:
+    return bool(name) and name.strip().lower() == SPEAKER.lower()
+
+
+def suggest(lines: list[dict], wearer_known: bool) -> list[dict]:
+    """Stretches of a conversation that look like a podcast, for the person to confirm.
+
+    Each line is a dict with id, start, end, text, and:
+      podcast  already labelled as one
+      refused  the person said a suggestion holding it was not a podcast
+      wearer   said in the wearer's own (enrolled) voice
+      named    said by someone given a real name (not the wearer, "Someone else" or Podcast)
+
+    A stretch never holds a line already labelled or refused, the wearer's
+    voice, or a request to a voice assistant to play something. It is suggested
+    when it holds a broadcast phrase, or (once the wearer's voice is known) when
+    it runs QUIET_SUGGEST_MS with nobody named in it. Without a known voice,
+    a stretch with phrases is cut down to run from the first phrase to the last.
+    Returns [{first, last, start, end, lines, why}].
+    """
+    runs: list[list[dict]] = [[]]
+    for line in lines:
+        if line.get("podcast") or line.get("refused") or (wearer_known and line.get("wearer")):
+            runs.append([])
+            continue
+        if _PLAY.search(line["text"]):
+            runs.append([])  # the request itself is the wearer; the show starts after it
+            continue
+        runs[-1].append(line)
+    out = []
+    for run in runs:
+        if not run:
+            continue
+        hits = [n for n, line in enumerate(run) if _PHRASES.search(line["text"])]
+        if not wearer_known:
+            if len(hits) < 2:
+                continue
+            run = run[hits[0]:hits[-1] + 1]
+            why = f"{len(hits)} lines sound like a broadcast"
+        elif hits:
+            why = f"“{run[hits[0]]['text'][:60]}” sounds like a broadcast"
+        elif (run[-1]["end"] - run[0]["start"] >= QUIET_SUGGEST_MS
+              and not any(line.get("named") for line in run)):
+            why = "a long stretch without your voice"
+        else:
+            continue
+        if run[-1]["end"] - run[0]["start"] < SUGGEST_MIN_MS:
+            continue
+        out.append({"first": run[0]["id"], "last": run[-1]["id"], "start": run[0]["start"],
+                    "end": run[-1]["end"], "lines": len(run), "why": why})
+    return out
+
+
+def kind_from_lines(podcast_lines: int, total: int) -> str | None:
+    """A conversation's kind from how many of its lines are labelled Podcast, or None if none are."""
+    if not podcast_lines or not total:
+        return None
+    return "podcast" if podcast_lines >= 0.8 * total else "mixed"
