@@ -109,7 +109,7 @@ verified:
 - [Using Limitful](docs/guide.md): every feature, option and environment variable.
 - [The pendant](docs/pendant.md): buttons and lights, pairing without erasing, hardware notes.
 - [Experiments](docs/experiments.md): what was measured, including what did not work (speaker labels, Apple GPU, filler words).
-- [Development](docs/development.md) and the [roadmap](ROADMAP.md).
+- [Development](docs/development.md), the [roadmap](ROADMAP.md) and the [changelog](CHANGELOG.md).
 
 ## Credits
 

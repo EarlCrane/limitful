@@ -241,11 +241,12 @@ async def _cmd_sync(args) -> int:
     try:
         device = await _resolve(args.address, args.timeout)
 
-        def progress(received: int, total: int) -> None:
-            print(f"\r  {received}/{total} pages", end="", file=sys.stderr, flush=True)
+        def progress(transfer) -> None:
+            # Clear to the end of the line: the text can get shorter as the estimate settles.
+            print(f"\r  {transfer.describe()}\033[K", end="", file=sys.stderr, flush=True)
 
         async with Pendant(device) as pendant:
-            result = await pendant.sync(store, ack=args.ack, on_progress=progress)
+            result = await pendant.sync(store, ack=args.ack, on_transfer=progress)
         if result.pages_received:
             print(file=sys.stderr)
 
@@ -262,7 +263,9 @@ async def _cmd_sync(args) -> int:
                 print("Pendant storage untouched (run with --ack to free synced pages).")
         if not args.no_export:
             _print_segments(store.export_audio())
-        return 0 if result.reason != "stalled" else 2
+        if result.reason == "dropped":
+            print("The pendant disconnected partway; the rest will come in the next sync.")
+        return 0 if result.reason not in ("stalled", "dropped") else 2
     finally:
         store.close()
 
@@ -456,7 +459,8 @@ def _summarizer(args):
     if not provider:
         raise PendantError(_CHOOSE_PROVIDER)
     try:
-        return make_summarizer(provider, args.llm_model, config.api_key())
+        model = args.llm_model or (config.ollama_model() if provider == "ollama" else None)
+        return make_summarizer(provider, model, config.api_key(), config.ollama_host())
     except ValueError as err:
         raise PendantError(str(err)) from None
 
@@ -552,9 +556,10 @@ async def _cmd_ask(args) -> int:
     from . import ask
     from .digest import DigestError
 
-    if (args.provider or config.provider()) != "claude":
-        raise PendantError("ask needs Claude: pass --provider claude or choose it in Settings. "
-                           "Your question and the transcripts it reads are sent to Anthropic.")
+    provider = args.provider or config.provider()
+    if provider is None:
+        raise PendantError("ask needs a model: pass --provider claude or --provider ollama, "
+                           "or choose one in Settings.")
     Store(args.data_dir).close()  # make sure the database is up to date
     written = []
 
@@ -570,7 +575,10 @@ async def _cmd_ask(args) -> int:
     try:
         await asyncio.to_thread(
             ask.answer, args.data_dir, [{"role": "user", "content": args.question}], config.api_key(),
-            args.llm_model or ask.CLAUDE_MODEL, lambda step: print(f"  {step}", file=sys.stderr), on_text)
+            (args.llm_model if provider == "claude" else None) or ask.CLAUDE_MODEL,
+            lambda step: print(f"  {step}", file=sys.stderr), on_text,
+            provider=provider, ollama_model=(args.llm_model if provider == "ollama" else None)
+            or config.ollama_model(), ollama_host=config.ollama_host())
     except DigestError as err:
         raise PendantError(str(err)) from None
     print()
@@ -867,10 +875,10 @@ def main(argv: list[str] | None = None) -> int:
     data_args(p)
     p.set_defaults(func=_cmd_voice_memos)
 
-    p = sub.add_parser("ask", help="ask a question about what was said (uses Claude)")
+    p = sub.add_parser("ask", help="ask a question about what was said (uses Claude or Ollama)")
     p.add_argument("question")
     data_args(p)
-    llm_args(p, "what answers; only claude can")
+    llm_args(p, "what answers")
     p.set_defaults(func=_cmd_ask)
 
     p = sub.add_parser("watch", help="keep syncing and transcribing in the background")

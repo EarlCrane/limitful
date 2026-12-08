@@ -201,7 +201,7 @@ def ollama():
 
 
 def test_ollama_request_and_reply(ollama):
-    engine = digest.OllamaSummarizer("tiny", ollama["host"])
+    engine = digest.make_summarizer("ollama", "tiny", ollama_host=ollama["host"])
     assert engine.summarize("[09:00] A: hello") == {"title": "Local title", "summary": ["S"], "reminders": []}
     request = ollama["request"]
     assert ollama["path"] == "/api/chat"
@@ -229,6 +229,13 @@ def test_checking_ollama_before_it_is_chosen(ollama):
         digest.check_ollama("llama3.1", ollama["host"])
     with pytest.raises(digest.DigestError, match="ollama serve"):
         digest.check_ollama("tiny", "http://127.0.0.1:9")
+
+
+def test_listing_the_models_ollama_has(ollama):
+    assert digest.ollama_models(ollama["host"]) == ["other:7b", "tiny:latest"]
+    assert digest.ollama_models(ollama["host"] + "/") == ["other:7b", "tiny:latest"]
+    with pytest.raises(digest.DigestError, match="ollama serve"):
+        digest.ollama_models("http://127.0.0.1:9")
 
 
 def test_unknown_provider():

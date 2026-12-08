@@ -6,8 +6,11 @@ Once the search-by-meaning index has been built it gets a fourth, which finds
 lines by what they are about. Every line it is shown carries an id like [L123]; it cites those ids, and the
 Lifelog turns each citation into a link that plays that moment.
 
-Transcripts are sent to Anthropic, so this only runs when the user has chosen
-Claude in Settings.
+It runs with whichever model writes summaries, chosen in Settings: Claude,
+which sends the questions and the lines it reads to Anthropic, or a model
+served by Ollama, on this computer or on another machine the user names. The
+Ollama path runs the same lookups through Ollama's tool calling; a model that
+cannot call tools is given the best search hits up front and asked once.
 """
 
 from __future__ import annotations
@@ -15,17 +18,27 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
 from . import search as search_mod
-from .digest import CLAUDE_MODEL, DigestError
+from .digest import CLAUDE_MODEL, OLLAMA_HOST, OLLAMA_MODEL, DigestError
 
 MAX_TURNS = 14          # model turns in one answer, tool calls included
 SEARCH_LIMIT = 40
 READ_LIMIT = 250        # lines of a conversation returned per call
+OLLAMA_TIMEOUT = 300   # seconds for one model turn
+OLLAMA_RESULT_CAP = 12000   # characters of one lookup's result handed to a local model
+OLLAMA_FALLBACK_CTX = 4096  # what Ollama assumes when a model sets no context length
+OLLAMA_MAX_CTX = 32768      # the most asked for when the model leaves it to us
+CHARS_PER_TOKEN = 3         # a cautious guess, to keep a prompt inside the context
+FALLBACK_LINES = 60         # lines handed over up front to a model that cannot call tools
 _CITATION = re.compile(r"\[L(\d+)\]")
+# What smaller models write instead of one id per bracket: [L1-L5], [L1–5], [L1, L4].
+_LOOSE_CITATION = re.compile(r"\[(L\d+(?:\s*(?:[-–—,;]|and)\s*L?\d+)+)\]")
 _WHO = "COALESCE(p.name, 'Speaker ' || NULLIF(u.source_speaker, ''), 'Unknown')"
 
 SYSTEM = """\
@@ -328,37 +341,202 @@ class Lookup:
         return out
 
 
-def answer(
-    data_dir: Path,
-    history: list[dict],
-    api_key: str | None = None,
-    model: str = CLAUDE_MODEL,
-    on_step: Callable[[str], None] = lambda step: None,
-    on_text: Callable[[str | None], None] = lambda text: None,
-) -> dict:
-    """Answer the last question in `history` ([{role, content}], oldest first).
+def _tidy_citations(text: str) -> str:
+    """Turn [L1-L5] or [L1, L4] into [L1][L5] or [L1][L4], the form the Lifelog links."""
+    return _LOOSE_CITATION.sub(
+        lambda m: "".join(f"[L{n}]" for n in re.findall(r"\d+", m.group(1))), text)
 
-    `on_step` hears what Claude is looking up. `on_text` hears the answer as it
-    is written, piece by piece; it is called with None when what was written so
-    far turns out to be a remark before another lookup and should be discarded.
 
-    Returns {"answer": text, "lines": {id: where it is}}. Raises DigestError
-    with a plain explanation if Claude cannot be reached or declines.
+def _system(meaning: bool, coverage: str) -> str:
+    return f"{system_prompt(meaning)}\n\nToday is {datetime.now().strftime('%A, %Y-%m-%d')}. {coverage}"
+
+
+def _ollama_tools(meaning: bool) -> list[dict]:
+    """The lookups in the function format Ollama's /api/chat takes."""
+    return [{"type": "function", "function": {
+        "name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
+        for t in ([*TOOLS, MEANING_TOOL] if meaning else TOOLS)]
+
+
+class _NoTools(Exception):
+    """The Ollama model cannot call tools."""
+
+
+def _ollama_context(model: str, host: str) -> tuple[int, dict]:
+    """How many tokens the model will be given, and any options needed to get them.
+
+    A context length set in the model (num_ctx in its Modelfile) is used as it is,
+    so a shared server is not made to load the model again with other settings.
+    Otherwise Ollama would use its small default, so ask for more, up to what the
+    model was trained on.
     """
-    import anthropic
-
-    messages: list[dict] = [
-        {"role": m["role"], "content": m["content"]} for m in history
-        if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
-        and m["content"].strip()]
-    if not messages or messages[-1]["role"] != "user":
-        raise DigestError("ask a question first")
-    lookup = Lookup(data_dir)
     try:
-        meaning, coverage = lookup.has_meaning(), lookup.coverage()
-    except Exception:
-        lookup.close()
-        raise
+        request = urllib.request.Request(f"{host}/api/show", data=json.dumps({"model": model}).encode(),
+                                         headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            shown = json.loads(response.read())
+    except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError):
+        return OLLAMA_FALLBACK_CTX, {}  # the chat call itself will say what is wrong
+    if not isinstance(shown, dict):
+        return OLLAMA_FALLBACK_CTX, {}
+    for line in str(shown.get("parameters") or "").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "num_ctx" and parts[1].isdigit():
+            return int(parts[1]), {}
+    info = shown.get("model_info") if isinstance(shown.get("model_info"), dict) else {}
+    trained = [v for k, v in info.items() if k.endswith(".context_length") and isinstance(v, int)]
+    if trained:
+        size = min(max(trained), OLLAMA_MAX_CTX)
+        return size, {"num_ctx": size}
+    return OLLAMA_FALLBACK_CTX, {}
+
+
+def _ollama_chat(host: str, model: str, messages: list[dict], tools: list[dict] | None, options: dict,
+                 on_text: Callable[[str | None], None]) -> dict:
+    """One streamed model turn. Returns the whole assistant message."""
+    payload: dict = {"model": model, "messages": messages, "stream": True}
+    if tools:
+        payload["tools"] = tools
+    if options:
+        payload["options"] = options
+    request = urllib.request.Request(f"{host}/api/chat", data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+    content, thinking, calls = [], [], []
+    try:
+        with urllib.request.urlopen(request, timeout=OLLAMA_TIMEOUT) as response:
+            for raw in response:
+                if not raw.strip():
+                    continue
+                try:
+                    chunk = json.loads(raw)
+                except ValueError:
+                    raise DigestError("Ollama's reply was not valid JSON") from None
+                if not isinstance(chunk, dict):
+                    continue
+                if chunk.get("error"):
+                    raise DigestError(f"Ollama error: {chunk['error']}")
+                message = chunk.get("message") if isinstance(chunk.get("message"), dict) else {}
+                if isinstance(message.get("content"), str) and message["content"]:
+                    content.append(message["content"])
+                    on_text(message["content"])
+                if isinstance(message.get("thinking"), str):
+                    thinking.append(message["thinking"])
+                if isinstance(message.get("tool_calls"), list):
+                    calls.extend(c for c in message["tool_calls"] if isinstance(c, dict))
+    except urllib.error.HTTPError as err:
+        detail = err.read().decode(errors="replace")[:300]
+        try:  # Ollama answers {"error": "..."}; say what it said, not the wrapping
+            detail = json.loads(detail)["error"]
+        except (ValueError, KeyError, TypeError):
+            pass
+        if err.code == 404:
+            raise DigestError(f"Ollama at {host} does not have the model {model}. "
+                              f"Run `ollama pull {model}` there, or pick another in Settings") from None
+        if err.code == 400 and tools and "tool" in str(detail).lower():
+            raise _NoTools() from None
+        raise DigestError(f"Ollama error {err.code}: {detail}".rstrip(". ")) from None
+    except (urllib.error.URLError, ConnectionError):
+        raise DigestError(f"could not reach Ollama at {host}. Check it is running and the address "
+                          "in Settings is right") from None
+    except TimeoutError:
+        raise DigestError(f"Ollama at {host} took too long to answer; try a narrower question") from None
+    reply: dict = {"role": "assistant", "content": "".join(content)}
+    if thinking:
+        reply["thinking"] = "".join(thinking)  # some models expect their reasoning back between lookups
+    if calls:
+        reply["tool_calls"] = calls
+    return reply
+
+
+def _fit(messages: list[dict], budget: int) -> None:
+    """Keep the conversation inside the model's context by emptying the oldest lookups.
+
+    Ollama would otherwise drop the start of the prompt without a word, and the
+    start is the system prompt.
+    """
+    size = lambda: sum(len(m.get("content") or "") + len(m.get("thinking") or "")  # noqa: E731
+                       + len(json.dumps(m.get("tool_calls") or "")) for m in messages)
+    for m in messages:
+        if size() <= budget:
+            return
+        if m.get("role") == "tool" and m.get("content") != "(dropped to save room)":
+            m["content"] = "(dropped to save room)"
+        elif m.get("role") == "assistant" and m.get("thinking"):
+            m.pop("thinking")
+
+
+def _answer_ollama(lookup: Lookup, history: list[dict], meaning: bool, coverage: str,
+                   run_tool: Callable[[str, object], str], on_text: Callable[[str | None], None],
+                   model: str, host: str) -> dict:
+    ctx, options = _ollama_context(model, host)
+    budget = ctx * CHARS_PER_TOKEN - 6000  # room for the tool definitions and the answer
+    messages: list[dict] = [{"role": "system", "content": _system(meaning, coverage)}, *history]
+    tools = _ollama_tools(meaning)
+    reply: dict = {}
+    try:
+        for _turn in range(MAX_TURNS):
+            _fit(messages, budget)
+            reply = _ollama_chat(host, model, messages, tools, options, on_text)
+            calls = reply.get("tool_calls")
+            if not calls:
+                break
+            if reply["content"]:
+                on_text(None)  # that was a remark before a lookup, not the answer
+            messages.append(reply)
+            for call in calls:
+                function = call.get("function") if isinstance(call.get("function"), dict) else {}
+                name, given = str(function.get("name") or ""), function.get("arguments")
+                if isinstance(given, str):  # some models send the arguments as a JSON string
+                    try:
+                        given = json.loads(given) if given.strip() else {}
+                    except ValueError:
+                        pass
+                result = run_tool(name, given)
+                if len(result) > OLLAMA_RESULT_CAP:
+                    result = result[:OLLAMA_RESULT_CAP] + "\n(cut short to save room; narrow the search or read on with skip)"
+                messages.append({"role": "tool", "tool_name": name, "content": result})
+        else:
+            raise DigestError("the model kept looking things up and ran out of turns; try a narrower question")
+    except _NoTools:
+        return _answer_without_tools(lookup, history, meaning, coverage, on_text, model, host, options, budget)
+    text = _tidy_citations(reply.get("content", "").strip())
+    if not text:
+        raise DigestError("the model returned no answer; try asking again")
+    return {"answer": text, "lines": lookup.cited(text)}
+
+
+def _answer_without_tools(lookup: Lookup, history: list[dict], meaning: bool, coverage: str,
+                          on_text: Callable[[str | None], None], model: str, host: str,
+                          options: dict, budget: int) -> dict:
+    """For a model that cannot call tools: hand it the best search hits and ask once."""
+    question = history[-1]["content"]
+    found: list[str] = []
+    seen: set[str] = set()
+    results = [lookup.search(question)]
+    if meaning:
+        results.insert(0, lookup.meaning(question))
+    for result in results:
+        for line in result.splitlines():
+            ref = _CITATION.match(line)
+            if ref and ref.group(1) not in seen and len(found) < FALLBACK_LINES:
+                seen.add(ref.group(1))
+                found.append(line)
+    excerpt = "\n".join(found) or "(nothing matched the question's words)"
+    system = (_system(False, coverage)
+              + "\n\nThis model cannot use the tools, so instead here are the lines found by searching "
+              "for the question. Answer from them only and cite their ids as above; if they do not hold "
+              "the answer, say so.\n\n" + excerpt)
+    messages = [{"role": "system", "content": system}, *history]
+    _fit(messages, budget)
+    reply = _ollama_chat(host, model, messages, None, options, on_text)
+    text = _tidy_citations(reply.get("content", "").strip())
+    if not text:
+        raise DigestError("the model returned no answer; try asking again")
+    return {"answer": text, "lines": lookup.cited(text)}
+
+
+def _tool_runner(lookup: Lookup, meaning: bool, on_step: Callable[[str], None]) -> Callable[[str, object], str]:
+    """The function that carries out one lookup, shared by the Claude and Ollama paths."""
 
     def run_tool(name: str, given: object) -> str:
         """Carry out one lookup. Inputs are checked here: they arrive unvalidated."""
@@ -388,9 +566,55 @@ def answer(
             on_step(f"Reading “{title[0]}”" if title else f"Reading conversation {cid}")
             return lookup.read(cid, skip if isinstance(skip, int) and not isinstance(skip, bool) else 0)
         return f"There is no tool called {name}."
+    return run_tool
 
-    now = datetime.now()
-    system = (f"{system_prompt(meaning)}\n\nToday is {now.strftime('%A, %Y-%m-%d')}. {coverage}")
+
+def answer(
+    data_dir: Path,
+    history: list[dict],
+    api_key: str | None = None,
+    model: str = CLAUDE_MODEL,
+    on_step: Callable[[str], None] = lambda step: None,
+    on_text: Callable[[str | None], None] = lambda text: None,
+    provider: str = "claude",
+    ollama_model: str = OLLAMA_MODEL,
+    ollama_host: str = OLLAMA_HOST,
+) -> dict:
+    """Answer the last question in `history` ([{role, content}], oldest first).
+
+    `on_step` hears what the model is looking up. `on_text` hears the answer as it
+    is written, piece by piece; it is called with None when what was written so
+    far turns out to be a remark before another lookup and should be discarded.
+
+    Returns {"answer": text, "lines": {id: where it is}}. Raises DigestError
+    with a plain explanation if the model cannot be reached or declines.
+    `provider` is "claude" or "ollama"; the Ollama path uses `ollama_model`
+    at `ollama_host`, and `api_key` and `model` are then unused.
+    """
+    messages: list[dict] = [
+        {"role": m["role"], "content": m["content"]} for m in history
+        if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
+        and m["content"].strip()]
+    if not messages or messages[-1]["role"] != "user":
+        raise DigestError("ask a question first")
+    lookup = Lookup(data_dir)
+    try:
+        meaning, coverage = lookup.has_meaning(), lookup.coverage()
+    except Exception:
+        lookup.close()
+        raise
+
+    run_tool = _tool_runner(lookup, meaning, on_step)
+    if provider == "ollama":
+        try:
+            return _answer_ollama(lookup, messages, meaning, coverage, run_tool, on_text,
+                                  ollama_model, ollama_host.rstrip("/"))
+        finally:
+            lookup.close()
+
+    import anthropic
+
+    system = _system(meaning, coverage)
     try:
         client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
         final = None

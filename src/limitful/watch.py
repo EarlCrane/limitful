@@ -14,6 +14,7 @@ from .digest import DigestError, Summarizer
 from .hosted import HostedError
 from .speakers import Embedder, load_audio
 from .store import Store
+from .transfer import TransferProgress
 from .transcribe import Transcriber
 
 
@@ -25,6 +26,7 @@ class CycleResult:
     lines: int = 0
     error: str | None = None
     pages_discarded: int = 0
+    cut_short: bool = False  # the pendant disconnected partway; the rest comes next time
 
 
 def _stamp(message: str) -> None:
@@ -42,6 +44,7 @@ async def run_cycle(
     on_stage: Callable[[str], None] = lambda stage: None,
     on_audio: Callable[[int, int], None] | None = None,
     on_indexing: Callable[[int, int], None] | None = None,
+    on_transfer: Callable[[TransferProgress], None] | None = None,
 ) -> CycleResult:
     """One pass: find the pendant, download, export audio, transcribe."""
     pendants = await client.scan(scan_timeout)
@@ -50,7 +53,7 @@ async def run_cycle(
     on_stage("Downloading from the pendant")
     # Pairing is a one-off, interactive step; do not wait a minute for it here.
     async with client.Pendant(pendants[0][0], pairing_timeout=10) as pendant:
-        result = await pendant.sync(store, ack=ack)
+        result = await pendant.sync(store, ack=ack, on_transfer=on_transfer)
     segments = store.export_audio()
     lines = 0
     if get_transcriber is not None and store.pending_transcription():
@@ -74,7 +77,8 @@ async def run_cycle(
             return CycleResult(True, result.pages_new, len(segments), lines,
                                error=f"summaries: {err}", pages_discarded=result.pages_discarded)
     return CycleResult(True, result.pages_new, len(segments), lines,
-                       pages_discarded=result.pages_discarded)
+                       pages_discarded=result.pages_discarded,
+                       cut_short=result.reason == "dropped")
 
 
 async def watch(

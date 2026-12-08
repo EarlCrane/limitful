@@ -7,8 +7,13 @@ from limitful import config
 
 def test_settings_round_trip_and_environment_override(monkeypatch):
     assert config.load() == {} and config.provider() is None and config.api_key() is None
+    assert (config.ollama_model(), config.ollama_host()) == ("llama3.1", "http://localhost:11434")
     config.update(provider="claude", api_key="  key-1  ")
     assert (config.provider(), config.api_key()) == ("claude", "key-1")
+    config.update(ollama_model=" qwen2.5:7b ", ollama_host=" http://ollama.local:11434/ ")
+    assert (config.ollama_model(), config.ollama_host()) == ("qwen2.5:7b", "http://ollama.local:11434")
+    config.update(ollama_model=None, ollama_host=None)
+    assert (config.ollama_model(), config.ollama_host()) == ("llama3.1", "http://localhost:11434")
     config.update(provider=None)
     assert (config.provider(), config.api_key()) == (None, "key-1")
     monkeypatch.setenv("LIMITFUL_LLM", "ollama")

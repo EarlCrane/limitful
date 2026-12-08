@@ -295,8 +295,10 @@ def test_settings_save_a_key_without_ever_returning_it(site, monkeypatch, tmp_pa
 
     checked = []
     monkeypatch.setattr(digest, "check_claude", lambda key=None, model=None: checked.append(key))
-    monkeypatch.setattr(digest, "check_ollama", lambda: checked.append("ollama"))
-    assert json.loads(site("/api/settings")[2])["provider"] is None
+    monkeypatch.setattr(digest, "check_ollama", lambda model, host: checked.append((model, host)))
+    initial = json.loads(site("/api/settings")[2])
+    assert initial["provider"] is None
+    assert (initial["ollama_model"], initial["ollama_host"]) == ("llama3.1", "http://localhost:11434")
 
     status, _h, body = site("/api/settings", JSON, b'{"provider": "claude", "api_key": " sk-ant-api03-SECRETSECRET1234 "}')
     assert status == 200 and b"SECRETSECRET" not in body
@@ -309,8 +311,12 @@ def test_settings_save_a_key_without_ever_returning_it(site, monkeypatch, tmp_pa
     assert not list(tmp_path.glob("**/pendant.db-key*")) and "SECRET" not in (tmp_path / "pendant.db").read_bytes().decode("latin1")
 
     # Changing the provider alone keeps the key; an empty key removes it.
-    assert json.loads(site("/api/settings", JSON, b'{"provider": "ollama"}')[2])["has_key"] is True
-    assert checked[-1] == "ollama"
+    saved = json.loads(site("/api/settings", JSON,
+                            b'{"provider": "ollama", "ollama_model": "qwen2.5:7b", '
+                            b'"ollama_host": "http://ollama.local:11434/"}')[2])
+    assert saved["has_key"] is True
+    assert (saved["ollama_model"], saved["ollama_host"]) == ("qwen2.5:7b", "http://ollama.local:11434")
+    assert checked[-1] == ("qwen2.5:7b", "http://ollama.local:11434")
     after = json.loads(site("/api/settings", JSON, b'{"provider": "", "api_key": ""}')[2])
     assert (after["provider"], after["has_key"]) == (None, False)
 
@@ -326,14 +332,31 @@ def test_settings_reject_a_key_anthropic_refuses(site, monkeypatch):
     assert status == 400 and b"Nothing was saved" in body
     assert config.load() == {}
 
-    def absent():
-        raise digest.DigestError("could not reach Ollama at http://localhost:11434. Start it with `ollama serve`")
+    def absent(model, host):
+        raise digest.DigestError(f"could not reach Ollama at {host}. Start it with `ollama serve`")
 
     monkeypatch.setattr(digest, "check_ollama", absent)
-    status, _h, body = site("/api/settings", JSON, b'{"provider": "ollama"}')
+    status, _h, body = site("/api/settings", JSON,
+                            b'{"provider": "ollama", "ollama_host": "http://127.0.0.1:11434"}')
     assert status == 400 and b"ollama serve" in body and b"Nothing was saved" in body
     assert config.load() == {}
+    status, _h, body = site("/api/settings", JSON,
+                            b'{"provider": "", "ollama_host": "ftp://ollama.local:11434"}')
+    assert status == 400 and b"must be an http" in body and config.load() == {}
     assert site("/api/settings", JSON, b'{"provider": "gpt"}')[0] == 400
+
+    # The models a server has, for the page to offer. Nothing is saved by asking.
+    asked = []
+    monkeypatch.setattr(digest, "ollama_models", lambda host: asked.append(host) or ["other:7b", "tiny:latest"])
+    status, _h, body = site("/api/ollama/models", JSON, b'{"host": " http://ollama.local:11434/ "}')
+    assert status == 200 and json.loads(body) == {"models": ["other:7b", "tiny:latest"]}
+    assert asked == ["http://ollama.local:11434"] and config.load() == {}
+    assert site("/api/ollama/models", JSON, b'{"host": "ftp://ollama.local"}')[0] == 400
+    assert site("/api/ollama/models", JSON, b'{"host": 7}')[0] == 400
+    assert site("/api/ollama/models")[0] == 404  # not answered to a plain GET
+    monkeypatch.setattr(digest, "ollama_models", lambda host: absent("", host))
+    status, _h, body = site("/api/ollama/models", JSON, b'{}')
+    assert status == 400 and b"http://localhost:11434" in body and b"ollama serve" in body
     assert site("/api/settings", {"Content-Type": "text/plain"}, b'{}')[0] == 415
     assert site("/api/settings", dict(JSON, Host="evil.example"), b'{}')[0] == 403
 
@@ -351,7 +374,7 @@ def test_summarise_from_the_page(site, monkeypatch):
         def summarize(self, transcript):
             return {"title": "A new title", "summary": ["Point."], "reminders": []}
 
-    monkeypatch.setattr(digest, "make_summarizer", lambda provider, model=None, api_key=None: Canned())
+    monkeypatch.setattr(digest, "make_summarizer", lambda *args, **kwargs: Canned())
     monkeypatch.setattr("limitful.store.MIN_DIGEST_WORDS", 1)
     config.update(provider="ollama")
     assert site("/api/digest", JSON, b"{}")[0] == 200
