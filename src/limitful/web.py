@@ -122,6 +122,7 @@ class Library:
         self._radio_use: str | None = None  # what holds the pendant just now, shown in the Lifelog
         self._pendant: dict = {"checked": None, "error": None}
         self._seen: int | None = None  # when a check or a sync last reached the pendant
+        self._signal: dict | None = None  # the pendant's last heard Bluetooth signal: {"dbm", "at"}
         self._last_found: bool | None = None  # what the last sync's listen found, to log only changes
         self.port = 0
         # One more address to answer on besides 127.0.0.1, and the names it may be reached by.
@@ -572,7 +573,7 @@ class Library:
             self._seen = self._with_store(
                 lambda store: (store.db.execute("SELECT received_ms FROM pages ORDER BY id DESC LIMIT 1")
                                .fetchone() or [None])[0])
-        return dict(self._pendant, seen=self._seen, sync_every=self.auto["every"],
+        return dict(self._pendant, seen=self._seen, sync_every=self.auto["every"], signal=self._signal,
                     brightness=config.load().get("led_brightness"),
                     advice=pendant_advice(self._pendant.get("error")),
                     paused_since=self._with_store(lambda store: store.paused_since()))
@@ -657,6 +658,12 @@ class Library:
             self._radio_use = None
             self._radio.release()
 
+    def _note_signal(self) -> None:
+        """Remember how strongly the pendant was last heard; a weak signal is the usual reason it is missed."""
+        dbm = client_mod.last_listen.get("rssi")
+        if dbm is not None:
+            self._signal = {"dbm": dbm, "at": int(time.time() * 1000)}
+
     def _log_listen(self, why: str, reached: bool) -> None:
         """One log line per listen, to tell apart why a nearby pendant was not heard."""
         heard = client_mod.last_listen
@@ -677,9 +684,11 @@ class Library:
                 state = asyncio.run(client_mod.read_state())
             except (client_mod.PendantError, client_mod.BleakError, asyncio.TimeoutError, OSError) as err:
                 self._pendant = {"checked": int(time.time() * 1000), "error": str(err) or type(err).__name__}
+                self._note_signal()
                 self._log_listen("check", False)
             else:
                 self._pendant = dict(state, checked=int(time.time() * 1000), error=None)
+                self._note_signal()
                 self._log_listen("check", True)
                 self._seen = self._pendant["checked"]
             return self.pendant()
@@ -823,6 +832,7 @@ class Library:
                 finally:
                     store.close()
             finally:
+                self._note_signal()
                 self._radio_use = None
                 self._radio.release()
             self.auto.update(last=int(time.time() * 1000), found=result.found)

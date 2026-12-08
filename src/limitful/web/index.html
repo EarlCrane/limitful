@@ -3718,12 +3718,16 @@ async function showSettings() {
       return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
     };
     const synced = p.seen ? `Last synced ${clock.format(new Date(p.seen))}.` : "";
+    // How strongly the Mac last heard the pendant. Weaker than about -70 dBm, it is missed or drops.
+    const level = (dbm) => dbm >= -60 ? "strong" : dbm >= -70 ? "fair" : "weak";
+    const strength = p.signal ? ` Last signal ${p.signal.dbm} dBm (${level(p.signal.dbm)}, ${ago(p.signal.at)}).` : "";
+    const closer = p.signal && p.signal.dbm < -65 ? "Move it closer to this computer's Bluetooth: it needs a signal stronger than about -70 dBm to be heard and stay connected." : "";
     // Reached since the failed check (a sync found it): the failure no longer holds.
     if (!p.checked || (p.error && p.seen && p.seen > p.checked)) {
       about.textContent = p.seen ? `${synced.slice(0, -1)} (${ago(p.seen)}).` : "Not checked yet. Checking takes a few seconds over Bluetooth.";
       return;
     }
-    if (!p.error) { about.textContent = `Checked ${ago(p.checked)}.`; return; }
+    if (!p.error) { about.textContent = `Checked ${ago(p.checked)}.${strength}${closer ? ` ${closer}` : ""}`; return; }
     // Only facts in the line; the possible reasons wait behind "Why?". Red after 30 minutes without it.
     const silentSince = p.seen || p.checked;
     const long = Date.now() - silentSince > 30 * 60000;
@@ -3739,10 +3743,10 @@ async function showSettings() {
     }
     about.classList.toggle("failed", long);
     const line = long && p.seen ? `Haven't synced with the pendant since ${clock.format(new Date(p.seen))}, ${ago(p.seen)}.`
-      : dropped ? `Heard the pendant ${ago(p.checked)}, but the connection kept dropping. ${synced}${retry}`
-      : `Didn't hear the pendant ${ago(p.checked)} (listened 12 s). ${synced}${retry}`;
+      : dropped ? `Heard the pendant ${ago(p.checked)}, but the connection kept dropping.${strength} ${synced}${retry}`
+      : `Didn't hear the pendant ${ago(p.checked)} (listened 12 s).${strength} ${synced}${retry}`;
     about.replaceChildren(line, " ", why(long ? "What to try" : "Why?",
-      ...(dropped ? [] : ["It is on battery and saving power, so it is slow to be heard. On USB power it answers at once."]),
+      "The Bluetooth signal is too weak. It needs to be stronger than about -70 dBm (-60 or stronger is comfortable). Move the pendant closer to this computer's Bluetooth, or plug it in near it.",
       "Something else is connected to it, such as the phone app. While connected, it stays silent.",
       ...(dropped ? ["On battery the connection can drop. Plugging it in by USB keeps it steady."]
         : ["It is switched off or asleep. Holding its button for 2 seconds switches it on.",
