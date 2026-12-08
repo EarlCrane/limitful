@@ -70,8 +70,14 @@ class SyncResult:
     pages_discarded: int = 0  # recorded while paused, so deliberately not kept
 
 
+# What the last listen heard, for the log: devices heard, the pendant's signal (None if not heard),
+# and how many seconds it listened before hearing the pendant (or in all).
+last_listen: dict = {}
+
+
 async def scan(timeout: float = 8.0) -> list[tuple[BLEDevice, int]]:
     """Return (device, rssi) for every pendant advertising nearby."""
+    started = time.monotonic()
     found = await BleakScanner.discover(timeout=timeout, return_adv=True)
     pendants = []
     for device, adv in found.values():
@@ -79,16 +85,32 @@ async def scan(timeout: float = 8.0) -> list[tuple[BLEDevice, int]]:
         uuids = [u.lower() for u in adv.service_uuids]
         if SERVICE_UUID in uuids or "limitless" in name or "pendant" in name:
             pendants.append((device, adv.rssi))
-    return sorted(pendants, key=lambda item: -item[1])
+    pendants.sort(key=lambda item: -item[1])
+    last_listen.clear()
+    last_listen.update(heard=len(found), rssi=pendants[0][1] if pendants else None,
+                       seconds=round(time.monotonic() - started, 1))
+    return pendants
 
 
 async def find(timeout: float = 8.0) -> BLEDevice | None:
     """The first pendant seen advertising, returned as soon as it is seen."""
-    def is_pendant(device: BLEDevice, adv) -> bool:
-        name = (adv.local_name or device.name or "").lower()
-        return SERVICE_UUID in [u.lower() for u in adv.service_uuids] or "limitless" in name or "pendant" in name
+    heard: set[str] = set()
+    rssi: list[int] = []
+    started = time.monotonic()
 
-    return await BleakScanner.find_device_by_filter(is_pendant, timeout=timeout)
+    def is_pendant(device: BLEDevice, adv) -> bool:
+        heard.add(device.address)
+        name = (adv.local_name or device.name or "").lower()
+        match = SERVICE_UUID in [u.lower() for u in adv.service_uuids] or "limitless" in name or "pendant" in name
+        if match:
+            rssi.append(adv.rssi)
+        return match
+
+    device = await BleakScanner.find_device_by_filter(is_pendant, timeout=timeout)
+    last_listen.clear()
+    last_listen.update(heard=len(heard), rssi=rssi[0] if rssi else None,
+                       seconds=round(time.monotonic() - started, 1))
+    return device
 
 
 async def read_state(timeout: float = 8.0) -> dict:

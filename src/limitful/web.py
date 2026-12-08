@@ -123,6 +123,8 @@ class Library:
         self._radio = threading.Lock()
         self._radio_use: str | None = None  # what holds the pendant just now, shown in the Lifelog
         self._pendant: dict = {"checked": None, "error": None}
+        self._seen: int | None = None  # when a check or a sync last reached the pendant
+        self._last_found: bool | None = None  # what the last sync's listen found, to log only changes
         self.port = 0
         # One more address to answer on besides 127.0.0.1, and the names it may be reached by.
         self.host: str | None = None
@@ -568,7 +570,7 @@ class Library:
 
     def pendant(self) -> dict:
         """What was last learned about the pendant, without touching the radio."""
-        return dict(self._pendant, brightness=config.load().get("led_brightness"),
+        return dict(self._pendant, seen=self._seen, brightness=config.load().get("led_brightness"),
                     advice=pendant_advice(self._pendant.get("error")),
                     paused_since=self._with_store(lambda store: store.paused_since()))
 
@@ -652,14 +654,28 @@ class Library:
             self._radio_use = None
             self._radio.release()
 
+    def _log_listen(self, why: str, reached: bool) -> None:
+        """One log line per listen, to tell apart why a nearby pendant was not heard."""
+        heard = client_mod.last_listen
+        since = (f"{(time.time() * 1000 - self._seen) / 1000:.0f} s ago" if self._seen else "not yet")
+        pendant = f"heard at {heard.get('rssi')} dBm after {heard.get('seconds')} s" if heard.get("rssi") is not None \
+            else f"not heard in {heard.get('seconds')} s"
+        print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  listen ({why}): {heard.get('heard', '?')} Bluetooth devices heard; "
+              f"pendant {pendant}; {'reached' if reached else 'not reached'}; last reached before this {since}",
+              flush=True)
+
     def check_pendant(self) -> dict:
         def check():
+            client_mod.last_listen.clear()
             try:
                 state = asyncio.run(client_mod.read_state())
             except (client_mod.PendantError, client_mod.BleakError, asyncio.TimeoutError, OSError) as err:
                 self._pendant = {"checked": int(time.time() * 1000), "error": str(err) or type(err).__name__}
+                self._log_listen("check", False)
             else:
                 self._pendant = dict(state, checked=int(time.time() * 1000), error=None)
+                self._log_listen("check", True)
+                self._seen = self._pendant["checked"]
             return self.pendant()
 
         return self._with_radio(check, "Checking the pendant")
@@ -802,9 +818,13 @@ class Library:
                 self._radio_use = None
                 self._radio.release()
             self.auto.update(last=int(time.time() * 1000), found=result.found)
-            if result.found and self._pendant.get("error"):
-                # It answered, so an older "could not reach it" from a check no longer holds.
-                self._pendant = {"checked": None, "error": None}
+            # Every change, and every miss within half an hour of last reaching it.
+            if result.found != self._last_found or (
+                    not result.found and self._seen and time.time() * 1000 - self._seen < 30 * 60000):
+                self._log_listen("sync", result.found)
+            self._last_found = result.found
+            if result.found:
+                self._seen = self.auto["last"]
             if not result.found:
                 if quiet:
                     return
