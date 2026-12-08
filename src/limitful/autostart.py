@@ -37,13 +37,19 @@ def _target(label: str) -> str:
     return f"gui/{os.getuid()}/{label}"
 
 
-def job(data_dir: Path, port: int, sync_every: float = SYNC_EVERY_S, label: str = LABEL) -> dict:
+def job(data_dir: Path, port: int, sync_every: float = SYNC_EVERY_S, label: str = LABEL,
+        host: str | None = None, allow_names: list[str] | None = None) -> dict:
     """What the login item runs."""
     data_dir = Path(data_dir).resolve()
+    args = [sys.executable, "-m", "limitful", "serve", "--data-dir", str(data_dir),
+            "--port", str(port), "--sync-every", str(int(sync_every))]
+    if host:
+        args += ["--host", host]
+        for name in allow_names or []:
+            args += ["--allow-name", name]
     out = {
         "Label": label,
-        "ProgramArguments": [sys.executable, "-m", "limitful", "serve", "--data-dir", str(data_dir),
-                             "--port", str(port), "--sync-every", str(int(sync_every))],
+        "ProgramArguments": args,
         "RunAtLoad": True,
         "KeepAlive": True,          # start it again if it stops
         # No ProcessType: "Background" has macOS throttle it, and transcribing crawls.
@@ -64,7 +70,8 @@ def status(label: str = LABEL, home: Path | None = None, run=_launchctl) -> dict
 
 
 def enable(data_dir: Path, port: int, start_now: bool = True, sync_every: float = SYNC_EVERY_S,
-           label: str = LABEL, home: Path | None = None, run=_launchctl) -> dict:
+           label: str = LABEL, home: Path | None = None, run=_launchctl,
+           host: str | None = None, allow_names: list[str] | None = None) -> dict:
     """Install the login item. With start_now it is also started straight away."""
     if not supported():
         raise AutostartError("starting at login is only supported on macOS so far")
@@ -74,7 +81,7 @@ def enable(data_dir: Path, port: int, start_now: bool = True, sync_every: float 
     if start_now:
         run("bootout", _target(label))  # an older copy, if one is loaded; fine if not
     with open(path, "wb") as out:
-        plistlib.dump(job(data_dir, port, sync_every, label), out)
+        plistlib.dump(job(data_dir, port, sync_every, label, host, allow_names), out)
     if start_now:
         started = run("bootstrap", f"gui/{os.getuid()}", str(path))
         if started.returncode != 0:
