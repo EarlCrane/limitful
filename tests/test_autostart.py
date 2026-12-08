@@ -100,7 +100,7 @@ def test_syncing_by_itself_is_quiet_when_the_pendant_is_away(tmp_path, monkeypat
     assert (library.job["error"], library.job["note"]) == (None, None) and library.auto["found"] is False
     library.start_sync()            # asked for by hand: an absent pendant is worth saying
     wait()
-    assert library.job["error"].startswith("Sync stopped: the pendant is not in range")
+    assert library.job["error"].startswith("Sync stopped: didn't hear the pendant")
     found["value"] = True
     library.start_sync(quiet=True)
     wait()

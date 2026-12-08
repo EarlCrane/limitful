@@ -23,10 +23,10 @@ class FakeTranscriber:
 def in_range(monkeypatch):
     state = {"visible": True}
 
-    async def fake_scan(timeout=5.0):
-        return [("fake-device", -50)] if state["visible"] else []
+    async def fake_find(timeout=12.0):
+        return "fake-device" if state["visible"] else None
 
-    monkeypatch.setattr(client_mod, "scan", fake_scan)
+    monkeypatch.setattr(client_mod, "find", fake_find)
     return state
 
 
