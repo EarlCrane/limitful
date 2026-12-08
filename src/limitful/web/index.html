@@ -469,6 +469,12 @@
   #status .bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.8s ease; }
   #status .bar.unknown i { width: 28%; animation: working 1.5s ease-in-out infinite; }
   @keyframes working { from { transform: translateX(-110%); } to { transform: translateX(370%); } }
+  /* The pendant panel's own line while something else holds the pendant: green, with a bar. */
+  .note.busy { color: var(--accent); }
+  .note.busy .bar { display: block; height: 4px; margin-top: 0.4rem; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  .note.busy .bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.8s ease; }
+  .note.busy .bar.unknown i { width: 28%; animation: working 1.5s ease-in-out infinite; }
+  @media (prefers-reduced-motion: reduce) { .note.busy .bar.unknown i { animation: none; width: 100%; opacity: 0.45; } }
   @media (prefers-reduced-motion: reduce) { #status .bar.unknown i { animation: none; width: 100%; opacity: 0.45; } #status .bar i { transition: none; } }
   .switch { display: grid; grid-template-columns: 1.8rem 1fr; align-items: start; margin: 1.2rem 0; padding: 0.9rem 0; border-block: 1px solid var(--rule); cursor: pointer; }
   .switch input { margin-top: 0.25rem; accent-color: var(--accent); width: 1rem; height: 1rem; }
@@ -3697,6 +3703,7 @@ async function showSettings() {
 
   const describe = (p) => {
     about.classList.toggle("failed", Boolean(p.error));
+    about.classList.remove("busy");
     const known = p.checked && !p.error;
     power.value.textContent = known && p.battery != null ? `${p.battery}%` : "–";
     cell.setAttribute("width", known && p.battery != null ? Math.max(1, 14 * p.battery / 100) : 0);
@@ -3709,12 +3716,39 @@ async function showSettings() {
     const when = ago < 1 ? "just now" : `${ago} min ago`;
     about.textContent = p.error ? `Could not reach it (${when}): ${withAdvice(p.error, p.advice)}` : `Checked ${when}.`;
   };
-  // A sync already holding the pendant is not a failure: show its progress instead of a red message.
+  // Something already holding the pendant is not a failure: say what it is, and how far it has got.
+  const busyBar = el("span", { className: "bar unknown", role: "progressbar" }, el("i"));
+  let busyTimer = null;
+  const showBusy = async () => {
+    let job;
+    try { job = await get("/api/status"); } catch { return; }
+    if (!about.isConnected || !about.classList.contains("busy")) { clearInterval(busyTimer); busyTimer = null; return; }
+    if (!job.running && !job.pendant) {
+      clearInterval(busyTimer); busyTimer = null;
+      about.classList.remove("busy");
+      about.textContent = "The pendant is free again. Try now.";
+      return;
+    }
+    let step, fraction = null;
+    if (!job.running) step = `${job.pendant}…`;
+    else if (job.percent != null) { step = `${job.what}: ${job.percent}%.`; fraction = job.percent / 100; }
+    else if (job.total && job.detail) { step = `${job.what}: ${job.detail}.`; fraction = job.done / job.total; }
+    else if (job.total) { step = `${job.what}: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}.`; fraction = job.done / job.total; }
+    else step = `${job.what}…`;
+    busyBar.className = fraction == null ? "bar unknown" : "bar";
+    busyBar.firstChild.style.width = fraction == null ? "" : `${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%`;
+    busyBar.setAttribute("aria-label", step);
+    about.replaceChildren(`Busy with the pendant. ${step} Try again when this finishes.`, busyBar);
+  };
   const refused = (err) => {
     const busy = /^(Already talking to the pendant|Something is already running)/.test(err.message);
-    about.textContent = busy ? "Busy with the pendant just now: the progress shows at the top of the page." : err.message;
     about.classList.toggle("failed", !busy);
-    if (busy) watchJob();
+    about.classList.toggle("busy", busy);
+    if (!busy) { about.textContent = err.message; return; }
+    about.textContent = "Busy with the pendant…";
+    showBusy();
+    if (!busyTimer) busyTimer = setInterval(showBusy, 1500);
+    watchJob();
   };
   const check = el("button", { className: "pill busy-off" }, ...withIcon("refresh", "Check pendant", 16));
   const sync = el("button", { className: "pill main busy-off" }, ...withIcon("sync", "Sync now", 16));
