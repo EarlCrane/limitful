@@ -264,16 +264,6 @@ def test_unpair_sends_the_keep_recordings_command(pendant, monkeypatch):
     assert pendant.instance.commands[-1] == (15, b"\x08\x01")  # 1 = do not reset
 
 
-def test_sync_reports_transfer_progress(pendant, tmp_path):
-    pendant.page_indices = list(range(200, 260))
-    seen = []
-    result, _ = run_sync(tmp_path, on_transfer=seen.append)
-    assert result.pages_received == 60
-    assert [p.pages_done for p in seen] == list(range(1, 61))
-    assert all(p.bytes_done > 0 for p in seen)
-    assert seen[-1].pages_left == 0
-
-
 MODE_OFF = b"\x08\x00\x10\x00"
 
 

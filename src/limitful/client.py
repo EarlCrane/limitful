@@ -282,6 +282,7 @@ class Pendant:
         *,
         ack: bool = False,
         on_progress: Callable[[int, int], None] | None = None,
+        # on_transfer gets pages and bytes so far, the rate and the time left.
         on_transfer: Callable[[TransferProgress], None] | None = None,
     ) -> SyncResult:
         """Download stored flash pages into the store.
@@ -289,8 +290,6 @@ class Pendant:
         With ack=False nothing is removed from the pendant. With ack=True the
         pendant is told to free pages, but only after they are committed to
         disk and only up to the last page with no gap before it.
-
-        on_transfer gets pages and bytes so far, the rate and the time left.
 
         If the link drops partway, what arrived is kept and the result's
         reason is "dropped"; the next sync carries on from there.

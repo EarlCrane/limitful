@@ -115,8 +115,8 @@ what writes them, under Settings, Summaries:
   `ANTHROPIC_API_KEY` environment variable or an `ant auth login` sign-in.
   The text of each conversation is sent to Anthropic; audio is not.
 - **Ollama**: a model served by Ollama (`llama3.1` at
-  `http://localhost:11434` by default). Settings lets you enter another model
-  and server URL; it checks that the server is running and has the model before
+  `http://localhost:11434` by default). Settings lets you pick from the models
+  that server has and enter another server URL; it checks that the server is running and has the model before
   saving the choice. Conversation text is sent to that server, so a remote
   Ollama server receives it. Run `ollama pull <model>` first. Tried on the
   made-up demo conversations, it took about seven seconds each and wrote
@@ -239,6 +239,77 @@ shows how many recordings and hours are left. Progress shows at the top of the
 page, the page stays usable, and nothing else (a sync, an import) can start
 until it finishes. **Stop** lets the recording in hand finish, then stops;
 starting again carries on with the rest.
+
+## Calendar
+
+Connect a calendar and each conversation shows the event it overlaps: its
+name, the time it was booked for, who was invited and where. There are two
+ways in, under Settings, Integrations, and both can be on at once.
+
+### Google Calendar
+
+You sign in on Google's own page and allow Limitful to read your calendars.
+It covers your main calendar and the others ticked in Google Calendar, and
+leaves out invitations you declined. Google asks every app for a client ID;
+you make your own, once, so nothing passes through anyone else's servers:
+
+1. Create a project at <https://console.cloud.google.com/projectcreate>.
+2. Enable the Google Calendar API for it:
+   <https://console.cloud.google.com/apis/library/calendar-json.googleapis.com>.
+3. Open Google Auth Platform, <https://console.cloud.google.com/auth/overview>,
+   and press Get started. App name: Limitful. Audience: External.
+4. Under Audience, press **Publish app**. Left in "Testing", Google ends the
+   sign-in after seven days.
+5. Under Clients, create a client of the type **Desktop app**, and copy its
+   client ID and client secret into Settings.
+6. Press **Connect Google Calendar**. Google warns that it has not verified
+   the app, because it is your own: choose Advanced, then "Go to Limitful",
+   and tick both calendar boxes.
+
+Limitful asks for two read-only permissions: the list of your calendars, and
+their events. The sign-in, client ID and secret are kept in the settings file
+and never shown on the page. **Disconnect** tells Google to end the access
+and forgets all of it.
+
+### Any calendar, by its link
+
+Paste the calendar's private `.ics` link:
+
+- **Google Calendar**: Settings, the calendar under "Settings for my
+  calendars", Integrate calendar, "Secret address in iCal format".
+- **iCloud**: share the calendar as a Public Calendar and copy its link.
+- **Outlook**: Settings, Calendar, Shared calendars, Publish a calendar, then
+  copy the ICS link.
+
+### What the calendar is used for
+
+- Each conversation shows the event it overlaps.
+- **Transcription** is told the names of the people invited and the event's
+  title, so they come out spelled right. This applies to recordings
+  transcribed from then on.
+- **Summaries and notes** are told which event was booked, to recognise the
+  meeting and spell names. They are told to go by the transcript when the two
+  disagree.
+- **Ask and the MCP server** see the event beside each conversation, so "the
+  budget review" finds the right one.
+
+With local Whisper and Ollama none of this leaves your computer. If you chose
+Deepgram or Claude, the event's name and the names invited are sent to that
+service with the conversation. Email addresses are not used as name hints.
+
+### How it behaves
+
+- Anyone holding a calendar link can read the calendar, so it is kept like an API
+  key: in the settings file, sent only to the calendar's own address, and
+  never shown on the page again.
+- Calendars are only read. Events since your first recording are copied
+  into the data folder and replaced at each sync (at most every half hour) or
+  when you press **Check now**. Disconnecting deletes the copy.
+- A conversation takes the event it shares the most time with, as long as
+  that is at least a minute and half of the shorter of the two. All-day and
+  cancelled events are left out.
+- The Mac's own Calendar app is not read: macOS only lets a packaged app ask
+  for that, and Limitful runs as a plain program.
 
 ## Search by meaning
 

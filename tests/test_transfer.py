@@ -1,5 +1,7 @@
 from limitful.transfer import TransferMeter, TransferProgress, format_bytes, format_duration
 
+from test_client import pendant, run_sync  # noqa: F401  (pendant is a fixture)
+
 
 def test_meter_measures_rate_and_estimates_what_is_left():
     now = [0.0]
@@ -45,3 +47,13 @@ def test_formatting():
     assert format_duration(42) == "42 s"
     assert format_duration(180) == "3 min"
     assert format_duration(5400) == "1 h 30 min"
+
+
+def test_sync_reports_transfer_progress(pendant, tmp_path):
+    pendant.page_indices = list(range(200, 260))
+    seen = []
+    result, _ = run_sync(tmp_path, on_transfer=seen.append)
+    assert result.pages_received == 60
+    assert [p.pages_done for p in seen] == list(range(1, 61))
+    assert all(p.bytes_done > 0 for p in seen)
+    assert seen[-1].pages_left == 0

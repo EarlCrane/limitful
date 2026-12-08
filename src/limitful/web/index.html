@@ -348,6 +348,10 @@
     font-family: var(--voice); font-size: 1.35rem; line-height: 1.25;
   }
   .card .meta { margin: 0.15rem 0 0; color: var(--muted); font-size: 0.85rem; }
+  /* The calendar event a conversation overlaps. */
+  .card .event { display: flex; align-items: center; gap: 0.35rem; margin: 0.25rem 0 0; color: var(--muted); font-size: 0.85rem; }
+  .card .event b { font-weight: 500; color: var(--ink); }
+  .card .event .icon { flex: none; }
   .card .body { padding: 0 0 1.4rem; }
   /* An open conversation keeps its title in view while you read down it. */
   .card[open] > summary { position: sticky; top: var(--head, 10rem); z-index: 1; background: var(--paper); box-shadow: 0 1px 0 var(--rule); }
@@ -536,7 +540,7 @@
   .hold[hidden] { display: none; }
   .setup details.more { margin-top: 1rem; }
   .setup details.more summary { cursor: pointer; color: var(--accent); font-size: 0.95rem; }
-  .setup details.more ol { margin: 0.7rem 0; padding-left: 1.3rem; color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
+  .setup details.more :is(ol, ul) { margin: 0.7rem 0; padding-left: 1.3rem; color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
   .setup details.more .row { margin-top: 0.6rem; }
   .pill.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
   #ask[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
@@ -670,9 +674,14 @@
   :is(.welcome, .setup) label.choice span { grid-column: 2; color: var(--muted); font-size: 0.9rem; line-height: 1.45; }
   :is(.welcome, .setup) .key { margin: 0 0 1rem 1.8rem; }
   :is(.welcome, .setup) .key label { display: block; font-size: 0.9rem; margin-bottom: 0.25rem; }
-  :is(.welcome, .setup) .key input {
+  :is(.welcome, .setup) .key :is(input, select) {
     width: min(100%, 24rem); border: 1px solid var(--rule); border-radius: 6px; color: var(--ink);
     background: transparent; padding: 0.45rem 0.6rem; font-family: ui-monospace, monospace; font-size: 0.85rem;
+  }
+  /* The browser's own arrow sits hard against the edge, so draw one with room around it. */
+  :is(.welcome, .setup) .key select {
+    appearance: none; -webkit-appearance: none; padding-right: 2.1rem; line-height: 1.4;  /* as tall as the boxes beside it */ cursor: pointer; text-overflow: ellipsis;
+    background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%237a8a82' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 0.7rem center / 0.9rem;
   }
   :is(.welcome, .setup) .key small { display: block; margin-top: 0.35rem; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
   .setup .row { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
@@ -1461,6 +1470,140 @@ async function showWelcome(step = "start", fromSettings = false) {
     },
   };
   (steps[step] || steps.start)();
+}
+
+/* Settings, Integrations: calendars, so each conversation can say which meeting it was. Two ways
+   in: Google's own sign-in, and a private .ics link. Links, tokens and secrets are never sent
+   back to the page. Fills itself in once loaded. */
+let calendarNow = null;
+function calendarPanel(changed) {
+  const node = el("div", { className: "panel" });
+  const read = (c) => `${c.events.toLocaleString()} event${c.events === 1 ? "" : "s"} since your Lifelog began${c.checked ? `, read ${shortDay.format(new Date(c.checked))}, ${clock.format(new Date(c.checked))}` : ""}. It is read again at each sync.`;
+  function draw(c) {
+    calendarNow = c;
+    changed();
+    // One note per calendar, and buttons that say what they are doing while they do it.
+    const section = () => {
+      const problem = el("p", { className: "note", role: "status" });
+      const act = async (button, busy, url, body, then = draw) => {
+        const was = button.textContent;
+        button.disabled = true; button.textContent = busy; problem.textContent = ""; problem.classList.remove("failed");
+        try { then(await post(url, body)); }
+        catch (err) { button.disabled = false; button.textContent = was; problem.textContent = sentence(err.message); problem.classList.add("failed"); }
+      };
+      return { problem, act };
+    };
+    const failed = (text) => el("p", { className: "note failed", textContent: text });
+    const parts = [];
+
+    // Google Calendar.
+    const g = c.google, google = section();
+    const leave = (r) => { location.href = r.url; };  // Google's sign-in page; it sends the browser back here
+    parts.push(el("h2", {}, ...withIcon("day", "Google Calendar", 22)));
+    if (g.connected) {
+      const again = el("button", { className: "pill" }, ...withIcon("refresh", "Check now", 16));
+      again.addEventListener("click", () => google.act(again, "Checking…", "/api/calendar", { action: "refresh" }));
+      const off = el("button", { className: "pill danger", textContent: "Disconnect" });
+      off.addEventListener("click", () => google.act(off, "Disconnecting…", "/api/google", { action: "disconnect" }));
+      parts.push(
+        el("p", { className: "note", textContent: `Connected${g.account ? ` as ${g.account}` : ""}. ${read(g)}` }),
+        ...(g.error ? [failed(`The last check failed, so the events already here were kept. ${g.error}`)] : []),
+        el("div", { className: "row", style: "margin-top: 0.8rem" }, again, off),
+        el("p", { className: "small", textContent: "Limitful can only read: which calendars you have, and their events. Disconnecting tells Google to end the access, and forgets the sign-in, the client ID and secret, and the events copied here." }),
+        google.problem);
+    } else if (g.configured) {
+      const go = el("button", { className: "pill main", textContent: "Connect again" });
+      go.addEventListener("click", () => google.act(go, "Opening Google…", "/api/google", {}, leave));
+      const off = el("button", { className: "pill", textContent: "Forget the client ID and secret" });
+      off.addEventListener("click", () => google.act(off, "Forgetting…", "/api/google", { action: "disconnect" }));
+      parts.push(
+        ...(g.error ? [failed(g.error)] : []),
+        el("p", { className: "note", textContent: "Not connected. Your client ID and secret are saved, so connecting again only needs Google's sign-in page." }),
+        el("div", { className: "row", style: "margin-top: 0.8rem" }, go, off),
+        google.problem);
+    } else {
+      // With a client of Limitful's own, signing in is one button; bringing your own is tucked away.
+      const one = g.built_in ? el("button", { className: "pill main", textContent: "Sign in with Google" }) : null;
+      if (one) one.addEventListener("click", () => google.act(one, "Opening Google…", "/api/google", {}, leave));
+      const field = (id, label, type, hint) => {
+        const input = el("input", { type, id, autocomplete: "off", spellcheck: false, style: "width: 100%; max-width: 34rem", placeholder: hint });
+        return [input, el("div", { className: "key", style: "margin-left: 0" }, el("label", { htmlFor: id, textContent: label }), input)];
+      };
+      const [id, idBox] = field("gid", "Client ID", "text", "…apps.googleusercontent.com");
+      const [secret, secretBox] = field("gsecret", "Client secret", "password", "GOCSPX-…");
+      const go = el("button", { className: one ? "pill" : "pill main", textContent: "Connect Google Calendar" });
+      go.addEventListener("click", () => google.act(go, "Opening Google…", "/api/google", { client_id: id.value.trim(), client_secret: secret.value.trim() }, leave));
+      const address = `http://127.0.0.1:${location.port || 4747}`;
+      const about = "Sign in on Google's own page and allow Limitful to read your calendars. It covers your main calendar and the others ticked in Google Calendar, leaves out invitations you declined, and knows who else was invited.";
+      const steps = el("details", { className: "more" },
+          el("summary", { textContent: "How to get a client ID and secret" }),
+          el("ol", {},
+            el("li", {}, "Open ", el("a", { href: "https://console.cloud.google.com/projectcreate", target: "_blank", rel: "noopener", textContent: "console.cloud.google.com/projectcreate" }), " and create a project. Any name will do."),
+            el("li", {}, "With that project chosen, open ", el("a", { href: "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com", target: "_blank", rel: "noopener", textContent: "the Google Calendar API page" }), " and press Enable."),
+            el("li", {}, "Open ", el("a", { href: "https://console.cloud.google.com/auth/overview", target: "_blank", rel: "noopener", textContent: "Google Auth Platform" }), " and press Get started. App name: Limitful. Audience: External. Use your own email address for both contacts."),
+            el("li", { textContent: "Under Audience, press Publish app. Left in “Testing”, Google ends the sign-in after seven days." }),
+            el("li", { textContent: "Under Clients, press Create client. Application type: Desktop app. Copy the client ID and the client secret into the fields above." }),
+            el("li", { textContent: `Press Connect Google Calendar. Google warns that it has not verified the app, because it is your own: choose Advanced, then “Go to Limitful”, and tick both calendar boxes. Google then sends the browser back to ${address}, which is this computer.` })));
+      if (one) {
+        parts.push(
+          el("p", { textContent: `${about} The sign-in goes straight from this computer to Google and is kept here; nothing passes through anyone else's servers.` }),
+          ...(g.error ? [failed(g.error)] : []),
+          el("div", { className: "row" }, one),
+          el("p", { className: "small", textContent: "Tick both calendar boxes on Google's page. If Google says it has not verified the app, choose Advanced, then “Go to Limitful”." }),
+          google.problem,
+          el("details", { className: "more" },
+            el("summary", { textContent: "Use your own Google client instead" }),
+            el("p", { className: "small", textContent: "Google asks every app for a client ID. Limitful has one; with your own, Google sees your project and not Limitful's." }),
+            idBox, secretBox, el("div", { className: "row" }, go), steps));
+      } else {
+        parts.push(
+          el("p", { textContent: `${about} Google asks every app for a client ID; this one is your own, so nothing passes through anyone else's servers. Setting it up takes about five minutes, once.` }),
+          ...(g.error ? [failed(g.error)] : []),
+          idBox, secretBox,
+          el("div", { className: "row" }, go),
+          google.problem,
+          steps);
+      }
+    }
+
+    // Any other calendar, by its private link.
+    const link = section();
+    parts.push(el("h2", {}, ...withIcon("link", "Calendar link", 22)));
+    if (c.connected) {
+      const again = el("button", { className: "pill" }, ...withIcon("refresh", "Check now", 16));
+      again.addEventListener("click", () => link.act(again, "Checking…", "/api/calendar", { action: "refresh" }));
+      const off = el("button", { className: "pill danger", textContent: "Disconnect" });
+      off.addEventListener("click", () => link.act(off, "Disconnecting…", "/api/calendar", { link: "" }));
+      parts.push(
+        el("p", { className: "note", textContent: `Connected to ${c.hint}. ${read(c)}` }),
+        ...(c.error ? [failed(`The last check failed, so the events already here were kept. ${c.error}`)] : []),
+        el("div", { className: "row", style: "margin-top: 0.8rem" }, again, off),
+        el("p", { className: "small", textContent: "Disconnecting forgets the link and deletes the events copied here. Your calendar is not touched." }),
+        link.problem);
+    } else {
+      const input = el("input", { type: "password", id: "callink", autocomplete: "off", spellcheck: false, style: "width: 100%; max-width: 34rem", placeholder: "https://…/basic.ics" });
+      const connect = el("button", { className: "pill main", textContent: "Connect" });
+      const go = () => { if (input.value.trim()) link.act(connect, "Reading the calendar…", "/api/calendar", { link: input.value.trim() }); else input.focus(); };
+      connect.addEventListener("click", go);
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+      parts.push(
+        el("p", { textContent: "For iCloud, Outlook or any other calendar, or for Google without the setup above: paste the calendar's private .ics link. One calendar, with no way to tell which invitations you declined." }),
+        el("div", { className: "key", style: "margin-left: 0" },
+          el("label", { htmlFor: "callink", textContent: "Private calendar link (.ics)" }), input,
+          el("small", { textContent: "Anyone with this link can read your calendar, so it is kept like a key: on this computer in ~/.config/limitful/config.json, sent only to the calendar's own address, and never shown again." })),
+        el("div", { className: "row" }, connect),
+        link.problem,
+        el("details", { className: "more" },
+          el("summary", { textContent: "Where to find the link" }),
+          el("ul", {},
+            el("li", { textContent: "Google Calendar: Settings, pick the calendar under “Settings for my calendars”, Integrate calendar, “Secret address in iCal format”." }),
+            el("li", { textContent: "iCloud: in the Calendar app, share the calendar as a Public Calendar and copy its link." }),
+            el("li", { textContent: "Outlook: Settings, Calendar, Shared calendars, Publish a calendar, then copy the ICS link." }))));
+    }
+    node.replaceChildren(...parts);
+  }
+  get("/api/calendar").then(draw).catch(() => {});
+  return node;
 }
 
 /* Settings, Import: bringing in Voice Memos from this Mac, and the list of recordings that
@@ -2466,7 +2609,7 @@ function card(g, longest = 0) {
   const box = el("details", { className: g.kind === "podcast" ? "card podcast" : "card", id: `g${g.key}` },
     el("summary", {},
       el("div", { className: "when" }, el("time", { textContent: clock.format(new Date(g.start)) }), length),
-      el("div", {}, heading, about)),
+      el("div", {}, heading, about, ...(g.event ? [eventChip(g.event)] : []))),
     body);
   if (picking) {
     const tick = el("input", { type: "checkbox", className: "pick", ariaLabel: `Select ${g.title ? `“${g.title}”` : `the lines at ${clock.format(new Date(g.start))}`}` });
@@ -2491,6 +2634,14 @@ function card(g, longest = 0) {
   box.firstChild.addEventListener("focus", () => lightUp(g));
   box.firstChild.addEventListener("blur", () => lightUp(null));
   return box;
+}
+
+/* The calendar event a conversation overlaps: its name, when it was booked for, and who was invited. */
+function eventChip(event) {
+  const span = `${clock.format(new Date(event.start))} to ${clock.format(new Date(event.end))}`;
+  const people = event.people.length > 3 ? `${event.people.slice(0, 3).join(", ")} and ${event.people.length - 3} more` : event.people.join(", ");
+  return el("p", { className: "event", title: "From your calendar" }, icon("day", 15),
+    el("span", {}, el("b", { textContent: event.title }), `, ${span}${people ? `, with ${people}` : ""}${event.location ? `, ${event.location}` : ""}`));
 }
 
 /* Podcasts: the tag on a card, and the button on an open card that says it is or is not one. */
@@ -3411,11 +3562,39 @@ async function showSettings() {
     : "Optional. Leave it empty to use your sign-in from the Anthropic command-line tool (ant auth login). A key is kept on this computer in ~/.config/limitful/config.json and sent only to Anthropic." });
   const forget = el("button", { className: "pill", textContent: "Remove saved key", hidden: !now.has_key });
   const keyBox = el("div", { className: "key" }, el("label", { htmlFor: "key", textContent: "Anthropic API key" }), key, keyHelp);
-  const ollamaModel = el("input", { type: "text", id: "ollamaModel", value: now.ollama_model, autocomplete: "off", spellcheck: false });
+  // The model is picked from what the Ollama server has. If the server cannot be asked,
+  // the list gives way to a box to type the name in.
+  const ollamaPick = el("select", { id: "ollamaModel" }, el("option", { value: now.ollama_model, textContent: now.ollama_model }));
+  const ollamaType = el("input", { type: "text", value: now.ollama_model, autocomplete: "off", spellcheck: false, hidden: true, ariaLabel: "Ollama model" });
+  const ollamaModel = { get value() { return ollamaPick.hidden ? ollamaType.value : ollamaPick.value; } };
   const ollamaHost = el("input", { type: "url", id: "ollamaHost", value: now.ollama_host, autocomplete: "url", spellcheck: false });
+  const ollamaHelp = el("small", { textContent: "Looking for the models Ollama has…" });
+  let ollamaAsked = null;
+  const listOllamaModels = async () => {
+    const host = ollamaHost.value.trim(), wanted = ollamaModel.value.trim() || now.ollama_model;
+    if (ollamaAsked === host) return;
+    ollamaAsked = host;
+    let models = null, why = "";
+    try { models = (await post("/api/ollama/models", { host })).models; } catch (err) { why = sentence(err.message); }
+    if (ollamaAsked !== host) return;  // the address changed while this one was being asked
+    const typed = !models || !models.length;
+    ollamaPick.hidden = typed; ollamaType.hidden = !typed; ollamaType.value = wanted;
+    if (typed) {
+      ollamaHelp.textContent = `${models ? "Ollama has no models yet. Run ollama pull with a model name." : why} Until then, type the name of a model, such as llama3.1 or qwen2.5:7b.`;
+      return;
+    }
+    // "llama3.1" and "llama3.1:latest" are the same model.
+    const have = models.find((m) => m === wanted || m === `${wanted}:latest`);
+    ollamaPick.replaceChildren(
+      ...(have ? [] : [el("option", { value: wanted, textContent: `${wanted} (not installed)` })]),
+      ...models.map((m) => el("option", { value: m, textContent: m })));
+    ollamaPick.value = have || wanted;
+    ollamaHelp.textContent = have ? "The models installed on this Ollama server."
+      : `${wanted} is not installed on this Ollama server. Pick one that is, or run ollama pull ${wanted}.`;
+  };
+  ollamaHost.addEventListener("change", listOllamaModels);
   const ollamaBox = el("div", { className: "key" },
-    el("label", { htmlFor: "ollamaModel", textContent: "Ollama model" }), ollamaModel,
-    el("small", { textContent: "Enter an installed model name, such as llama3.1 or qwen2.5:7b." }),
+    el("label", { htmlFor: "ollamaModel", textContent: "Ollama model" }), ollamaPick, ollamaType, ollamaHelp,
     el("label", { htmlFor: "ollamaHost", textContent: "Ollama URL" }), ollamaHost,
     el("small", { textContent: "The Ollama server address, for example http://localhost:11434. Conversation text is sent to this server." }));
   // The page is drawn again after a save, so the note is found by name to say how it went.
@@ -3435,6 +3614,7 @@ async function showSettings() {
   const showProviderSettings = () => {
     keyBox.hidden = picked() !== "claude";
     ollamaBox.hidden = picked() !== "ollama";
+    if (!ollamaBox.hidden) listOllamaModels();  // asked only once Ollama is chosen
   };
   options.addEventListener("change", showProviderSettings);
   showProviderSettings();
@@ -3723,6 +3903,10 @@ async function showSettings() {
       el("h2", {}, ...withIcon("bright", "Appearance", 22)),
       el("p", { textContent: "Light or dark. This is remembered in this browser only." }),
       themes),
+    integrations: el("section", { className: "setup" },
+      el("h2", {}, ...withIcon("link", "Integrations", 22)),
+      el("p", { textContent: "Connect a calendar and each conversation shows the meeting it was: the event it overlaps, and who was invited. Transcription, summaries and Ask are told the event and who was invited, so names come out right; if you chose Deepgram or Claude, that goes to them with the conversation. Calendars are only read, and only the events since your Lifelog began are copied here. All-day events are left out." }),
+      calendarPanel(() => restate())),
     import: el("section", { className: "setup" },
     el("h2", {}, ...withIcon("import", "Import from Limitless", 22)),
     el("p", { textContent: "Bring in a data export: conversations, transcripts, audio and reminders. Importing the same export twice adds nothing." }),
@@ -3742,6 +3926,7 @@ async function showSettings() {
     ["search", "find", "Search by meaning", () => !upkeep.index.total ? "Nothing to index" : !upkeep.index.indexed ? "Not set up" : upkeep.index.left ? `${count(upkeep.index.left)} lines left` : "Up to date"],
     ["voice", "chats", "Voices", () => voice.voices.length ? voice.voices.map((v) => v.name).join(", ") : "Not set up"],
     ["appearance", "bright", "Appearance", () => ({ light: "Light", dark: "Dark" })[theme()] || "Matches this computer"],
+    ["integrations", "link", "Integrations", () => calendarNow?.google.connected ? "Google Calendar" : calendarNow?.connected ? "Calendar connected" : "Calendar"],
     ["import", "import", "Import", () => upkeep.retime.recordings ? `${count(upkeep.retime.recordings)} recordings to re-time` : "A Limitless export, or audio files"],
   ];
   const tabs = el("nav", { className: "sections", ariaLabel: "Settings sections" });
