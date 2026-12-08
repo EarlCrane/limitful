@@ -1,8 +1,10 @@
 """Local web app: browse each day's transcript and play the audio behind any line.
 
-Serves on 127.0.0.1 only. The data is private, so requests are also checked
-for a local Host header, which stops other websites reaching it through DNS
-tricks in the browser.
+Serves on 127.0.0.1 only, unless `--host` names one more address of this
+computer (a Tailscale or home-network address) to answer on too. The data is
+private, so requests are also checked for a Host header naming this computer
+(localhost, or that address and any `--allow-name` names), which stops other
+websites reaching it through DNS tricks in the browser.
 """
 
 from __future__ import annotations
@@ -121,6 +123,9 @@ class Library:
         self._radio = threading.Lock()
         self._pendant: dict = {"checked": None, "error": None}
         self.port = 0
+        # One more address to answer on besides 127.0.0.1, and the names it may be reached by.
+        self.host: str | None = None
+        self.allow_names: list[str] = []
         # Syncing by itself: how often (0 is off), and how the last attempt went.
         self.auto: dict = {"every": 0, "last": None, "found": None}
         self._auto_thread: threading.Thread | None = None
@@ -128,6 +133,13 @@ class Library:
         self._calendar: dict = {"checked": None, "error": None}
         self._google: dict = {"checked": None, "error": None}
         self._google_pending: tuple[str, str] | None = None  # a sign-in under way: (state, verifier)
+
+    def allowed_hosts(self) -> set[str]:
+        """Names besides localhost that requests may be addressed to: the extra address, and its names."""
+        if not self.host:
+            return set()
+        extra = f"[{self.host}]" if ":" in self.host else self.host
+        return {extra.lower(), *(n.lower().rstrip(".") for n in self.allow_names)}
 
     def import_export(self, stream, length: int) -> dict:
         """Save an uploaded export zip, import it, then start linking speakers."""
@@ -708,7 +720,8 @@ class Library:
         try:
             if enabled:
                 # Written now, started at the next login: this app already holds the port.
-                autostart.enable(self.data_dir, self.port or 4747, start_now=False)
+                autostart.enable(self.data_dir, self.port or 4747, start_now=False,
+                                 host=self.host, allow_names=self.allow_names)
                 self.set_auto_sync(autostart.SYNC_EVERY_S)
             else:
                 self.set_auto_sync(0)
@@ -1290,6 +1303,10 @@ def make_handler(library: Library):
             except Exception:
                 pass  # the reply was already under way; nothing more can be said
 
+        def _known_host(self) -> bool:
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].lower().rstrip(".")
+            return host in _LOCAL_HOSTS or host in library.allowed_hosts()
+
         def do_GET(self) -> None:
             self._safely(self._get)
 
@@ -1297,8 +1314,7 @@ def make_handler(library: Library):
             self._safely(self._post)
 
         def _get(self) -> None:
-            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-            if host not in _LOCAL_HOSTS:
+            if not self._known_host():
                 return self._text(HTTPStatus.FORBIDDEN, "This app only answers on localhost.")
             url = urlparse(self.path)
             path = unquote(url.path)
@@ -1379,8 +1395,7 @@ def make_handler(library: Library):
         def _post(self) -> None:
             """POST /api/speakers/<id> {"name": ...}, /api/reminders/<id> {"status": ...}
             or /api/conversations/<id> {"title": ...} or {"kind": "talk" | "podcast" | "mixed"}."""
-            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-            if host not in _LOCAL_HOSTS:
+            if not self._known_host():
                 return self._text(HTTPStatus.FORBIDDEN, "This app only answers on localhost.")
             # JSON and zip content types cannot be sent by another website without
             # our permission, which this server never gives.
@@ -1790,15 +1805,59 @@ def make_handler(library: Library):
     return Handler
 
 
+class _TwoAddressServer(ThreadingHTTPServer):
+    """Listens on every address, but answers only connections made to 127.0.0.1 or one chosen address.
+
+    Anything reaching this computer by another address (another network it is on)
+    is hung up on before a byte is read.
+    """
+
+    def __init__(self, port: int, handler, host: str) -> None:
+        import ipaddress
+        import socket
+
+        self.answers_on = {"127.0.0.1", "::1", "::ffff:127.0.0.1", host, f"::ffff:{host}"}
+        if ipaddress.ip_address(host).version == 6:
+            self.address_family = socket.AF_INET6
+            super().__init__(("::", port), handler, bind_and_activate=False)
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            self.server_bind()
+            self.server_activate()
+        else:
+            super().__init__(("0.0.0.0", port), handler)
+
+    def verify_request(self, request, client_address) -> bool:
+        return request.getsockname()[0] in self.answers_on
+
+
 def make_server(data_dir: Path, port: int, link_speakers: bool = False,
-                sync_every: float = 0) -> ThreadingHTTPServer:
+                sync_every: float = 0, host: str | None = None,
+                allow_names: list[str] | None = None) -> ThreadingHTTPServer:
+    """Serve on 127.0.0.1 and, if `host` is another address of this computer, on that too.
+
+    `allow_names` are names that lead to `host` (such as a Tailscale name), which
+    requests may carry in their Host header.
+    """
+    import ipaddress
+
     from .store import Store
 
+    if host in ("127.0.0.1", "localhost", "::1"):
+        host = None
+    if host:
+        try:
+            if ipaddress.ip_address(host).is_unspecified:
+                raise ValueError
+        except ValueError:
+            raise OSError(f"--host takes one address of this computer, such as 100.64.0.1, not {host!r}") from None
     # Opening the store creates the database if needed and applies any upgrades,
     # so the read-only queries below always see the current layout.
     Store(data_dir).close()
     library = Library(data_dir, link_speakers)
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(library))
+    library.host = host
+    library.allow_names = list(allow_names or [])
+    handler = make_handler(library)
+    server = _TwoAddressServer(port, handler, host) if host else ThreadingHTTPServer(("127.0.0.1", port), handler)
     library.port = server.server_port
     library.set_auto_sync(sync_every)
     return server
