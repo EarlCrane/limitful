@@ -471,6 +471,9 @@
   @keyframes working { from { transform: translateX(-110%); } to { transform: translateX(370%); } }
   /* The pendant panel's own line while something else holds the pendant: green, with a bar. */
   .note.busy { color: var(--accent); }
+  .note details.why { display: inline; }
+  .note details.why summary { display: inline; cursor: pointer; color: var(--accent); }
+  .note details.why[open] ul { margin: 0.3rem 0 0; padding-left: 1.2rem; }
   .note.busy .bar { display: block; height: 4px; margin-top: 0.4rem; border-radius: 2px; overflow: hidden; background: color-mix(in srgb, var(--accent) 20%, transparent); }
   .note.busy .bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width 0.8s ease; }
   .note.busy .bar.unknown i { width: 28%; animation: working 1.5s ease-in-out infinite; }
@@ -3702,8 +3705,7 @@ async function showSettings() {
   room.node.lastChild.append(meter);
 
   const describe = (p) => {
-    about.classList.toggle("failed", Boolean(p.error));
-    about.classList.remove("busy");
+    about.classList.remove("busy", "failed");
     const known = p.checked && !p.error;
     power.value.textContent = known && p.battery != null ? `${p.battery}%` : "–";
     cell.setAttribute("width", known && p.battery != null ? Math.max(1, 14 * p.battery / 100) : 0);
@@ -3711,10 +3713,30 @@ async function showSettings() {
     waiting.value.textContent = !known ? "–" : p.minutes_waiting < 1 ? "nothing" : lengthOf(p.minutes_waiting * 60000);
     room.value.textContent = known ? `${Math.round(p.hours_free)} h` : "–";
     used.style.width = known && p.total_pages ? `${Math.max(1, 100 * (1 - p.free_pages / p.total_pages))}%` : "0";
-    if (!p.checked) { about.textContent = "Not checked yet. Checking takes a few seconds over Bluetooth."; return; }
-    const ago = Math.max(0, Math.round((Date.now() - p.checked) / 60000));
-    const when = ago < 1 ? "just now" : `${ago} min ago`;
-    about.textContent = p.error ? `Could not reach it (${when}): ${withAdvice(p.error, p.advice)}` : `Checked ${when}.`;
+    const ago = (ms) => {
+      const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+      return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
+    };
+    const synced = p.seen ? `Last synced ${clock.format(new Date(p.seen))}.` : "";
+    // Reached since the failed check (a sync found it): the failure no longer holds.
+    if (!p.checked || (p.error && p.seen && p.seen > p.checked)) {
+      about.textContent = p.seen ? `${synced.slice(0, -1)} (${ago(p.seen)}).` : "Not checked yet. Checking takes a few seconds over Bluetooth.";
+      return;
+    }
+    if (!p.error) { about.textContent = `Checked ${ago(p.checked)}.`; return; }
+    // Not heard. Only facts in the line; the possible reasons wait behind "Why?".
+    const silentSince = p.seen || p.checked;
+    const long = Date.now() - silentSince > 30 * 60000;
+    about.classList.toggle("failed", long);
+    const retry = p.sync_every ? ` The Mac tries again by itself every ${Math.round(p.sync_every / 60)} minutes.` : "";
+    const line = long && p.seen ? `Haven't heard the pendant since ${clock.format(new Date(p.seen))}, ${ago(p.seen)}.`
+      : `Didn't hear the pendant ${ago(p.checked)} (listened 8 s). ${synced}${retry}`;
+    about.replaceChildren(line, " ", el("details", { className: "why" },
+      el("summary", { textContent: long ? "What to try" : "Why?" }),
+      el("ul", {},
+        el("li", { textContent: "Something else is connected to it, such as the phone app. While connected, it stays silent." }),
+        el("li", { textContent: "It is switched off or asleep. Holding its button for 2 seconds switches it on." }),
+        el("li", { textContent: "It is out of range. Keep it within a few metres of this computer." }))));
   };
   // Something already holding the pendant is not a failure: say what it is, and how far it has got.
   const busyBar = el("span", { className: "bar unknown", role: "progressbar" }, el("i"));
@@ -3797,7 +3819,9 @@ async function showSettings() {
     glow.setAttribute("opacity", level === 0 ? 0.12 : 0.35 + 0.65 * level / 100);
     halo.setAttribute("opacity", 0.22 * level / 100);
   };
+  let checking = false;
   check.addEventListener("click", async () => {
+    checking = true;
     check.disabled = true;
     about.classList.remove("failed");
     about.textContent = "Looking for the pendant…";
@@ -3805,6 +3829,7 @@ async function showSettings() {
     catch (err) { refused(err); }
     post("/api/pendant", { action: "usb" }).then(showWired).catch(() => {});
     check.disabled = false;
+    checking = false;
   });
   sync.addEventListener("click", async () => {
     try { await post("/api/pendant", { action: "sync" }); watchJob(); }
@@ -3844,6 +3869,12 @@ async function showSettings() {
   showLight();
   describe(pendantNow);
   showHold(pendantNow.paused_since);
+  // Keep the line current: times age, it turns red after a long silence, and a sync clears it.
+  const freshen = setInterval(async () => {
+    if (!about.isConnected) { clearInterval(freshen); return; }
+    if (checking || document.hidden || about.classList.contains("busy") || about.querySelector("details[open]")) return;
+    try { pendantNow = { ...await get("/api/pendant"), usb: pendantNow.usb }; describe(pendantNow); restate(); } catch { /* try again next time */ }
+  }, 15000);
 
   // --- upkeep: the search index and the timing of imported lines
   let upkeep = { retime: { recordings: 0, hours: 0 }, index: { indexed: 0, total: 0, left: 0 } };

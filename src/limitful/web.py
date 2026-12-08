@@ -570,7 +570,12 @@ class Library:
 
     def pendant(self) -> dict:
         """What was last learned about the pendant, without touching the radio."""
-        return dict(self._pendant, seen=self._seen, brightness=config.load().get("led_brightness"),
+        if self._seen is None:  # not reached since the app started: when the last audio came off it
+            self._seen = self._with_store(
+                lambda store: (store.db.execute("SELECT received_ms FROM pages ORDER BY id DESC LIMIT 1")
+                               .fetchone() or [None])[0])
+        return dict(self._pendant, seen=self._seen, sync_every=self.auto["every"],
+                    brightness=config.load().get("led_brightness"),
                     advice=pendant_advice(self._pendant.get("error")),
                     paused_since=self._with_store(lambda store: store.paused_since()))
 
