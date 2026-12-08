@@ -95,12 +95,10 @@ def pendant_advice(message: str | None) -> str | None:
         return "This computer has no Bluetooth that Limitful can use."
     if "not paired" in text:
         return "This computer has not been paired with the pendant yet, or the pendant was reset since."
-    if "dropping the connection" in text:
-        return ("Either something else is connected to the pendant, or this computer is holding an old "
-                "pairing the pendant has since forgotten. For the first, turn off Bluetooth on your phone. "
-                "For the second, remove Pendant under Bluetooth in System Settings, turn Bluetooth off and "
-                "on, then pair again.")
-    if "not in range" in text or "is busy" in text:
+    if "connection kept dropping" in text or "dropping the connection" in text:
+        return ("On battery the pendant can be hard to keep connected; on USB power it connects easily. "
+                "The next sync tries again.")
+    if "not in range" in text or "is busy" in text or "didn't hear the pendant" in text:
         return ("The pendant only answers when nothing else is connected to it. Turn off Bluetooth on "
                 "your phone (or quit the Limitless app), check the pendant is switched on and within a "
                 "few metres, and try again. Holding its button for two seconds switches it on or off.")
@@ -665,13 +663,16 @@ class Library:
         since = (f"{(time.time() * 1000 - self._seen) / 1000:.0f} s ago" if self._seen else "not yet")
         pendant = f"heard at {heard.get('rssi')} dBm after {heard.get('seconds')} s" if heard.get("rssi") is not None \
             else f"not heard in {heard.get('seconds')} s"
+        drops = f"; drops: {' | '.join(client_mod.last_drops)}" if client_mod.last_drops else ""
         print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  listen ({why}): {heard.get('heard', '?')} Bluetooth devices heard; "
-              f"pendant {pendant}; {'reached' if reached else 'not reached'}; last reached before this {since}",
+              f"pendant {pendant}; {'reached' if reached else 'not reached'}; last reached before this {since}{drops}",
               flush=True)
+        client_mod.last_drops.clear()
 
     def check_pendant(self) -> dict:
         def check():
             client_mod.last_listen.clear()
+            client_mod.last_drops.clear()
             try:
                 state = asyncio.run(client_mod.read_state())
             except (client_mod.PendantError, client_mod.BleakError, asyncio.TimeoutError, OSError) as err:
@@ -796,6 +797,8 @@ class Library:
             if not self._radio.acquire(timeout=20):
                 raise RuntimeError("the pendant is busy")
             self._radio_use = "Syncing"
+            client_mod.last_drops.clear()
+            client_mod.last_listen.clear()
             try:
                 provider = config.provider()
                 summarizer = (digest_mod.make_summarizer(
@@ -833,8 +836,7 @@ class Library:
             if not result.found:
                 if quiet:
                     return
-                raise RuntimeError("the pendant is not in range, is switched off, "
-                                   "or is connected to another device")
+                raise RuntimeError(client_mod.NOT_HEARD)
             if result.error:
                 raise RuntimeError(result.error)
             if quiet and not result.pages_new:
@@ -847,6 +849,8 @@ class Library:
                                    if result.cut_short else ""))
         except Exception:
             self.job["note"] = None
+            if client_mod.last_listen and client_mod.last_listen.get("rssi") is not None:
+                self._log_listen("sync", False)  # heard, then lost: keep why in the log
             raise
 
     def settings(self) -> dict:

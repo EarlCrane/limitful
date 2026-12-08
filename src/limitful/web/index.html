@@ -3724,19 +3724,29 @@ async function showSettings() {
       return;
     }
     if (!p.error) { about.textContent = `Checked ${ago(p.checked)}.`; return; }
-    // Not heard. Only facts in the line; the possible reasons wait behind "Why?".
+    // Only facts in the line; the possible reasons wait behind "Why?". Red after 30 minutes without it.
     const silentSince = p.seen || p.checked;
     const long = Date.now() - silentSince > 30 * 60000;
-    about.classList.toggle("failed", long);
     const retry = p.sync_every ? ` The Mac tries again by itself every ${Math.round(p.sync_every / 60)} minutes.` : "";
-    const line = long && p.seen ? `Haven't heard the pendant since ${clock.format(new Date(p.seen))}, ${ago(p.seen)}.`
-      : `Didn't hear the pendant ${ago(p.checked)} (listened 8 s). ${synced}${retry}`;
-    about.replaceChildren(line, " ", el("details", { className: "why" },
-      el("summary", { textContent: long ? "What to try" : "Why?" }),
-      el("ul", {},
-        el("li", { textContent: "Something else is connected to it, such as the phone app. While connected, it stays silent." }),
-        el("li", { textContent: "It is switched off or asleep. Holding its button for 2 seconds switches it on." }),
-        el("li", { textContent: "It is out of range. Keep it within a few metres of this computer." }))));
+    const why = (label, ...reasons) => el("details", { className: "why" }, el("summary", { textContent: label }),
+      el("ul", {}, ...reasons.map((reason) => el("li", { textContent: reason }))));
+    const dropped = /dropping/.test(p.error);
+    const notHeard = /didn't hear|not in range/.test(p.error);
+    if (!dropped && !notHeard) {  // not paired, Bluetooth off and the like: say what it is
+      about.classList.add("failed");
+      about.textContent = `Could not reach it (${ago(p.checked)}): ${withAdvice(p.error, p.advice)}`;
+      return;
+    }
+    about.classList.toggle("failed", long);
+    const line = long && p.seen ? `Haven't synced with the pendant since ${clock.format(new Date(p.seen))}, ${ago(p.seen)}.`
+      : dropped ? `Heard the pendant ${ago(p.checked)}, but the connection kept dropping. ${synced}${retry}`
+      : `Didn't hear the pendant ${ago(p.checked)} (listened 12 s). ${synced}${retry}`;
+    about.replaceChildren(line, " ", why(long ? "What to try" : "Why?",
+      ...(dropped ? [] : ["It is on battery and saving power, so it is slow to be heard. On USB power it answers at once."]),
+      "Something else is connected to it, such as the phone app. While connected, it stays silent.",
+      ...(dropped ? ["On battery the connection can drop. Plugging it in by USB keeps it steady."]
+        : ["It is switched off or asleep. Holding its button for 2 seconds switches it on.",
+           "It is out of range. Keep it within a few metres of this computer."])));
   };
   // Something already holding the pendant is not a failure: say what it is, and how far it has got.
   const busyBar = el("span", { className: "bar unknown", role: "progressbar" }, el("i"));
@@ -3751,16 +3761,10 @@ async function showSettings() {
       about.textContent = "The pendant is free again. Try now.";
       return;
     }
-    let step, fraction = null;
-    if (!job.running) step = `${job.pendant}…`;
-    else if (job.percent != null) { step = `${job.what}: ${job.percent}%.`; fraction = job.percent / 100; }
-    else if (job.total && job.detail) { step = `${job.what}: ${job.detail}.`; fraction = job.done / job.total; }
-    else if (job.total) { step = `${job.what}: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}.`; fraction = job.done / job.total; }
-    else step = `${job.what}…`;
-    busyBar.className = fraction == null ? "bar unknown" : "bar";
-    busyBar.firstChild.style.width = fraction == null ? "" : `${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%`;
-    busyBar.setAttribute("aria-label", step);
-    about.replaceChildren(`Busy with the pendant. ${step} Try again when this finishes.`, busyBar);
+    // A sync already shows its progress in the bar at the top; do not repeat it here.
+    if (job.running) { about.textContent = "Busy with the sync shown above. Try again when it finishes."; return; }
+    busyBar.setAttribute("aria-label", job.pendant);
+    about.replaceChildren(`Busy: ${job.pendant.toLowerCase()}…`, busyBar);
   };
   const refused = (err) => {
     const busy = /^(Already talking to the pendant|Something is already running)/.test(err.message);

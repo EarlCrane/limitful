@@ -443,17 +443,17 @@ def test_sync_from_the_page_reports_when_the_pendant_is_away(site, monkeypatch):
 
     from limitful import client
 
-    async def nobody(timeout=5.0):
-        return []
+    async def nobody(timeout=12.0):
+        return None
 
-    monkeypatch.setattr(client, "scan", nobody)
+    monkeypatch.setattr(client, "find", nobody)
     assert site("/api/pendant", JSON, b'{"action": "sync"}')[0] == 200
     for _ in range(100):
         job = json.loads(site("/api/status")[2])
         if not job["running"]:
             break
         time.sleep(0.05)
-    assert job["error"].startswith("Sync stopped: the pendant is not in range")
+    assert job["error"].startswith("Sync stopped: didn't hear the pendant")
 
 
 def test_pause_pair_and_unpair_from_the_page(site, monkeypatch):
@@ -677,7 +677,8 @@ def test_pendant_failures_come_with_plain_advice(site, monkeypatch):
     assert "Bluetooth on your phone" in pendant_advice(
         "Sync stopped: the pendant is not in range, is switched off, or is connected to another device")
     assert "not been paired" in pendant_advice("the pendant refused the connection because this computer is not paired with it")
-    assert "old pairing" in pendant_advice("the pendant kept dropping the connection. Check it is nearby")
+    assert "USB power" in pendant_advice("heard the pendant, but the connection kept dropping")
+    assert "Bluetooth on your phone" in pendant_advice("Sync stopped: didn't hear the pendant")
     assert pendant_advice("") is None and pendant_advice(None) is None and pendant_advice("disk full") is None
 
     async def away(*args, **kwargs):
