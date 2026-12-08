@@ -121,6 +121,7 @@ class Library:
                     "percent": None, "detail": None}
         # One Bluetooth conversation with the pendant at a time.
         self._radio = threading.Lock()
+        self._radio_use: str | None = None  # what holds the pendant just now, shown in the Lifelog
         self._pendant: dict = {"checked": None, "error": None}
         self.port = 0
         # One more address to answer on besides 127.0.0.1, and the names it may be reached by.
@@ -609,7 +610,7 @@ class Library:
             self._pendant = {"checked": None, "error": None}
             return self.pendant()
 
-        return self._with_radio(unpair)
+        return self._with_radio(unpair, "Unpairing")
 
     def start_pairing(self) -> None:
         """Wait, in the background, for the pendant to be put in pairing mode."""
@@ -624,9 +625,11 @@ class Library:
         try:
             if not self._radio.acquire(timeout=20):
                 raise RuntimeError("the pendant is busy")
+            self._radio_use = "Pairing"
             try:
                 state = asyncio.run(client_mod.pair(timeout=180, log=lambda message: None))
             finally:
+                self._radio_use = None
                 self._radio.release()
             if state is None:
                 raise RuntimeError("the pendant never accepted this computer. Check it showed "
@@ -639,12 +642,14 @@ class Library:
         finally:
             self.job.update(running=False, what="")
 
-    def _with_radio(self, action):
+    def _with_radio(self, action, what: str):
         if not self._radio.acquire(blocking=False):
             raise RuntimeError("Already talking to the pendant. Try again in a moment.")
+        self._radio_use = what
         try:
             return action()
         finally:
+            self._radio_use = None
             self._radio.release()
 
     def check_pendant(self) -> dict:
@@ -657,7 +662,7 @@ class Library:
                 self._pendant = dict(state, checked=int(time.time() * 1000), error=None)
             return self.pendant()
 
-        return self._with_radio(check)
+        return self._with_radio(check, "Checking the pendant")
 
     def set_brightness(self, percent) -> dict:
         if not isinstance(percent, int) or isinstance(percent, bool) or not 0 <= percent <= 100:
@@ -671,7 +676,7 @@ class Library:
             config.update(led_brightness=percent)
             return self.pendant()
 
-        return self._with_radio(apply)
+        return self._with_radio(apply, "Setting the light")
 
     def start_sync(self, quiet: bool = False, memos_only: bool = False) -> None:
         """Pull new audio off the pendant, then transcribe and summarise it, in the background.
@@ -769,6 +774,7 @@ class Library:
         try:
             if not self._radio.acquire(timeout=20):
                 raise RuntimeError("the pendant is busy")
+            self._radio_use = "Syncing"
             try:
                 provider = config.provider()
                 summarizer = (digest_mod.make_summarizer(
@@ -793,8 +799,12 @@ class Library:
                 finally:
                     store.close()
             finally:
+                self._radio_use = None
                 self._radio.release()
             self.auto.update(last=int(time.time() * 1000), found=result.found)
+            if result.found and self._pendant.get("error"):
+                # It answered, so an older "could not reach it" from a check no longer holds.
+                self._pendant = {"checked": None, "error": None}
             if not result.found:
                 if quiet:
                     return
@@ -1344,7 +1354,8 @@ def make_handler(library: Library):
                 if path == "/api/people":
                     return self._json(library.people())
                 if path == "/api/status":
-                    return self._json(dict(library.job, advice=pendant_advice(library.job.get("error"))))
+                    return self._json(dict(library.job, advice=pendant_advice(library.job.get("error")),
+                                           pendant=library._radio_use))
                 if path == "/api/autostart":
                     return self._json(library.autostart())
                 if path == "/api/welcome":
