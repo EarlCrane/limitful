@@ -3709,6 +3709,13 @@ async function showSettings() {
     const when = ago < 1 ? "just now" : `${ago} min ago`;
     about.textContent = p.error ? `Could not reach it (${when}): ${withAdvice(p.error, p.advice)}` : `Checked ${when}.`;
   };
+  // A sync already holding the pendant is not a failure: show its progress instead of a red message.
+  const refused = (err) => {
+    const busy = /^(Already talking to the pendant|Something is already running)/.test(err.message);
+    about.textContent = busy ? "Busy with the pendant just now: the progress shows at the top of the page." : err.message;
+    about.classList.toggle("failed", !busy);
+    if (busy) watchJob();
+  };
   const check = el("button", { className: "pill busy-off" }, ...withIcon("refresh", "Check pendant", 16));
   const sync = el("button", { className: "pill main busy-off" }, ...withIcon("sync", "Sync now", 16));
   // Pause: kept by the app, since the pendant cannot be told to stop recording.
@@ -3725,7 +3732,7 @@ async function showSettings() {
   };
   pause.addEventListener("click", async () => {
     try { showHold((await post("/api/pendant", { action: pausedSince ? "resume" : "pause" })).paused_since); }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
+    catch (err) { refused(err); }
   });
 
   // Pairing and unpairing.
@@ -3733,7 +3740,7 @@ async function showSettings() {
   const unpair = el("button", { className: "pill danger busy-off" }, ...withIcon("unlink", "Unpair", 16));
   pair.addEventListener("click", async () => {
     try { await post("/api/pendant", { action: "pair" }); watchJob(); }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
+    catch (err) { refused(err); }
   });
   let sure = false;
   unpair.addEventListener("click", async () => {
@@ -3742,7 +3749,7 @@ async function showSettings() {
     about.classList.remove("failed");
     about.textContent = "Unpairing…";
     try { describe(await post("/api/pendant", { action: "unpair" })); about.textContent = "Unpaired. The pendant has forgotten this computer and keeps its recordings. Pair again to use it here."; }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
+    catch (err) { refused(err); }
     sure = false;
     unpair.lastChild.textContent = "Unpair";
     unpair.disabled = false;
@@ -3761,13 +3768,13 @@ async function showSettings() {
     about.classList.remove("failed");
     about.textContent = "Looking for the pendant…";
     try { pendantNow = { ...await post("/api/pendant", { action: "check" }), usb: pendantNow.usb }; describe(pendantNow); restate(); }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
+    catch (err) { refused(err); }
     post("/api/pendant", { action: "usb" }).then(showWired).catch(() => {});
     check.disabled = false;
   });
   sync.addEventListener("click", async () => {
     try { await post("/api/pendant", { action: "sync" }); watchJob(); }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
+    catch (err) { refused(err); }
   });
   light.addEventListener("input", showLight);
   light.addEventListener("change", async () => {
@@ -3775,7 +3782,7 @@ async function showSettings() {
     about.classList.remove("failed");
     about.textContent = "Setting the light…";
     try { await post("/api/pendant", { action: "brightness", value: Number(light.value) }); about.textContent = `Light set to ${lightValue.textContent}.`; }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
+    catch (err) { refused(err); }
     light.disabled = false;
   });
   // Over a USB cable the pendant answers questions Bluetooth cannot: firmware, real brightness.
@@ -4411,6 +4418,8 @@ document.addEventListener("keydown", (e) => {
 /* New lines arrive while `limitful watch` runs; pick them up quietly. */
 setInterval(async () => {
   showPaused();
+  // A sync started by itself in the background shows its progress bar too.
+  if (!watching && !document.hidden) get("/api/status").then((job) => { if (job.running) watchJob(); }).catch(() => {});
   if (searching || reminding || peopling || configuring || asking || welcoming || document.hidden || !day) return;
   const at = day;
   try {

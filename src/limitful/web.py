@@ -795,6 +795,9 @@ class Library:
             finally:
                 self._radio.release()
             self.auto.update(last=int(time.time() * 1000), found=result.found)
+            if result.found and self._pendant.get("error"):
+                # It answered, so an older "could not reach it" from a check no longer holds.
+                self._pendant = {"checked": None, "error": None}
             if not result.found:
                 if quiet:
                     return
