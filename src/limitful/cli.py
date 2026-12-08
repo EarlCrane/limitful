@@ -561,10 +561,13 @@ async def _cmd_serve(args) -> int:
     from .web import make_server
 
     try:
-        server = make_server(args.data_dir, args.port)
+        server = make_server(args.data_dir, args.port, host=args.host, allow_names=args.allow_name)
     except OSError as err:
         raise LimitfulError(f"could not use port {args.port}: {err.strerror or err}") from None
     print(f"The web app is at http://localhost:{server.server_port}  (data: {args.data_dir})")
+    if args.host and args.host not in ("127.0.0.1", "localhost", "::1"):
+        for name in [args.host, *args.allow_name]:
+            print(f"  and at http://{name}:{server.server_port}")
     print("Leave this running so your phone can sync to it. Press Ctrl-C to stop.")
     server.library.start_rounds()
     try:
@@ -705,6 +708,12 @@ def main(argv: list[str] | None = None) -> int:
     data_args(p)
     p.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 4747),
                    help="port to listen on (default: $PORT or 4747)")
+    p.add_argument("--host", metavar="ADDRESS",
+                   help="one more address of this computer to answer on besides 127.0.0.1, such as its "
+                        "Tailscale address. There is no login: anyone who can reach that address can read "
+                        "and change everything (default: this computer only)")
+    p.add_argument("--allow-name", action="append", default=[], metavar="NAME",
+                   help="a name that leads to --host, such as mymac.tailnet.ts.net (repeatable)")
     p.set_defaults(func=_cmd_serve)
 
     p = sub.add_parser("autostart", help="start the web app at login (macOS)")
