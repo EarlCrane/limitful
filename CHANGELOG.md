@@ -5,6 +5,12 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md).
 
+## 2026-12-08
+
+- Reminders has a **Clear all suggestions** button. It says how many will go
+  and asks first. Cleared suggestions are not suggested again, and your to-do
+  list is not touched.
+
 ## 2026-12-07
 
 - Syncing shows how the download is going: pages and megabytes so far, the
