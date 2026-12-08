@@ -944,7 +944,6 @@ const $ = (id) => document.getElementById(id);
 const main = $("main"), strip = $("strip"), audio = $("audio");
 const QUIET_MS = 120000;
 // The Limitless service ends on this day; advice about its app and exports stops applying then.
-const LIMITLESS_ENDED = Date.now() >= new Date(2026, 11, 1).getTime();
 const clock = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" });
 const clockSec = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
 const longDay = new Intl.DateTimeFormat([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -1198,8 +1197,6 @@ async function showWelcome(step = "start", fromSettings = false) {
       const item = (lead, rest) => el("li", {}, el("b", { textContent: lead }), " ", rest);
       page("before", "Before you connect",
         el("ol", { className: "prep" },
-          ...(LIMITLESS_ENDED ? [] : [item("Let the Limitless app sync one last time.", "Pairing the usual way resets the pendant, and that erases any audio it has not handed over yet. Skip this if you no longer use the app, or if you have the pendant's USB cable: with it you can pair and keep the audio.")]),
-          ...(LIMITLESS_ENDED ? [] : [item("Ask Limitless for your data export.", "The service ends on December 1, 2026 and its copy of your history goes with it. You can import the export here whenever it arrives.")]),
           item("Turn off Bluetooth on your phone.", "The pendant talks to one device at a time, and the phone usually gets there first. Quitting the Limitless app also works.")),
         el("p", { className: "small", textContent: "Your computer may ask whether this program can use Bluetooth. Allow it." }),
         el("div", { className: "row" }, button("I've done these", () => steps.connect(), "main"), button("Back", () => steps.start())));
@@ -1450,7 +1447,7 @@ async function showWelcome(step = "start", fromSettings = false) {
         }
       });
       page("", "Import your Limitless history",
-        el("p", { className: "lede", textContent: (LIMITLESS_ENDED ? "A data export from Limitless is a .zip file." : "Request a data export from Limitless before the service ends on December 1, 2026. It arrives as a .zip file.") + " Choose it here to bring in your conversations, transcripts, audio and reminders." }),
+        el("p", { className: "lede", textContent: "A data export from Limitless is a .zip file. Choose it here to bring in your conversations, transcripts, audio and reminders." }),
         el("p", { className: "small", textContent: "The file stays on this computer. You can import more exports later under Settings, and connect a pendant from there too." }),
         status, file,
         el("div", { className: "row" }, choose, button("Back", () => steps.start())));

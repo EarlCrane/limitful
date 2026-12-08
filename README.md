@@ -8,9 +8,9 @@ Bluetooth, transcribes them on your computer, and gives you a Lifelog to read,
 search, listen to and ask questions of. No Limitless account or server is
 involved.
 
-Limitless ends its service on December 1, 2026 and deletes the data it holds.
-This project keeps the hardware working after that, and keeps the history you
-export before then usable.
+Limitless ended its service on December 1, 2026 and deleted the data it held.
+This project keeps the hardware working, and keeps the history you exported
+before then usable.
 
 https://github.com/user-attachments/assets/4c651f8a-7ab8-4a4d-a4d8-974244b0b999
 
@@ -50,7 +50,7 @@ import a Limitless export. Before you start:
 - Turn off Bluetooth on your phone or quit the Limitless app. The pendant only
   shows up when nothing else is connected to it.
 - **Pairing by the button resets the pendant and clears the audio stored on
-  it**, so let the Limitless app sync first. With a USB cable you can
+  it**. With a USB cable you can
   [pair without erasing](docs/pendant.md#moving-a-pendant-to-another-computer-without-erasing-it).
 
 No pendant? Look around with made-up conversations:

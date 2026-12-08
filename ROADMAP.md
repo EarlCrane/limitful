@@ -12,8 +12,7 @@ says what already works and what has not been verified.
 - Try the people invited to an event as the shortlist for speaker labels, and
   keep it only if it beats always guessing the main speaker.
 - Open firmware. Research only so far.
-- Import the chats in a Limitless export. They are already in the zip; only
-  requesting the export has the December 1, 2026 deadline.
+- Import the chats in a Limitless export. They are already in the zip.
 
 ## Ideas
 

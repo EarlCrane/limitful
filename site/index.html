@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Limitful: keep your Limitless Pendant working</title>
-<meta name="description" content="Limitless shuts down on December 1, 2026. Limitful keeps your pendant syncing, transcribing and searchable on your own computer. Free and open source.">
+<meta name="description" content="Limitless shut down on December 1, 2026. Limitful keeps your pendant syncing, transcribing and searchable on your own computer. Free and open source.">
 <link rel="canonical" href="https://limitful.ai/">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta name="theme-color" content="#13201a">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://limitful.ai/">
 <meta property="og:title" content="Limitful: keep your Limitless Pendant working">
-<meta property="og:description" content="Limitless shuts down on December 1, 2026. Your pendant doesn't have to. Free, open source, and it runs on your computer.">
+<meta property="og:description" content="Limitless shut down on December 1, 2026. Your pendant doesn't have to. Free, open source, and it runs on your computer.">
 <meta property="og:image" content="https://limitful.ai/img/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="fonts/outfit.woff2" as="font" type="font/woff2" crossorigin>
@@ -126,7 +126,7 @@
   td:nth-child(2) { color: var(--accent); min-width: 9rem; }
   td.no { color: var(--muted); }
 
-  /* Before December 1 */
+  /* After the shutdown */
   .deadline { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: clamp(2rem, 5vw, 5rem); align-items: start; }
   .count b { display: block; font-family: var(--voice); font-weight: 400; font-size: clamp(5rem, 13vw, 10.5rem); line-height: 0.9; letter-spacing: -0.03em; color: var(--gold); font-variant-numeric: lining-nums; }
   .count span { display: block; margin-top: 0.8rem; font-family: var(--chrome); color: var(--on-ink-muted); max-width: 16rem; line-height: 1.4; }
@@ -199,7 +199,7 @@
     <nav aria-label="On this page">
       <a href="#what">What it does</a>
       <a href="#private">Privacy</a>
-      <a href="#before">Before December 1</a>
+      <a href="#before">After the shutdown</a>
       <a href="#install">Install</a>
     </nav>
     <a class="btn line small" href="https://github.com/andreibondarev/limitful"><svg aria-hidden="true"><use href="#gh"/></svg>GitHub</a>
@@ -209,7 +209,7 @@
 <main id="top">
   <div class="sunset">
     <div class="wrap">
-      <h1><span class="theirs"><img src="img/limitless-mark.svg" alt="" width="20" height="20">Limitless</span> <span data-after="shut down on">shuts down on</span> <span>December 1.</span></h1>
+      <h1><span class="theirs"><img src="img/limitless-mark.svg" alt="" width="20" height="20">Limitless</span> <span>shut down on</span> <span>December 1.</span></h1>
       <img class="pendant" src="img/limitless-pendant.webp" alt="The Limitless Pendant" width="800" height="800">
     </div>
   </div>
@@ -240,7 +240,7 @@
   <section id="what">
     <div class="wrap">
       <h2>Your Lifelog, on your own computer</h2>
-      <p class="lede">Limitful talks to the pendant directly, so nothing stops working when Limitless does.</p>
+      <p class="lede">Limitful talks to the pendant directly, so it keeps working now that Limitless has shut down.</p>
 
       <div class="feature">
         <div class="words">
@@ -299,12 +299,12 @@
 
   <section class="band" id="before">
     <div class="wrap deadline">
-      <p class="count" id="count"><b>Dec 1</b><span>2026: Limitless ends its service and deletes your data.</span></p>
+      <p class="count" id="count"><b>Dec 1</b><span>2026: Limitless ended its service and deleted your data.</span></p>
       <div>
-        <h2 data-after="What to do now that Limitless has shut down">What to do before December 1</h2>
+        <h2>What to do now that Limitless has shut down</h2>
         <ol class="steps">
-          <li><div><b>Export your data from Limitless</b><span>After December 1 it is gone. Limitful reads the zip as it comes.</span></div></li>
-          <li><div><b>Let the Limitless app sync one last time</b><span>Pairing by the button erases the pendant. Or <a href="https://github.com/andreibondarev/limitful/blob/main/docs/pendant.md">pair over USB</a> and keep what is on it.</span></div></li>
+          <li><div><b>Find your Limitless data export</b><span>Limitless deleted its own copy. If you asked for an export before December 1, Limitful reads the zip as it comes.</span></div></li>
+          <li><div><b>Pair over USB if the pendant still holds audio</b><span>Pairing by the button erases the pendant. <a href="https://github.com/andreibondarev/limitful/blob/main/docs/pendant.md">Pair over USB</a> and keep what is on it.</span></div></li>
           <li><div><b>Install Limitful and import</b><span>The setup guide pairs the pendant, syncs it and brings your export in.</span></div></li>
         </ol>
       </div>
@@ -350,7 +350,7 @@
         <li><svg class="ast" aria-hidden="true"><use href="#ast"/></svg><div><b>It runs on a computer, not a phone.</b>Installed from a terminal, used in a browser.</div></li>
         <li><svg class="ast" aria-hidden="true"><use href="#ast"/></svg><div><b>macOS is the tested path.</b>Linux and Windows are not yet verified.</div></li>
         <li id="fine-model"><svg class="ast" aria-hidden="true"><use href="#ast"/></svg><div><b>Summaries and Ask need a model.</b>Summaries: Claude with your own API key, or Ollama on your computer. Ask: Claude only, for now. Everything else works without one.</div></li>
-        <li><svg class="ast" aria-hidden="true"><use href="#ast"/></svg><div><b>Pairing by the button erases the pendant.</b>Sync with Limitless first, or pair over USB.</div></li>
+        <li><svg class="ast" aria-hidden="true"><use href="#ast"/></svg><div><b>Pairing by the button erases the pendant.</b>Pair over USB to keep what is on it.</div></li>
         <li><svg class="ast" aria-hidden="true"><use href="#ast"/></svg><div><b>One connection at a time.</b>While your phone holds the pendant, your computer cannot see it.</div></li>
         <li><svg class="ast" aria-hidden="true"><use href="#ast"/></svg><div><b>The first sync is a big download.</b>The speech model is 1.6 GB, fetched once.</div></li>
         <li><svg class="ast" aria-hidden="true"><use href="#ast"/></svg><div><b>It is early.</b>Used every day, but young. See the <a href="https://github.com/andreibondarev/limitful/blob/main/ROADMAP.md">roadmap</a>.</div></li>
@@ -379,19 +379,6 @@
 </footer>
 
 <script>
-  // Days left until Limitless ends its service; once it has, the page says so.
-  (function () {
-    var end = new Date(2026, 11, 1), now = new Date();
-    var days = Math.ceil((end - now) / 86400000);
-    var count = document.getElementById("count");
-    if (days > 0) {
-      count.querySelector("b").textContent = days;
-      count.querySelector("span").textContent = (days === 1 ? "day" : "days") + " until Limitless ends its service and deletes your data.";
-    } else {
-      count.querySelector("span").textContent = "2026: Limitless ended its service and deleted your data.";
-      document.querySelectorAll("[data-after]").forEach(function (n) { n.textContent = n.dataset.after; });
-    }
-  })();
   // Counted with Plausible when its script is on the page: no cookies, nothing personal.
   function count(name) { if (window.plausible) window.plausible(name); }
   document.querySelectorAll('a[href="#install"]').forEach(function (a) {

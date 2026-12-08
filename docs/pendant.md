@@ -2,8 +2,8 @@
 
 ## Buttons and lights
 
-Summarised from Limitless's help centre, which is due to go offline with the
-service. The pendant has one button, on its side, and one light.
+Summarised from Limitless's help centre, which went offline with the service
+on December 1, 2026. The pendant has one button, on its side, and one light.
 
 - **Power on or off:** hold the button for two seconds.
 - **Mark a moment:** one quick press.

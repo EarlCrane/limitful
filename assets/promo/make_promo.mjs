@@ -213,7 +213,7 @@ const lastCard = `<div>${lockup}<h1>Keep the pendant. Keep your recordings.</h1>
 // The opening cards, the same in both cuts: one line each, big.
 // The first one names Limitless with its own mark and shows the pendant, so nobody has to work out what this is about.
 const inline = (file, type) => `data:${type};base64,${readFileSync(join(here, file)).toString("base64")}`;
-const hook1 = `<div class="hook"><h1><span class="theirs"><img src="${inline("limitless-mark.svg", "image/svg+xml")}" alt="">Limitless</span><br>shuts down on<br>December 1.</h1>
+const hook1 = `<div class="hook"><h1><span class="theirs"><img src="${inline("limitless-mark.svg", "image/svg+xml")}" alt="">Limitless</span><br>shut down on<br>December 1.</h1>
   <img class="promo-pendant" src="${inline("limitless-pendant.webp", "image/webp")}" alt="The Limitless Pendant"></div>`;
 const hook2 = `<div><h1 class="gold">Your pendant doesn’t have to.</h1></div>`;
 // What this is, said once before the app appears.

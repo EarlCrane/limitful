@@ -165,8 +165,9 @@ answers once. A model with a long context length set in its Modelfile
 
 ## Bringing your Limitless history
 
-Request a data export from Limitless before December 1, 2026, then import the
-zip from Settings, Import, or with:
+Limitless shut down on December 1, 2026 and deleted its copy of your history.
+If you requested a data export before then, import the zip from Settings,
+Import, or with:
 
 ```sh
 uv run limitful import data-export.zip
