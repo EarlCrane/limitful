@@ -1127,6 +1127,9 @@ class Library:
     def set_reminder_status(self, reminder_id: int, status: str) -> None:
         self._with_store(lambda store: store.set_reminder_status(reminder_id, status))
 
+    def dismiss_suggested(self) -> int:
+        return self._with_store(lambda store: store.dismiss_suggested())
+
     def audio_path(self, url_path: str) -> Path | None:
         """Resolve /audio/... to a file, refusing anything outside the audio folder."""
         root = self.data_dir / "audio"
@@ -1266,6 +1269,12 @@ def make_handler(library: Library):
                 return self._import()
             if path == "/api/recordings":
                 return self._recording()
+            if path == "/api/reminders/dismiss-suggested":
+                # Clear every suggestion at once; kept and finished reminders stay.
+                try:
+                    return self._json({"dismissed": library.dismiss_suggested()})
+                except sqlite3.Error as err:
+                    return self._text(HTTPStatus.INTERNAL_SERVER_ERROR, str(err))
             if path == "/api/forget":
                 # Delete for good: one stretch as {"start_ms": ..., "end_ms": ...}, or several
                 # as {"spans": [[start_ms, end_ms], ...]}.
