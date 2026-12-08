@@ -163,9 +163,9 @@ def test_ask_endpoint_streams_steps_then_the_answer(tmp_path, monkeypatch):
 
     # Ollama answers too, with the model and server chosen in Settings.
     providers.clear()
-    config.update(provider="ollama", ollama_model="gpt-oss:20b", ollama_host="http://colossus:11434")
+    config.update(provider="ollama", ollama_model="qwen3:8b", ollama_host="http://ollama-box:11434")
     assert post(question)[1][-1]["answer"].startswith("You asked:")
-    assert providers == [("ollama", "gpt-oss:20b", "http://colossus:11434")]
+    assert providers == [("ollama", "qwen3:8b", "http://ollama-box:11434")]
     server.shutdown()
     server.server_close()
 
@@ -234,7 +234,7 @@ def test_ollama_looks_things_up_then_answers_with_citations(lifelog):
     try:
         result = ask.answer(lifelog, [{"role": "user", "content": "what about the budget?"}],
                             on_step=steps.append, on_text=written.append,
-                            provider="ollama", ollama_model="gpt-oss:20b", ollama_host=fake.host + "/")
+                            provider="ollama", ollama_model="qwen3:8b", ollama_host=fake.host + "/")
     finally:
         fake.close()
     assert result["answer"] == "You agreed to confirm the budget by Friday [L1]."
@@ -242,7 +242,7 @@ def test_ollama_looks_things_up_then_answers_with_citations(lifelog):
     assert steps == ["Searching for “budget”", "Reading “Budget talk”"]
     assert "".join(w for w in written if w) == result["answer"]
     first, second = fake.sent
-    assert first["model"] == "gpt-oss:20b" and "options" not in first  # the model's own num_ctx is kept
+    assert first["model"] == "qwen3:8b" and "options" not in first  # the model's own num_ctx is kept
     assert {t["function"]["name"] for t in first["tools"]} == {"search_lines", "list_conversations", "read_conversation"}
     assert first["messages"][0]["role"] == "system" and "[L123]" in first["messages"][0]["content"]
     # The model's turn goes back whole, then one result per lookup, in order.

@@ -44,12 +44,18 @@ class WhisperTranscriber:
         self._model = WhisperModel(model, device=device, compute_type="auto")
 
     reports_progress = True  # `transcribe` can say how far into the audio it has got
+    takes_hints = True       # and can be told names to expect
 
-    def transcribe(self, audio_path: Path, on_heard=None) -> list[Utterance]:
-        """`on_heard(seconds)` is called as the work moves through the recording."""
+    def transcribe(self, audio_path: Path, on_heard=None, hints: list[str] | None = None) -> list[Utterance]:
+        """`on_heard(seconds)` is called as the work moves through the recording.
+
+        `hints` are names and phrases likely to be said (from the calendar), so they
+        come out spelled right. They nudge the model; they are not inserted.
+        """
         segments, _info = self._model.transcribe(
             str(audio_path),
             language=self._language,
+            hotwords=", ".join(hints) if hints else None,
             vad_filter=True,  # skip non-speech, where Whisper tends to invent text
             condition_on_previous_text=False,  # stops one bad guess repeating itself
         )

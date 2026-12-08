@@ -25,6 +25,10 @@ if TYPE_CHECKING:
 
 from . import podcast
 from .digest import DigestDeclined, Summarizer
+from .events import Event
+from .events import best as best_event
+from .events import describe as describe_event
+from .events import hints as event_hints
 from .ogg import packet_samples, write_ogg_opus
 from .protocol import MIN_VALID_TIMESTAMP_MS, FlashPage, extract_opus_frames
 from .speakers import (ENROL_MIN_PIECES, ENROL_PIECE_MS, MATCH_THRESHOLD, MAX_FINGERPRINT_MS, MIN_FINGERPRINTS,
@@ -141,6 +145,15 @@ CREATE TABLE IF NOT EXISTS reminders (
     status          TEXT    NOT NULL DEFAULT 'suggested',  -- suggested, accepted, done, dismissed
     created_ms      INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS events (
+    id       INTEGER PRIMARY KEY,      -- a copy of the calendar, replaced at every refresh
+    start_ms INTEGER NOT NULL,
+    end_ms   INTEGER NOT NULL,
+    title    TEXT    NOT NULL,
+    location TEXT    NOT NULL,
+    people   TEXT    NOT NULL           -- JSON list of the names invited
+);
+CREATE INDEX IF NOT EXISTS events_start ON events (start_ms);
 """
 
 # A silence this long ends a conversation.
@@ -167,6 +180,7 @@ _MIGRATIONS = [
     ("utterances", "speaker_group", "TEXT"),
     # A conversation's notes, once written: JSON [{"text", "line": utterance id or null}].
     ("conversations", "notes", "TEXT"),
+    ("events", "source", "TEXT"),  # which calendar it came from: link or google
     # 1 when a line's speaker came from comparing it with an enrolled voice, so
     # those labels can be redone; a label given by hand is never touched.
     ("utterances", "by_voice", "INTEGER"),
@@ -174,13 +188,13 @@ _MIGRATIONS = [
     # labelled it: the summariser ("ai") or the person ("you").
     ("conversations", "kind", "TEXT"),
     ("conversations", "kind_by", "TEXT"),
+    # 1 when the person said a suggested podcast stretch holding this line was not one.
+    ("utterances", "not_podcast", "INTEGER"),
     # A voice sample learned from a line named by hand (NULL: a piece of an
     # enrolment recording), and the day it was said, so a check never compares
     # a line with a voice learned on the same day.
     ("voice_samples", "utterance_id", "INTEGER"),
     ("voice_samples", "day", "TEXT"),
-    # 1 when the person said a suggested podcast stretch holding this line was not one.
-    ("utterances", "not_podcast", "INTEGER"),
 ]
 
 # A hosted service's speaker numbers only hold within one request, so recordings
@@ -504,13 +518,16 @@ class Store:
         follows = on_audio is not None and getattr(transcriber, "reports_progress", False)
         for n, (path, start_ms, duration_ms) in enumerate(pending, 1):
             utterances = []
+            extra = {}
+            if getattr(transcriber, "takes_hints", False):
+                extra["hints"] = self.hints_between(start_ms, start_ms + duration_ms) or None
             if duration_ms >= MIN_TRANSCRIBE_MS and follows:
                 utterances = transcriber.transcribe(
                     self.data_dir / path,
                     on_heard=lambda s, base=heard_ms, length=duration_ms:
-                        on_audio(base + min(int(s * 1000), length), all_ms))
+                        on_audio(base + min(int(s * 1000), length), all_ms), **extra)
             elif duration_ms >= MIN_TRANSCRIBE_MS:
-                utterances = transcriber.transcribe(self.data_dir / path)
+                utterances = transcriber.transcribe(self.data_dir / path, **extra)
             heard_ms += duration_ms
             if on_audio:
                 on_audio(heard_ms, all_ms)
@@ -620,8 +637,12 @@ class Store:
         for n, session in enumerate(sessions, 1):
             audio, pieces = self.session_audio(session)
             total_s = pieces[-1][2] + pieces[-1][3]
+            extra = {}
+            if getattr(service, "takes_hints", False):
+                last = session[-1]
+                extra["hints"] = self.hints_between(session[0][1], last[1] + last[2]) or None
             # Too short to hold speech: not worth a request.
-            lines = service.transcribe_session(audio) if total_s >= MIN_TRANSCRIBE_MS / 1000 else []
+            lines = service.transcribe_session(audio, **extra) if total_s >= MIN_TRANSCRIBE_MS / 1000 else []
             group = f"{service.name.split(':')[0]}:{session[0][1]}"
             starts = [piece[2] for piece in pieces]
             rows = []
@@ -1456,7 +1477,7 @@ class Store:
             found: dict = {"notes": [], "todos": []}
             if words >= MIN_DIGEST_WORDS:
                 try:
-                    found = summarizer.notes(text)
+                    found = summarizer.notes(self.event_note(start_ms, end_ms) + text)
                 except DigestDeclined:
                     pass
             for item in [*found["notes"], *found["todos"]]:
@@ -1513,7 +1534,7 @@ class Store:
                 self.db.execute("UPDATE conversations SET status = 'short' WHERE id = ?", (cid,))
             else:
                 try:
-                    result = summarizer.summarize(text)
+                    result = summarizer.summarize(self.event_note(start_ms, end_ms) + text)
                 except DigestDeclined:
                     self.db.execute("UPDATE conversations SET status = 'skipped' WHERE id = ?", (cid,))
                 else:
@@ -1718,12 +1739,46 @@ class Store:
         self.db.commit()
         self._rewrite_days("1 = 1", ())
 
+    # --- calendar events -----------------------------------------------------------
+
+    def first_line_ms(self) -> int | None:
+        return self.db.execute("SELECT MIN(start_ms) FROM utterances").fetchone()[0]
+
+    def replace_events(self, events: list[Event], source: str) -> None:
+        """Swap the stored copy of one calendar (link or google) for a fresh one, all at once."""
+        with self.db:
+            self.db.execute("DELETE FROM events WHERE source = ? OR source IS NULL", (source,))
+            self.db.executemany(
+                "INSERT INTO events (start_ms, end_ms, title, location, people, source) VALUES (?, ?, ?, ?, ?, ?)",
+                [(e.start_ms, e.end_ms, e.title, e.location, json.dumps(list(e.people)), source) for e in events])
+
+    def event_count(self, source: str) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM events WHERE COALESCE(source, 'link') = ?", (source,)).fetchone()[0]
+
+    def events_between(self, lo_ms: int, hi_ms: int) -> list[Event]:
+        """Events with any part between two moments."""
+        return [Event(start, end, title, location, tuple(json.loads(people)))
+                for start, end, title, location, people in self.db.execute(
+                    "SELECT start_ms, end_ms, title, location, people FROM events "
+                    "WHERE end_ms > ? AND start_ms < ? ORDER BY start_ms, id", (lo_ms, hi_ms))]
+
+    def hints_between(self, lo_ms: int, hi_ms: int) -> list[str]:
+        """Names a transcriber should expect in a stretch of audio: from the events on at the time."""
+        return event_hints(self.events_between(lo_ms, hi_ms))
+
+    def event_note(self, start_ms: int, end_ms: int) -> str:
+        """What the calendar had booked over a conversation, as a line to put above its
+        transcript for the summary writer. Empty when there was nothing."""
+        event = best_event(start_ms, end_ms, self.events_between(start_ms, end_ms))
+        return f"Calendar event at this time: {describe_event(event)}\n\n" if event else ""
+
     def conversations(self, lo_ms: int, hi_ms: int) -> list[dict]:
         rows = self.db.execute(
             "SELECT id, start_ms, end_ms, title, summary, notes, kind, kind_by FROM conversations "
             "WHERE status = 'done' AND start_ms >= ? AND start_ms < ? ORDER BY start_ms",
             (lo_ms, hi_ms),
         ).fetchall()
+        events = self.events_between(rows[0][1], max(row[2] for row in rows)) if rows else []
         wearers = self._wearers()
         out = []
         for cid, start_ms, end_ms, title, summary, notes, kind, kind_by in rows:
@@ -1735,7 +1790,11 @@ class Store:
                 kind, kind_by = by_lines, "lines"
             elif kind is None:  # not labelled: guess from what was said, without saving
                 kind, kind_by = podcast.guess(title, points, [line["text"] for line in said]), "guess"
+            event = best_event(start_ms, end_ms, events)
             out.append({
+                # The calendar event this conversation most overlaps, if a calendar is connected.
+                "event": event and {"title": event.title, "start": event.start_ms, "end": event.end_ms,
+                                    "location": event.location, "people": list(event.people)},
                 "id": cid, "start": start_ms, "end": end_ms, "title": title,
                 "summary": points,
                 "kind": kind, "kind_by": kind_by,
