@@ -219,7 +219,7 @@ class Library:
                 self.job.update(what="Summarising conversations", done=0, total=0, percent=None)
                 store.digest_pending(
                     digest_mod.make_summarizer(
-                        provider, config.ollama_model() if provider == "ollama" else None,
+                        provider, config.llm_model(provider),
                         config.api_key(), config.ollama_host()),
                     lambda done, total: self.job.update(done=done, total=total))
         finally:
@@ -750,7 +750,7 @@ class Library:
             try:
                 provider = config.provider()
                 summarizer = (digest_mod.make_summarizer(
-                    provider, config.ollama_model() if provider == "ollama" else None,
+                    provider, config.llm_model(provider),
                     config.api_key(), config.ollama_host())
                               if provider else None)
                 store = Store(self.data_dir)
@@ -798,7 +798,8 @@ class Library:
             "provider": config.load().get("provider") or None,
             "has_key": bool(key),
             "key_hint": self._hint(key),
-            "claude_model": digest_mod.CLAUDE_MODEL,
+            "claude_model": config.claude_model(),
+            "claude_default": config.DEFAULT_CLAUDE_MODEL,
             "ollama_model": config.ollama_model(),
             "ollama_host": config.ollama_host(),
             "transcriber": config.load().get("transcriber") or "local",
@@ -856,6 +857,16 @@ class Library:
         except digest_mod.DigestError as err:
             raise ValueError(str(err)) from None
 
+    def claude_models(self, body: dict) -> dict:
+        """The Claude models to offer, asked with the key being typed, or else the saved one."""
+        key = body.get("api_key")
+        if key is not None and not isinstance(key, str):
+            raise ValueError("the key must be text")
+        try:
+            return {"models": digest_mod.claude_models((key or "").strip() or config.api_key())}
+        except digest_mod.DigestError as err:
+            raise ValueError(str(err)) from None
+
     def save_settings(self, body: dict) -> dict:
         if "transcriber" in body or "deepgram_api_key" in body:
             self._save_transcription(body)
@@ -875,11 +886,15 @@ class Library:
             raise ValueError("Ollama model and URL must be text")
         ollama_model = ollama_model.strip() or config.DEFAULT_OLLAMA_MODEL
         ollama_host = self._ollama_host(ollama_host)
+        claude_model = body.get("claude_model", config.claude_model())
+        if not isinstance(claude_model, str):
+            raise ValueError("Claude model must be text")
+        claude_model = claude_model.strip() or config.DEFAULT_CLAUDE_MODEL
         if provider == "claude":
             # Check before saving, so a mistyped key is caught here and not hours later.
             candidate = key.strip() if key else (config.api_key() if key is None else None)
             try:
-                digest_mod.check_claude(candidate or None)
+                digest_mod.check_claude(candidate or None, claude_model)
             except digest_mod.DigestError as err:
                 raise ValueError(f"{err}. Nothing was saved.") from None
         if provider == "ollama":
@@ -888,9 +903,11 @@ class Library:
             except digest_mod.DigestError as err:
                 raise ValueError(f"{err}. Nothing was saved.") from None
         if key is None:
-            config.update(provider=provider, ollama_model=ollama_model, ollama_host=ollama_host)
+            config.update(provider=provider, ollama_model=ollama_model, ollama_host=ollama_host,
+                          claude_model=claude_model)
         else:
-            config.update(provider=provider, api_key=key, ollama_model=ollama_model, ollama_host=ollama_host)
+            config.update(provider=provider, api_key=key, ollama_model=ollama_model, ollama_host=ollama_host,
+                          claude_model=claude_model)
         return self.settings()
 
     def start_digest(self) -> None:
@@ -909,7 +926,7 @@ class Library:
 
         try:
             summarizer = digest_mod.make_summarizer(
-                provider, config.ollama_model() if provider == "ollama" else None,
+                provider, config.llm_model(provider),
                 config.api_key(), config.ollama_host())
             store = Store(self.data_dir)
             try:
@@ -1100,7 +1117,7 @@ class Library:
         if not provider:
             raise ValueError("Choose what writes summaries first, under Settings.")
         summarizer = digest_mod.make_summarizer(
-            provider, config.ollama_model() if provider == "ollama" else None,
+            provider, config.llm_model(provider),
             config.api_key(), config.ollama_host())
         try:
             written = self._with_store(lambda store: store.recap_day(day, summarizer))
@@ -1428,7 +1445,7 @@ def make_handler(library: Library):
                     return self._json(library.demo(body.get("action") if isinstance(body, dict) else ""))
                 except ValueError as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
-            if path in ("/api/settings", "/api/digest", "/api/ollama/models"):
+            if path in ("/api/settings", "/api/digest", "/api/ollama/models", "/api/claude/models"):
                 try:
                     length = max(0, min(int(self.headers.get("Content-Length") or 0), 8192))
                     body = json.loads(self.rfile.read(length) or b"{}")
@@ -1436,6 +1453,8 @@ def make_handler(library: Library):
                         raise ValueError("send a JSON object")
                     if path == "/api/settings":
                         return self._json(library.save_settings(body))
+                    if path == "/api/claude/models":
+                        return self._json(library.claude_models(body))
                     if path == "/api/ollama/models":
                         # A POST, so that another website cannot make this computer call an address.
                         return self._json(library.ollama_models(body))
@@ -1521,7 +1540,7 @@ def make_handler(library: Library):
                 earlier = library.chat(chat_id) if chat_id is not None else []
                 history = [{"role": m["role"], "content": m["content"]} for m in earlier][-40:]
                 history.append({"role": "user", "content": question})
-                result = ask_mod.answer(library.data_dir, history, config.api_key(),
+                result = ask_mod.answer(library.data_dir, history, config.api_key(), config.claude_model(),
                                         on_step=lambda step: emit({"step": step}),
                                         on_text=lambda text: emit({"text": text}),
                                         provider=provider, ollama_model=config.ollama_model(),

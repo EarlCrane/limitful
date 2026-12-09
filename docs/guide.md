@@ -113,7 +113,9 @@ what writes them, under Settings, Summaries:
 
 - **Claude**: paste an Anthropic API key, or leave the field empty to use the
   `ANTHROPIC_API_KEY` environment variable or an `ant auth login` sign-in.
-  The text of each conversation is sent to Anthropic; audio is not.
+  The text of each conversation is sent to Anthropic; audio is not. Settings
+  lets you pick which Claude model writes them and answers Ask; smaller models
+  cost less.
 - **Ollama**: a model served by Ollama (`llama3.1` at
   `http://localhost:11434` by default). Settings lets you pick from the models
   that server has and enter another server URL; it checks that the server is running and has the model before

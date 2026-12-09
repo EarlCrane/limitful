@@ -3343,7 +3343,36 @@ async function showSettings() {
     ? "Kept on this computer in ~/.config/limitful/config.json and sent only to Anthropic."
     : "Optional. Leave it empty to use your sign-in from the Anthropic command-line tool (ant auth login). A key is kept on this computer in ~/.config/limitful/config.json and sent only to Anthropic." });
   const forget = el("button", { className: "pill", textContent: "Remove saved key", hidden: !now.has_key });
-  const keyBox = el("div", { className: "key" }, el("label", { htmlFor: "key", textContent: "Anthropic API key" }), key, keyHelp);
+  // The model is picked from what Anthropic offers these credentials. If Anthropic cannot
+  // be asked, the list gives way to a box to type the name in.
+  const claudePick = el("select", { id: "claudeModel" }, el("option", { value: now.claude_model, textContent: now.claude_model }));
+  const claudeType = el("input", { type: "text", value: now.claude_model, autocomplete: "off", spellcheck: false, hidden: true, ariaLabel: "Claude model" });
+  const claudeModel = { get value() { return claudePick.hidden ? claudeType.value : claudePick.value; } };
+  const claudeHelp = el("small", { textContent: "Looking for the models Anthropic offers…" });
+  let claudeAsked = null;
+  const listClaudeModels = async () => {
+    const typedKey = key.value.trim(), wanted = claudeModel.value.trim() || now.claude_model;
+    if (claudeAsked === typedKey) return;
+    claudeAsked = typedKey;
+    let models = null, why = "";
+    try { models = (await post("/api/claude/models", typedKey ? { api_key: typedKey } : {})).models; } catch (err) { why = sentence(err.message); }
+    if (claudeAsked !== typedKey) return;  // the key changed while this one was being asked
+    const typed = !models || !models.length;
+    claudePick.hidden = typed; claudeType.hidden = !typed; claudeType.value = wanted;
+    if (typed) {
+      claudeHelp.textContent = `${why || "Anthropic listed no models."} Until it can be asked, type a model name, such as ${now.claude_default}.`;
+      return;
+    }
+    const have = models.some((m) => m.id === wanted);
+    claudePick.replaceChildren(
+      ...(have ? [] : [el("option", { value: wanted, textContent: wanted })]),
+      ...models.map((m) => el("option", { value: m.id, textContent: m.name })));
+    claudePick.value = wanted;
+    claudeHelp.textContent = "Writes summaries, notes and recaps, and answers Ask. Larger models write better and cost more.";
+  };
+  key.addEventListener("change", listClaudeModels);
+  const keyBox = el("div", { className: "key" }, el("label", { htmlFor: "key", textContent: "Anthropic API key" }), key, keyHelp,
+    el("label", { htmlFor: "claudeModel", textContent: "Claude model" }), claudePick, claudeType, claudeHelp);
   // The model is picked from what the Ollama server has. If the server cannot be asked,
   // the list gives way to a box to type the name in.
   const ollamaPick = el("select", { id: "ollamaModel" }, el("option", { value: now.ollama_model, textContent: now.ollama_model }));
@@ -3389,13 +3418,14 @@ async function showSettings() {
   const options = el("fieldset", {},
     el("legend", { className: "unseen", textContent: "What writes summaries" }),
     choice("", "Off", "Conversations recorded from the pendant keep their opening words as a title."),
-    choice("claude", "Claude", `Best results, using ${now.claude_model}. The text of each conversation is sent to Anthropic, and usage is billed to your Anthropic account.`),
+    choice("claude", "Claude", `Best results. The text of each conversation is sent to Anthropic, and usage is billed to your Anthropic account.`),
     keyBox,
     choice("ollama", "Ollama", `Sends conversation text to ${now.ollama_host} to run ${now.ollama_model}. With localhost, it stays on this computer.`),
     ollamaBox);
   const showProviderSettings = () => {
     keyBox.hidden = picked() !== "claude";
     ollamaBox.hidden = picked() !== "ollama";
+    if (!keyBox.hidden) listClaudeModels();  // Anthropic is asked only once Claude is chosen
     if (!ollamaBox.hidden) listOllamaModels();  // asked only once Ollama is chosen
   };
   options.addEventListener("change", showProviderSettings);
@@ -3408,7 +3438,7 @@ async function showSettings() {
     catch (err) { tell(`Could not save. ${sentence(err.message)}`, true); save.disabled = false; }
   };
   save.addEventListener("click", () => {
-    const body = { provider: picked(), ollama_model: ollamaModel.value, ollama_host: ollamaHost.value };
+    const body = { provider: picked(), claude_model: claudeModel.value, ollama_model: ollamaModel.value, ollama_host: ollamaHost.value };
     if (key.value.trim()) body.api_key = key.value.trim();
     send(body, "Settings saved.");
   });

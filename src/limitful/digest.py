@@ -19,7 +19,7 @@ from typing import Protocol
 
 from . import config
 
-CLAUDE_MODEL = "claude-opus-5-5"
+CLAUDE_MODEL = config.DEFAULT_CLAUDE_MODEL
 OLLAMA_MODEL = config.DEFAULT_OLLAMA_MODEL
 OLLAMA_HOST = config.DEFAULT_OLLAMA_HOST
 
@@ -426,11 +426,32 @@ def check_claude(api_key: str | None = None, model: str = CLAUDE_MODEL) -> None:
 
     Raises DigestError with a plain explanation if not.
     """
+    _asked(api_key, lambda client: client.models.retrieve(model), f"Anthropic has no model named {model}")
+
+
+def claude_models(api_key: str | None = None) -> list[dict]:
+    """The Claude models these credentials can use that do what Limitful asks of one, newest first.
+
+    Each is {"id", "name"}. Costs nothing. Raises DigestError if Anthropic cannot be asked.
+    """
+    def usable(model) -> bool:
+        can = model.capabilities
+        return model.lifecycle == "active" and (
+            can is None or (can.structured_outputs.supported and can.effort.supported))
+
+    listed = _asked(api_key, lambda client: list(client.models.list(limit=100)))
+    return [{"id": m.id, "name": m.display_name or m.id} for m in listed if usable(m)]
+
+
+def _asked(api_key: str | None, ask, missing: str | None = None):
+    """What Anthropic answers to `ask(client)`, with failures explained plainly as DigestError."""
     import anthropic
 
     try:
         client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
-        client.models.retrieve(model)
+        return ask(client)
+    except anthropic.NotFoundError:
+        raise DigestError(missing or "Anthropic API error 404") from None
     except anthropic.AuthenticationError:
         raise DigestError("Anthropic did not accept that key" if api_key
                           else "not signed in to Anthropic") from None

@@ -459,7 +459,7 @@ def _summarizer(args):
     if not provider:
         raise PendantError(_CHOOSE_PROVIDER)
     try:
-        model = args.llm_model or (config.ollama_model() if provider == "ollama" else None)
+        model = args.llm_model or config.llm_model(provider)
         return make_summarizer(provider, model, config.api_key(), config.ollama_host())
     except ValueError as err:
         raise PendantError(str(err)) from None
@@ -575,7 +575,7 @@ async def _cmd_ask(args) -> int:
     try:
         await asyncio.to_thread(
             ask.answer, args.data_dir, [{"role": "user", "content": args.question}], config.api_key(),
-            (args.llm_model if provider == "claude" else None) or ask.CLAUDE_MODEL,
+            (args.llm_model if provider == "claude" else None) or config.claude_model(),
             lambda step: print(f"  {step}", file=sys.stderr), on_text,
             provider=provider, ollama_model=(args.llm_model if provider == "ollama" else None)
             or config.ollama_model(), ollama_host=config.ollama_host())
