@@ -42,13 +42,8 @@ _NOT_PAIRED = (
     "erasing, plug the pendant in by USB and use Pair without erasing under "
     "Settings, Pendant in the Lifelog."
 )
-_DROPPED = (
-    "the pendant kept dropping the connection. Check it is nearby, charged and "
-    "not connected to a phone, then run the command again. If the pendant was "
-    "unpaired or reset since this computer last used it, the computer is still "
-    "holding its old pairing: remove Pendant under Bluetooth in System Settings, "
-    "turn Bluetooth off and on, then pair again."
-)
+_DROPPED = "heard the pendant, but the connection kept dropping"
+NOT_HEARD = "didn't hear the pendant"
 _LOST = (
     "the pendant disconnected before the download started. Check it is nearby "
     "and charged; the next sync will try again"
@@ -70,8 +65,16 @@ class SyncResult:
     pages_discarded: int = 0  # recorded while paused, so deliberately not kept
 
 
+# What the last listen heard, for the log: devices heard, the pendant's signal (None if not heard),
+# and how many seconds it listened before hearing the pendant (or in all).
+last_listen: dict = {}
+# Why the last connection attempts failed, as Bluetooth reported it (for the log).
+last_drops: list[str] = []
+
+
 async def scan(timeout: float = 8.0) -> list[tuple[BLEDevice, int]]:
     """Return (device, rssi) for every pendant advertising nearby."""
+    started = time.monotonic()
     found = await BleakScanner.discover(timeout=timeout, return_adv=True)
     pendants = []
     for device, adv in found.values():
@@ -79,24 +82,39 @@ async def scan(timeout: float = 8.0) -> list[tuple[BLEDevice, int]]:
         uuids = [u.lower() for u in adv.service_uuids]
         if SERVICE_UUID in uuids or "limitless" in name or "pendant" in name:
             pendants.append((device, adv.rssi))
-    return sorted(pendants, key=lambda item: -item[1])
+    pendants.sort(key=lambda item: -item[1])
+    last_listen.clear()
+    last_listen.update(heard=len(found), rssi=pendants[0][1] if pendants else None,
+                       seconds=round(time.monotonic() - started, 1))
+    return pendants
 
 
-async def find(timeout: float = 8.0) -> BLEDevice | None:
+async def find(timeout: float = 12.0) -> BLEDevice | None:
     """The first pendant seen advertising, returned as soon as it is seen."""
+    heard: set[str] = set()
+    rssi: list[int] = []
+    started = time.monotonic()
+
     def is_pendant(device: BLEDevice, adv) -> bool:
+        heard.add(device.address)
         name = (adv.local_name or device.name or "").lower()
-        return SERVICE_UUID in [u.lower() for u in adv.service_uuids] or "limitless" in name or "pendant" in name
+        match = SERVICE_UUID in [u.lower() for u in adv.service_uuids] or "limitless" in name or "pendant" in name
+        if match:
+            rssi.append(adv.rssi)
+        return match
 
-    return await BleakScanner.find_device_by_filter(is_pendant, timeout=timeout)
+    device = await BleakScanner.find_device_by_filter(is_pendant, timeout=timeout)
+    last_listen.clear()
+    last_listen.update(heard=len(heard), rssi=rssi[0] if rssi else None,
+                       seconds=round(time.monotonic() - started, 1))
+    return device
 
 
-async def read_state(timeout: float = 8.0) -> dict:
+async def read_state(timeout: float = 12.0) -> dict:
     """Connect briefly and report battery and storage. Raises PendantError if out of reach."""
     device = await find(timeout)
     if device is None:
-        raise PendantError(
-            "the pendant is not in range, is switched off, or is connected to another device")
+        raise PendantError(NOT_HEARD)
     async with Pendant(device, pairing_timeout=10) as pendant:
         state = await pendant.status()
         battery = await pendant.battery()
@@ -114,8 +132,7 @@ async def set_brightness(percent: int, timeout: float = 8.0) -> None:
     """Connect briefly and set the brightness of the pendant's light."""
     device = await find(timeout)
     if device is None:
-        raise PendantError(
-            "the pendant is not in range, is switched off, or is connected to another device")
+        raise PendantError(NOT_HEARD)
     async with Pendant(device, pairing_timeout=10) as pendant:
         await pendant.set_led_brightness(percent)
 
@@ -124,8 +141,7 @@ async def unpair(timeout: float = 8.0) -> None:
     """Tell the pendant to forget this computer, keeping its recordings."""
     device = await find(timeout)
     if device is None:
-        raise PendantError(
-            "the pendant is not in range, is switched off, or is connected to another device")
+        raise PendantError(NOT_HEARD)
     async with Pendant(device, pairing_timeout=10) as pendant:
         await pendant.unpair()
 
@@ -202,6 +218,8 @@ class Pendant:
                     await self._write(self._encoder.set_time(int(time.time() * 1000)))
                     return self
                 except (BleakError, asyncio.TimeoutError) as err:
+                    last_drops.append(str(err) or type(err).__name__)
+                    del last_drops[:-5]
                     text = str(err).lower()
                     refused = "encryption" in text or "authentication" in text
                     if not refused and self._client.is_connected:

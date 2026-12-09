@@ -95,12 +95,10 @@ def pendant_advice(message: str | None) -> str | None:
         return "This computer has no Bluetooth that Limitful can use."
     if "not paired" in text:
         return "This computer has not been paired with the pendant yet, or the pendant was reset since."
-    if "dropping the connection" in text:
-        return ("Either something else is connected to the pendant, or this computer is holding an old "
-                "pairing the pendant has since forgotten. For the first, turn off Bluetooth on your phone. "
-                "For the second, remove Pendant under Bluetooth in System Settings, turn Bluetooth off and "
-                "on, then pair again.")
-    if "not in range" in text or "is busy" in text:
+    if "connection kept dropping" in text or "dropping the connection" in text:
+        return ("On battery the pendant can be hard to keep connected; on USB power it connects easily. "
+                "The next sync tries again.")
+    if "not in range" in text or "is busy" in text or "didn't hear the pendant" in text:
         return ("The pendant only answers when nothing else is connected to it. Turn off Bluetooth on "
                 "your phone (or quit the Limitless app), check the pendant is switched on and within a "
                 "few metres, and try again. Holding its button for two seconds switches it on or off.")
@@ -123,6 +121,9 @@ class Library:
         self._radio = threading.Lock()
         self._radio_use: str | None = None  # what holds the pendant just now, shown in the Lifelog
         self._pendant: dict = {"checked": None, "error": None}
+        self._seen: int | None = None  # when a check or a sync last reached the pendant
+        self._signal: dict | None = None  # the pendant's last heard Bluetooth signal: {"dbm", "at"}
+        self._last_found: bool | None = None  # what the last sync's listen found, to log only changes
         self.port = 0
         # One more address to answer on besides 127.0.0.1, and the names it may be reached by.
         self.host: str | None = None
@@ -568,7 +569,12 @@ class Library:
 
     def pendant(self) -> dict:
         """What was last learned about the pendant, without touching the radio."""
-        return dict(self._pendant, brightness=config.load().get("led_brightness"),
+        if self._seen is None:  # not reached since the app started: when the last audio came off it
+            self._seen = self._with_store(
+                lambda store: (store.db.execute("SELECT received_ms FROM pages ORDER BY id DESC LIMIT 1")
+                               .fetchone() or [None])[0])
+        return dict(self._pendant, seen=self._seen, sync_every=self.auto["every"], signal=self._signal,
+                    brightness=config.load().get("led_brightness"),
                     advice=pendant_advice(self._pendant.get("error")),
                     paused_since=self._with_store(lambda store: store.paused_since()))
 
@@ -652,14 +658,39 @@ class Library:
             self._radio_use = None
             self._radio.release()
 
+    def _note_signal(self) -> None:
+        """Remember how strongly the pendant was last heard; a weak signal is the usual reason it is missed."""
+        dbm = client_mod.last_listen.get("rssi")
+        if dbm is not None:
+            self._signal = {"dbm": dbm, "at": int(time.time() * 1000)}
+
+    def _log_listen(self, why: str, reached: bool) -> None:
+        """One log line per listen, to tell apart why a nearby pendant was not heard."""
+        heard = client_mod.last_listen
+        since = (f"{(time.time() * 1000 - self._seen) / 1000:.0f} s ago" if self._seen else "not yet")
+        pendant = f"heard at {heard.get('rssi')} dBm after {heard.get('seconds')} s" if heard.get("rssi") is not None \
+            else f"not heard in {heard.get('seconds')} s"
+        drops = f"; drops: {' | '.join(client_mod.last_drops)}" if client_mod.last_drops else ""
+        print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  listen ({why}): {heard.get('heard', '?')} Bluetooth devices heard; "
+              f"pendant {pendant}; {'reached' if reached else 'not reached'}; last reached before this {since}{drops}",
+              flush=True)
+        client_mod.last_drops.clear()
+
     def check_pendant(self) -> dict:
         def check():
+            client_mod.last_listen.clear()
+            client_mod.last_drops.clear()
             try:
                 state = asyncio.run(client_mod.read_state())
             except (client_mod.PendantError, client_mod.BleakError, asyncio.TimeoutError, OSError) as err:
                 self._pendant = {"checked": int(time.time() * 1000), "error": str(err) or type(err).__name__}
+                self._note_signal()
+                self._log_listen("check", False)
             else:
                 self._pendant = dict(state, checked=int(time.time() * 1000), error=None)
+                self._note_signal()
+                self._log_listen("check", True)
+                self._seen = self._pendant["checked"]
             return self.pendant()
 
         return self._with_radio(check, "Checking the pendant")
@@ -775,6 +806,8 @@ class Library:
             if not self._radio.acquire(timeout=20):
                 raise RuntimeError("the pendant is busy")
             self._radio_use = "Syncing"
+            client_mod.last_drops.clear()
+            client_mod.last_listen.clear()
             try:
                 provider = config.provider()
                 summarizer = (digest_mod.make_summarizer(
@@ -799,17 +832,21 @@ class Library:
                 finally:
                     store.close()
             finally:
+                self._note_signal()
                 self._radio_use = None
                 self._radio.release()
             self.auto.update(last=int(time.time() * 1000), found=result.found)
-            if result.found and self._pendant.get("error"):
-                # It answered, so an older "could not reach it" from a check no longer holds.
-                self._pendant = {"checked": None, "error": None}
+            # Every change, and every miss within half an hour of last reaching it.
+            if result.found != self._last_found or (
+                    not result.found and self._seen and time.time() * 1000 - self._seen < 30 * 60000):
+                self._log_listen("sync", result.found)
+            self._last_found = result.found
+            if result.found:
+                self._seen = self.auto["last"]
             if not result.found:
                 if quiet:
                     return
-                raise RuntimeError("the pendant is not in range, is switched off, "
-                                   "or is connected to another device")
+                raise RuntimeError(client_mod.NOT_HEARD)
             if result.error:
                 raise RuntimeError(result.error)
             if quiet and not result.pages_new:
@@ -822,6 +859,8 @@ class Library:
                                    if result.cut_short else ""))
         except Exception:
             self.job["note"] = None
+            if client_mod.last_listen and client_mod.last_listen.get("rssi") is not None:
+                self._log_listen("sync", False)  # heard, then lost: keep why in the log
             raise
 
     def settings(self) -> dict:

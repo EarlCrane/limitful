@@ -40,19 +40,21 @@ async def run_cycle(
     get_transcriber: Callable[[], Transcriber] | None,
     get_embedder: Callable[[], Embedder] | None = None,
     summarizer: Summarizer | None = None,
-    scan_timeout: float = 5.0,
+    scan_timeout: float = 12.0,
     on_stage: Callable[[str], None] = lambda stage: None,
     on_audio: Callable[[int, int], None] | None = None,
     on_indexing: Callable[[int, int], None] | None = None,
     on_transfer: Callable[[TransferProgress], None] | None = None,
 ) -> CycleResult:
     """One pass: find the pendant, download, export audio, transcribe."""
-    pendants = await client.scan(scan_timeout)
-    if not pendants:
+    # Stops listening as soon as the pendant is heard. On battery it can be slow to be heard.
+    device = await client.find(scan_timeout)
+    if device is None:
         return CycleResult(found=False)
-    on_stage("Downloading from the pendant")
+    on_stage("Connecting to the pendant")
     # Pairing is a one-off, interactive step; do not wait a minute for it here.
-    async with client.Pendant(pendants[0][0], pairing_timeout=10) as pendant:
+    async with client.Pendant(device, pairing_timeout=20) as pendant:
+        on_stage("Downloading from the pendant")
         result = await pendant.sync(store, ack=ack, on_transfer=on_transfer)
     segments = store.export_audio()
     lines = 0

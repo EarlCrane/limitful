@@ -200,7 +200,7 @@ def test_reconnects_when_link_drops_during_pairing(pendant, tmp_path):
 
 def test_link_that_never_holds_is_reported(pendant, tmp_path):
     pendant.drops = 10_000
-    with pytest.raises(client_mod.PendantError, match="dropping the connection"):
+    with pytest.raises(client_mod.PendantError, match="connection kept dropping"):
         run_sync(tmp_path)
 
 
@@ -228,7 +228,7 @@ def test_battery_storage_and_light(pendant, monkeypatch):
         return None
 
     monkeypatch.setattr(client_mod, "find", nothing)
-    with pytest.raises(client_mod.PendantError, match="not in range"):
+    with pytest.raises(client_mod.PendantError, match="didn't hear the pendant"):
         asyncio.run(client_mod.read_state())
 
 
