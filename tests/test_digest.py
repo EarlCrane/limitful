@@ -409,9 +409,9 @@ def test_listing_the_claude_models_that_can_do_the_job(monkeypatch):
 
     import anthropic
 
-    def model(id, name, lifecycle="active", structured=True, effort=True, known=True):
+    def model(id, name, lifecycle="active", structured=True, effort=True, known=True, line=None):
         can = N(structured_outputs=N(supported=structured), effort=N(supported=effort)) if known else None
-        return N(id=id, display_name=name, lifecycle=lifecycle, capabilities=can)
+        return N(id=id, display_name=name, lifecycle=lifecycle, capabilities=can, line=line)
 
     seen = {}
 
@@ -421,7 +421,8 @@ def test_listing_the_claude_models_that_can_do_the_job(monkeypatch):
             self.models = self
 
         def list(self, limit):
-            return iter([model("claude-opus-5-5", "Claude Opus 5.5"), model("claude-old", "Old", "deprecated"),
+            return iter([model("claude-opus-5-5", "Claude Opus 5.5", line="opus"), model("claude-old", "Old", "deprecated"),
+                         model("claude-opus-5", "Claude Opus 5", line="opus"),  # an older one of the same line
                          model("claude-plain", "Plain", structured=False), model("claude-flat", "Flat", effort=False),
                          model("claude-new", "", known=False)])
 
@@ -432,5 +433,7 @@ def test_listing_the_claude_models_that_can_do_the_job(monkeypatch):
     assert digest.claude_models("sk-ant-test-000000") == [
         {"id": "claude-opus-5-5", "name": "Claude Opus 5.5"}, {"id": "claude-new", "name": "claude-new"}]
     assert seen["key"] == "sk-ant-test-000000"
+    monkeypatch.setattr(Client, "list", lambda self, limit: iter(model(f"claude-{n}", f"Model {n}") for n in range(9)))
+    assert [m["id"] for m in digest.claude_models()] == [f"claude-{n}" for n in range(digest.MAX_CLAUDE_MODELS)]
     with pytest.raises(digest.DigestError, match="no model named claude-nope"):
         digest.check_claude("sk-ant-test-000000", "claude-nope")

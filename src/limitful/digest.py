@@ -20,6 +20,7 @@ from typing import Protocol
 from . import config
 
 CLAUDE_MODEL = config.DEFAULT_CLAUDE_MODEL
+MAX_CLAUDE_MODELS = 5  # offered in Settings; any other can still be named with --llm-model
 OLLAMA_MODEL = config.DEFAULT_OLLAMA_MODEL
 OLLAMA_HOST = config.DEFAULT_OLLAMA_HOST
 
@@ -430,17 +431,22 @@ def check_claude(api_key: str | None = None, model: str = CLAUDE_MODEL) -> None:
 
 
 def claude_models(api_key: str | None = None) -> list[dict]:
-    """The Claude models these credentials can use that do what Limitful asks of one, newest first.
+    """The Claude models to offer: the newest of each line (Opus, Sonnet, Haiku...), newest first.
 
-    Each is {"id", "name"}. Costs nothing. Raises DigestError if Anthropic cannot be asked.
+    Only those these credentials can use that do what Limitful asks of one, and never more
+    than MAX_CLAUDE_MODELS. Each is {"id", "name"}. Costs nothing. Raises DigestError if
+    Anthropic cannot be asked.
     """
     def usable(model) -> bool:
         can = model.capabilities
         return model.lifecycle == "active" and (
             can is None or (can.structured_outputs.supported and can.effort.supported))
 
-    listed = _asked(api_key, lambda client: list(client.models.list(limit=100)))
-    return [{"id": m.id, "name": m.display_name or m.id} for m in listed if usable(m)]
+    newest: dict[str, dict] = {}  # Anthropic lists the most recently released first
+    for m in _asked(api_key, lambda client: list(client.models.list(limit=100))):
+        if usable(m):
+            newest.setdefault(getattr(m, "line", None) or m.id, {"id": m.id, "name": m.display_name or m.id})
+    return list(newest.values())[:MAX_CLAUDE_MODELS]
 
 
 def _asked(api_key: str | None, ask, missing: str | None = None):

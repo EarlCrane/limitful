@@ -7,8 +7,8 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-09
 
-- Choose the Claude model in Settings, from the ones your Anthropic account
-  offers. It writes summaries, notes and recaps, and answers Ask.
+- Choose the Claude model in Settings, from the latest ones your Anthropic
+  account offers. It writes summaries, notes and recaps, and answers Ask.
 - Choose the Ollama model from a list of what the server has, and set the
   server's address. Ask works with Ollama too.
 - The app, guide and website say that Limitless has shut down.
