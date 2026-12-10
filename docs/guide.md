@@ -151,13 +151,15 @@ off when it is done.
 The conversations in these pictures are made up.
 
 The Ask page answers questions such as "what did the dentist say about the
-crown?" by searching and reading your transcripts. Answers cite the lines they
+crown?" by searching and reading your transcripts. It also looks through your
+reminders, with what you did with each, for questions such as "what did I
+promise Elena?" or "what is still on my to-do list?". Answers cite the lines they
 rest on, and each citation opens that line. Chats are saved. From the command
 line: `uv run limitful ask "..."`.
 
 Ask uses the model chosen under Settings, Summaries, Claude or Ollama. Your
 questions, the earlier messages of that chat and whatever the model reads to
-answer (search hits, conversation titles, whole conversations) go to that
+answer (search hits, conversation titles, whole conversations, reminders) go to that
 model: to Anthropic for Claude, or to the Ollama server named in Settings,
 which may be this computer or another machine on your network. With Ollama,
 pick a model that supports tool calling (such as gpt-oss, qwen3 or llama3.1);
