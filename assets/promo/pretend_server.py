@@ -22,6 +22,7 @@ from datetime import datetime
 from pathlib import Path
 
 from limitful import ask, autostart, client, demo, digest, speech_model, transcribe, usb, watch
+from limitful.events import Event
 from limitful.store import Store
 from limitful.web import make_server
 
@@ -95,12 +96,26 @@ def add_stand_in_audio() -> None:
         for uid, (begins, ends) in zip(ids, spoken["lines"]):
             store.db.execute("UPDATE utterances SET segment = ?, start_ms = ?, end_ms = ? WHERE id = ?",
                              (path, start + int(begins * 1000), start + int(ends * 1000), uid))
+        # Notes on it, each tied to the line it came from, and the meeting a calendar would have had for it.
+        said = lambda words: store.db.execute(  # noqa: E731
+            "SELECT id FROM utterances WHERE start_ms BETWEEN ? AND ? AND text LIKE ?", (start, end, f"%{words}%")).fetchone()
+        store.db.execute("UPDATE conversations SET notes = ? WHERE id = ?", (json.dumps(
+            [{"text": text, "line": (said(words) or [None])[0]} for text, words in NOTES]), cid))
+        store.replace_events([Event(start, end, "Coffee with Elena Ruiz", "Freight Futures Summit", ("Elena Ruiz",))], "link")
         # The demo folder comes with this question already asked; the video asks it live.
         store.db.execute("DELETE FROM chat_messages")
         store.db.execute("DELETE FROM chats")
         store.db.commit()
     finally:
         store.close()
+
+
+# (note, words from the line it was taken from)
+NOTES = [
+    ("Elena wants a six-week pilot at one depot, with real numbers at the end", demo.CITES["needs"]),
+    ("The pilot proposal and the security questionnaire are due Friday", demo.CITES["friday"]),
+    ("Her board meets on the 19th and she wants a decision to bring to it", demo.CITES["board"]),
+]
 
 
 async def run_cycle(store, ack, get_transcriber, get_embedder, summarizer, on_stage=lambda stage: None, **kwargs):
@@ -115,7 +130,8 @@ async def run_cycle(store, ack, get_transcriber, get_embedder, summarizer, on_st
 
 # --- Ask: the demo's own answer, written out at reading speed, with nothing sent anywhere ---
 
-def answer(data_dir, history, api_key=None, model=None, on_step=lambda step: None, on_text=lambda text: None) -> dict:
+def answer(data_dir, history, api_key=None, model=None, on_step=lambda step: None, on_text=lambda text: None,
+           **which_model) -> dict:
     lookup = ask.Lookup(data_dir)
     try:
         def find(words: str) -> int:

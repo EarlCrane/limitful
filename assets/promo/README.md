@@ -1,17 +1,18 @@
 # The promo video
 
-`limitful-promo.mp4` is a walk through the app of about 79 seconds, with captions and music:
-the setup guide, a day in the Lifelog, search, reminders, Settings and Ask.
+`limitful-promo.mp4` is a walk through the app of about 80 seconds, with captions and music:
+the setup guide, a day in the Lifelog with a conversation's notes, calendar event and transcript,
+search, reminders, People, Settings and Ask.
 `poster.jpg` is a still from it. The main README plays the video from a copy uploaded to GitHub (a `user-attachments` link); after re-recording, drop the new file into any GitHub comment box and put the link it gives on its own line in the README.
 
-`limitful-launch.mp4` is a 47-second cut for social media: a few big lines, the
+`limitful-launch.mp4` is a 48-second cut for social media: a few big lines, the
 pendant being checked and the app's best moments, with no setup guide, over the
 same music. A short exchange between two people is played aloud in it. Make it again with
 `node assets/promo/make_promo.mjs --short`.
 
 Everything in it is made up. The conversations are the ones `limitful demo`
 writes, two days at a trade show spent meeting possible customers, and `pretend_server.py` stands in for the pendant, the speech model
-download and Ask, so making the video touches no real pendant, sends nothing to
+download and Ask, and gives one conversation notes and a calendar event, so making the video touches no real pendant, sends nothing to
 a hosted model and never opens your own data folder.
 
 What is played back comes from `featured-talk.ogg`: the opening of one

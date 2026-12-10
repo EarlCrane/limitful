@@ -288,6 +288,9 @@ const opening = async () => {
   await sleep(5 * BEAT);
 };
 
+// The open conversation's switch from its notes to its transcript.
+const transcriptSide = "[...document.querySelectorAll('details.card[open] .viewbar button')].find((b) => b.textContent === 'Transcript')";
+
 // A caption belongs to the view it describes: it is taken down before the click that
 // leaves that view, and the next one goes up once the new view is showing.
 if (!SHORT) {
@@ -297,17 +300,17 @@ await opening();
 scene("setup guide");
 await caption("The first time you open it, a setup guide gets you going", "side");
 await card(null);
-await sleep(2300);
+await sleep(1800);
 await click(button("Connect my pendant"));
-await caption("It says what to do before pairing, so no recording is lost", "side");
-await sleep(2300);
-await click(button("I've done these"));
+await caption("It says what to do before pairing", "side");
+await sleep(1700);
+await click(button("I've done this"));
 await caption("It finds your pendant over Bluetooth…", "side");
 await until(button("Pair it", { exact: true }));
 await sleep(700);
 await click(button("Pair it", { exact: true }));
 await caption("Pair by cable and keep what is on it, or with its button", "side");
-await sleep(2400);
+await sleep(2000);
 await click(button("Reset the pendant"));
 await caption("…one press-and-hold, and it is paired", "side");
 await sleep(900);
@@ -319,13 +322,13 @@ await caption("The first sync brings the audio in and turns it into text on your
 await sleep(700);
 await click(button("Sync now"));
 await until(button("Continue", { exact: true }), 30000);
-await sleep(1100);
+await sleep(800);
 await click(button("Continue", { exact: true }));
 await caption("Summaries are optional, and stay off until you choose", "side");
-await sleep(2000);
+await sleep(1600);
 await click(button("Skip", { exact: true }));
 await caption("After that it can start at login and keep syncing by itself", "side");
-await sleep(2100);
+await sleep(1700);
 await caption(null);
 await click(button("Open your Lifelog"));
 
@@ -335,12 +338,16 @@ await sleep(400);
 await click("document.getElementById('prev')");
 await until("document.querySelector('.recap .headline')");
 await caption("Your Lifelog: every day opens with a recap");
-await sleep(2900);
+await sleep(2400);
 const talk = "[...document.querySelectorAll('details.card summary')].find((s) => s.textContent.includes('Coffee with Elena'))";
 await click(`${talk}.querySelector('h2')`);
-await caption("Each conversation gets a title, a summary and its full transcript");
+await caption("Each conversation gets a title, notes, and the meeting it was on your calendar");
 await run(`window.scrollBy({ top: ${talk}.getBoundingClientRect().top - 190, behavior: "smooth" })`);
-await sleep(3000);
+await sleep(2600);
+await caption(null);
+await click(transcriptSide);
+await caption("…and its full transcript, with who said what");
+await sleep(1800);
 
 scene("search");
 await caption(null);
@@ -362,8 +369,17 @@ scene("reminders");
 await click("document.getElementById('remind')");
 await until("document.querySelector('.idea')");
 await caption("Reminders are picked out of what people said they would do");
-await sleep(1700);
-await click("document.querySelector('.idea .round.yes')", 1500);
+await sleep(1400);
+await click("document.querySelector('.idea .round.yes')", 1300);
+
+scene("people");
+await caption(null);
+await click("document.getElementById('who')");
+await until("document.querySelector('main details summary')");
+await caption("People: everyone you have named, and where each was heard");
+await sleep(600);
+await click(`[...document.querySelectorAll('main details summary')].find((s) => s.textContent.includes('Elena'))`);
+await sleep(1900);
 
 scene("settings");
 await caption(null);
@@ -372,11 +388,11 @@ await until("document.querySelector('.sections')");
 await caption("Check, sync and control the pendant from the app");
 await click(button("Check pendant"));
 await until("[...document.querySelectorAll('.reading b')].some((b) => b.textContent === 'nothing')");
-await sleep(1500);
+await sleep(1000);
 await caption(null);
 await click("document.querySelector('.sections button[data-pane=transcription]')");
 await caption("Private by default: audio stays on your computer unless you choose otherwise");
-await sleep(2800);
+await sleep(1800);
 
 scene("ask");
 // Ask needs Claude chosen. This is the scratch settings file; the answer comes from pretend_server.py.
@@ -391,18 +407,18 @@ await sleep(250);
 await click("document.querySelector('.composer button[type=submit]')");
 await until("document.querySelectorAll('.answer a.cite').length >= 4 && document.querySelector('.working')?.hidden !== false", 30000);
 await caption("Answers link to the lines they are based on");
-await sleep(2300);
+await sleep(1900);
 await caption(null);
 await click("document.querySelector('.answer a.cite')");
 await until("!document.getElementById('player').hidden && document.querySelector('.say.found, .say.on, .line.found, .line.on')");
 await caption("…and every link plays the moment it was said", "lift");
-await sleep(3300);
+await sleep(2900);
 if (await run("audio.paused")) console.warn("warning: playback had stopped by the end of the last scene; record again");
 
 scene("closing card");
 await caption(null);
 await card(lastCard, "closing");
-await sleep(4600);
+await sleep(4200);
 } else {
 scene("hook");
 await opening();
@@ -426,9 +442,12 @@ await caption("Every day, recapped");
 await sleep(2700);
 const talk = "[...document.querySelectorAll('details.card summary')].find((s) => s.textContent.includes('Coffee with Elena'))";
 await click(`${talk}.querySelector('h2')`);
-await caption("Every conversation, transcribed on your computer");
+await caption("Every conversation, with notes…");
 await run(`window.scrollBy({ top: ${talk}.getBoundingClientRect().top - 190, behavior: "smooth" })`);
-await sleep(2900);
+await sleep(1700);
+await click(transcriptSide);
+await caption("…transcribed on your computer");
+await sleep(1900);
 
 scene("search");
 await caption(null);

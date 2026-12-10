@@ -1199,7 +1199,7 @@ async function showWelcome(step = "start", fromSettings = false) {
         el("ol", { className: "prep" },
           item("Turn off Bluetooth on your phone.", "The pendant talks to one device at a time, and the phone usually gets there first. Quitting the Limitless app also works.")),
         el("p", { className: "small", textContent: "Your computer may ask whether this program can use Bluetooth. Allow it." }),
-        el("div", { className: "row" }, button("I've done these", () => steps.connect(), "main"), button("Back", () => steps.start())));
+        el("div", { className: "row" }, button("I've done this", () => steps.connect(), "main"), button("Back", () => steps.start())));
     },
 
     async connect() {
