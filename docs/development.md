@@ -5,6 +5,8 @@ uv run pytest
 ```
 
 The promo video is rebuilt as described in [assets/promo/README.md](../assets/promo/README.md).
+The screenshots in the guide and on the website, and the link-preview image, are re-shot with
+`node assets/make_shots.mjs`, after the video, since the preview is cut from its poster.
 
 ## Where the code is
 
