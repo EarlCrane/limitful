@@ -5,6 +5,14 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md).
 
+## 2026-12-10
+
+- Ask knows about your reminders. Ask "what did I promise Elena?" or "what is
+  still on my to-do list?" and it looks through them, with what you did with
+  each (kept, done or dismissed), as well as the transcripts.
+- With that, Ask sends the reminders it looks at to the model you chose,
+  Claude or Ollama, along with the lines it already read.
+
 ## 2026-12-09
 
 - Choose the Claude model in Settings, from the latest ones your Anthropic

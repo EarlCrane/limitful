@@ -1,8 +1,9 @@
 """Ask: answer questions about what was said, from the transcripts.
 
-Claude is given three tools over the local database (search lines, list
-conversations, read a conversation) and works out for itself what to look up.
-Once the search-by-meaning index has been built it gets a fourth, which finds
+Claude is given four tools over the local database (search lines, list
+conversations, read a conversation, list reminders) and works out for itself
+what to look up.
+Once the search-by-meaning index has been built it gets a fifth, which finds
 lines by what they are about. Every line it is shown carries an id like [L123]; it cites those ids, and the
 Lifelog turns each citation into a link that plays that moment.
 
@@ -29,6 +30,10 @@ from .digest import CLAUDE_MODEL, OLLAMA_HOST, OLLAMA_MODEL, DigestError
 
 MAX_TURNS = 14          # model turns in one answer, tool calls included
 SEARCH_LIMIT = 40
+REMINDER_LIMIT = 100    # reminders returned per call
+FALLBACK_REMINDERS = 15  # reminders handed over up front to a model that cannot call tools
+# What the owner sees each stored status called, on the Reminders page.
+_REMINDER_STATES = {"suggested": "suggested", "accepted": "to do", "done": "done", "dismissed": "dismissed"}
 READ_LIMIT = 250        # lines of a conversation returned per call
 OLLAMA_TIMEOUT = 300   # seconds for one model turn
 OLLAMA_RESULT_CAP = 12000   # characters of one lookup's result handed to a local model
@@ -61,11 +66,18 @@ line on its own is easy to misread.
 2" are only labels within one conversation and say nothing about who it is \
 elsewhere. "Unknown" means the speaker was not identified.
 - Times are the owner's local time.
+- Reminders are things someone said they would do, picked out of the \
+conversations. list_reminders shows them with what the owner did with each: \
+"suggested" is not sorted yet, "to do" was kept, "done" was ticked off, \
+"dismissed" was thrown out as unwanted. Start there for questions about what \
+is owed, promised or still open. The list is a model's reading and misses \
+things, so search the transcripts as well before saying nothing was promised.
 
 Cite as you go. Every line the tools show you starts with an id such as \
 [L123]. After each fact you take from a line, put that id in square brackets \
 exactly as shown; the app turns it into a link that plays that moment, which \
-is how the owner checks you. Cite only ids you were shown.
+is how the owner checks you. Cite only ids you were shown. A reminder comes \
+with the id of the line it was taken from, when that is known; cite that.
 
 Write the way you would answer a friend who asked: the answer first, short, \
 in plain sentences. Use a "- " list only when the answer is a list. No \
@@ -169,6 +181,29 @@ TOOLS = [
                          "description": "Lines to skip from the start, for reading on in a long conversation."},
             },
             "required": ["conversation_id"],
+        },
+    },
+    {
+        "name": "list_reminders",
+        "description": (
+            "List the owner's reminders: things someone said they would do, found in the "
+            "conversations. Each comes with its status (suggested, to do, done or dismissed), the "
+            "conversation it came from and, when known, the line it was said in. Newest first. "
+            "With no status given, dismissed ones are left out."),
+        "eager_input_streaming": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string",
+                          "description": 'Only reminders containing any of these words or names, e.g. "Elena proposal". '
+                                         "Leave out to list them all."},
+                "status": {"type": "string", "enum": list(_REMINDER_STATES.values()),
+                           "description": "Only reminders with this status."},
+                "start_date": {"type": "string",
+                               "description": "Only reminders that came up on or after this local date, as YYYY-MM-DD."},
+                "end_date": {"type": "string",
+                             "description": "Only reminders that came up on or before this local date, as YYYY-MM-DD."},
+            },
         },
     },
 ]
@@ -323,6 +358,45 @@ class Lookup:
         if booked:
             head += f"\nThe calendar had booked at this time: {booked}"
         body = [f"[L{uid}] {_stamp(ms)[11:]} {who}: {text}" for uid, ms, who, text in shown]
+        return "\n".join([head, *body])
+
+    def reminders(self, query: str = "", status: str = "", start_date: str = "", end_date: str = "",
+                  limit: int = REMINDER_LIMIT) -> str:
+        """Reminders, newest first, each with its status and where it came from."""
+        words = [w for w in re.findall(r"[\w']+", query.lower()) if len(w) > 1][:8]
+        if query.strip() and not words:
+            return "Give at least one word to look for, or leave the query out."
+        stored = {shown: kept for kept, shown in _REMINDER_STATES.items()}
+        if status and status not in stored:
+            return f"status must be one of: {', '.join(stored)}."
+        try:
+            lo, hi = _day_bounds(start_date, end_date)
+        except ValueError:
+            return "Dates must look like 2026-11-08."
+        # A reminder came up when its line was said, or when its conversation began.
+        rows = self.db.execute(
+            "SELECT r.text, r.status, c.id, c.title, COALESCE(u.start_ms, c.start_ms) AS at, u.id, u.text "
+            "FROM reminders r JOIN conversations c ON c.id = r.conversation_id "
+            "LEFT JOIN utterances u ON u.id = r.utterance_id "
+            "WHERE at >= ? AND at < ? ORDER BY at DESC, r.id", (lo, hi)).fetchall()
+        if status:
+            rows = [r for r in rows if r[1] == stored[status]]
+        else:
+            rows = [r for r in rows if r[1] != "dismissed"]
+        if words:
+            # Like search_lines: any of the words, most words matched first. The line it was said in counts too.
+            scored = [(sum(w in f"{r[0]} {r[6] or ''}".lower() for w in words), r) for r in rows]
+            rows = [r for score, r in sorted(scored, key=lambda pair: -pair[0]) if score]
+        which = f"{status} reminders" if status else "reminders (dismissed ones left out)"
+        about = f" containing any of: {', '.join(words)}" if words else ""
+        if not rows:
+            return f"No {which}{about}."
+        shown = rows[:limit]
+        head = f"{len(rows)} {which}{about}" + (
+            f". Showing the first {len(shown)}; narrow the dates or add a query." if len(shown) < len(rows) else ":")
+        body = [f"{_REMINDER_STATES.get(state, state)} | {_stamp(at)} | {text} | conversation {cid} \"{title or 'untitled'}\""
+                + (f" | said in [L{uid}]: {said}" if uid else " | line not known")
+                for text, state, cid, title, at, uid, said in shown]
         return "\n".join([head, *body])
 
     def cited(self, answer: str) -> dict[str, dict]:
@@ -522,6 +596,9 @@ def _answer_without_tools(lookup: Lookup, history: list[dict], meaning: bool, co
                 seen.add(ref.group(1))
                 found.append(line)
     excerpt = "\n".join(found) or "(nothing matched the question's words)"
+    owed = lookup.reminders(question, limit=FALLBACK_REMINDERS)
+    if owed[:1].isdigit():  # it found some
+        excerpt += "\n\nReminders matching the question, as status | when | what | where from:\n" + owed
     system = (_system(False, coverage)
               + "\n\nThis model cannot use the tools, so instead here are the lines found by searching "
               "for the question. Answer from them only and cite their ids as above; if they do not hold "
@@ -565,6 +642,13 @@ def _tool_runner(lookup: Lookup, meaning: bool, on_step: Callable[[str], None]) 
             title = lookup.db.execute("SELECT title FROM conversations WHERE id = ?", (cid,)).fetchone()
             on_step(f"Reading “{title[0]}”" if title else f"Reading conversation {cid}")
             return lookup.read(cid, skip if isinstance(skip, int) and not isinstance(skip, bool) else 0)
+        if name == "list_reminders":
+            query, status = text("query"), text("status")
+            start_date, end_date = text("start_date"), text("end_date")
+            on_step(f"Looking at {status + ' ' if status in _REMINDER_STATES.values() else ''}reminders"
+                    + (f" about “{query}”" if query else "") + (f" from {start_date}" if start_date else "")
+                    + (f" to {end_date}" if end_date else ""))
+            return lookup.reminders(query, status, start_date, end_date)
         return f"There is no tool called {name}."
     return run_tool
 

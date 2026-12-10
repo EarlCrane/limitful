@@ -3836,9 +3836,9 @@ function showAsk(question) {
     let host = "";
     try { host = new URL(s.ollama_host).hostname; } catch (err) { host = s.ollama_host || ""; }
     const here = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(host);
-    fine.textContent = s.provider === "claude" ? "Your questions and the transcript lines Claude reads are sent to Anthropic."
+    fine.textContent = s.provider === "claude" ? "Your questions and the transcript lines and reminders Claude reads are sent to Anthropic."
       : s.provider === "ollama" ? (here ? `Answered by ${s.ollama_model} through Ollama on this computer; your questions and transcripts stay here.`
-        : `Your questions and the transcript lines ${s.ollama_model} reads are sent to Ollama at ${host}.`)
+        : `Your questions and the transcript lines and reminders ${s.ollama_model} reads are sent to Ollama at ${host}.`)
       : "Choose Claude or Ollama under Settings, Summaries to use Ask.";
   }).catch(() => {});
 
