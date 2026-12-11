@@ -11,7 +11,8 @@ import { type Wake, onWake, radio, remember, remembered, watch } from "./ble";
 import { Engine, type FreeWhen, type Status } from "./engine";
 import { type Note, openQueue } from "./queue";
 import { computer } from "./server";
-import { type Saved, load, loadPendant, savePendant } from "./settings";
+import { type Saved, forget, load, loadPendant, savePendant } from "./settings";
+import * as alerts from "./alerts";
 
 const FRONT_MS = 60_000; // how often to sync while the app is on screen
 const BACK_MS = 5 * 60_000; // the least time between syncs while it is not
@@ -22,12 +23,15 @@ type Running = { key: string; engine: Engine; note(what: string): Promise<void>;
 let running: Promise<Running> | null = null;
 let runningKey: string | null = null;
 let freeWhen: FreeWhen = "computer";
+let live = false;
+let alerting = true;
 let lastPassMs = 0;
 let storedPendant: string | null = null;
 let status: Status | null = null;
 const listeners = new Set<(status: Status | null) => void>();
 
-const front = () => AppState.currentState === "active";
+// At launch the state is not yet "active" even with the app on screen; only "background" means off screen.
+const front = () => AppState.currentState !== "background";
 
 let passing: Promise<void> | null = null;
 
@@ -52,6 +56,9 @@ async function once(why: string): Promise<void> {
     : pendant === "away" ? "pendant not in range"
     : `${received} pages copied (${ended}), ${left} still on the pendant, ${waiting} waiting for the computer`;
   if (!front() || why !== "timer" || received > 0) await now.note(`Sync (${why}${where}): ${outcome}`).catch(() => {});
+  if (alerting && pendant === "idle") {
+    await alerts.synced(Date.now(), now.engine.status.hoursFree).catch(() => {});
+  }
   const id = remembered();
   if (id && id !== storedPendant) {
     storedPendant = id;
@@ -60,12 +67,15 @@ async function once(why: string): Promise<void> {
   watch();
 }
 
-function woken(why: Wake): void {
-  running?.then((now) => {
-    if (!front() || why !== "battery") now.note(`Pendant ${why}`).catch(() => {});
-  });
-  if (why === "disconnected") return; // the phone is already waiting for it to come back
+function woken(why: Wake | "audio"): void {
   const since = Date.now() - lastPassMs;
+  if (why === "audio") {
+    // Audio arrives many times a second while someone is talking. On screen the timer does the syncing.
+    if (!front() && since >= BACK_MS) pass(why).catch(() => {});
+    return;
+  }
+  running?.then((now) => now.note(`Pendant ${why}`).catch(() => {}));
+  if (why === "disconnected") return; // the phone is already waiting for it to come back
   if (front() ? since >= AGAIN_MS || why === "reconnected" : since >= (why === "reconnected" ? AGAIN_MS : BACK_MS)) {
     pass(why).catch(() => {});
   }
@@ -74,6 +84,10 @@ function woken(why: Wake): void {
 /** Begin syncing for this sign-in. Calling again with the same sign-in changes nothing. */
 export function start(saved: Saved): void {
   freeWhen = saved.freeWhen;
+  live = saved.live;
+  alerting = saved.alerts;
+  if (!alerting) alerts.off().catch(() => {});
+  else if (saved.token && front()) alerts.allow().catch(() => {});
   if (!saved.token) return stop();
   const key = `${saved.address}\n${saved.token}`;
   if (runningKey === key) return;
@@ -82,7 +96,9 @@ export function start(saved: Saved): void {
   const token = saved.token;
   const mine = (async (): Promise<Running> => {
     const queue = await openQueue();
-    const engine = new Engine({ radio, queue, computer: computer(saved.address, token), freeWhen: () => freeWhen });
+    const engine = new Engine({ radio, queue, computer: computer(saved.address, token), freeWhen: () => freeWhen,
+      live: () => live, onHeard: () => woken("audio"),
+    });
     const unsubscribe = engine.subscribe((next) => {
       if (runningKey !== key) return;
       status = next;
@@ -113,12 +129,21 @@ export function stop(): void {
 }
 
 /** What the app does at launch, before any screen: iOS may have started it for the pendant alone. */
-export async function boot(): Promise<void> {
+async function boot(): Promise<void> {
+  // The keychain outlives the app: one just installed starts from nothing, not from the last install's sign-in.
+  const queue = await openQueue();
+  if (queue.fresh) {
+    await forget();
+    await queue.note("Installed");
+  }
   storedPendant = await loadPendant();
   remember(storedPendant);
   const saved = await load();
   if (saved?.token) start(saved);
 }
+
+/** Done once per launch. Settings are safe to read after it. */
+export const booted = boot().catch(() => {});
 
 export function subscribe(listener: (status: Status | null) => void): () => void {
   listeners.add(listener);
@@ -127,6 +152,15 @@ export function subscribe(listener: (status: Status | null) => void): () => void
 }
 
 export const syncNow = () => pass("asked").catch(() => {});
+
+/** Set the light's brightness, 0 to 100. Throws with words for the person if the pendant cannot be reached. */
+export async function setLight(percent: number): Promise<void> {
+  const now = await running;
+  if (!now) throw new Error("Sign in first.");
+  await passing?.catch(() => {});
+  await now.engine.light(percent);
+  await now.note(`Light set to ${percent}%`).catch(() => {});
+}
 
 /** The latest things that happened, newest first. */
 export async function recent(limit = 30): Promise<Note[]> {

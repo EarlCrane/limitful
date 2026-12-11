@@ -80,7 +80,15 @@ export class CommandEncoder {
     return this.command(6, intField(1, timestampMs));
   }
 
-  /** download: push stored pages to the phone. Neither: record to flash, the resting state. */
+  /** How bright the pendant's light is, 0 (off) to 100. */
+  setLedBrightness(percent: number): Uint8Array {
+    return this.command(26, intField(1, Math.max(0, Math.min(100, Math.round(percent)))));
+  }
+
+  /**
+   * download: push stored pages to the phone. realtime: send audio as it is heard, while
+   * still recording to flash. Neither: record to flash and say nothing, the resting state.
+   */
   setMode(download: boolean, realtime: boolean): Uint8Array {
     return this.command(8, concat(intField(1, Number(download)), intField(2, Number(realtime))));
   }

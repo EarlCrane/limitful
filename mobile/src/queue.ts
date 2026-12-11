@@ -13,7 +13,7 @@ const KEEP_NOTES = 500;
 
 type Row = { session: number; idx: number; seq: number; data: Uint8Array };
 
-export async function openQueue(): Promise<Queue & { clear(): Promise<void>; note(what: string): Promise<void>; notes(limit: number): Promise<Note[]> }> {
+export async function openQueue(): Promise<Queue & { clear(): Promise<void>; note(what: string): Promise<void>; notes(limit: number): Promise<Note[]>; fresh: boolean }> {
   const db = await SQLite.openDatabaseAsync("pages.db");
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
@@ -29,11 +29,16 @@ export async function openQueue(): Promise<Queue & { clear(): Promise<void>; not
     CREATE INDEX IF NOT EXISTS pages_waiting ON pages (uploaded_ms) WHERE uploaded_ms IS NULL;
     CREATE TABLE IF NOT EXISTS notes (at_ms INTEGER NOT NULL, what TEXT NOT NULL);
   `);
+  // Nothing ever written here means the app was just installed.
+  const seen = await db.getFirstAsync<{ n: number }>("SELECT (SELECT COUNT(*) FROM pages) + (SELECT COUNT(*) FROM notes) AS n");
+  const fresh = !seen?.n;
   await db.runAsync("DELETE FROM pages WHERE uploaded_ms < ?", Date.now() - KEEP_SENT_DAYS * 86_400_000);
 
   const marks = (count: number) => Array(count).fill("?").join(",");
 
   return {
+    fresh,
+
     async save(pages) {
       await db.withExclusiveTransactionAsync(async (txn) => {
         for (const page of pages) {

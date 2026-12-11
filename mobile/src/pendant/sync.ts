@@ -51,6 +51,7 @@ export type SyncOptions = {
   checkpointEveryPages?: number;
 };
 
+const TAIL_MS = 1500;
 const LOST = "The pendant disconnected before the download started.";
 
 export class Pendant {
@@ -59,6 +60,7 @@ export class Pendant {
   private statusWaiter: ((state: StorageState) => void) | null = null;
   private pages: FlashPage[] | null = null;
   private wake: (() => void) | null = null;
+  private heard: (() => void) | null = null;
 
   constructor(private link: Link) {
     link.onNotify = (data) => this.notified(data);
@@ -69,7 +71,23 @@ export class Pendant {
     await this.link.write(this.encoder.setTime(nowMs));
   }
 
+  /** Set how bright the light is, 0 (off) to 100. */
+  async light(percent: number): Promise<void> {
+    await this.link.write(this.encoder.setLedBrightness(percent));
+  }
+
+  /**
+   * Have the pendant send audio as it hears it, or stop. The audio is not kept: it is on
+   * the pendant's storage all the same. It is asked for only as a sign that there is
+   * something new to download. `heard` is called for each thing the pendant sends.
+   */
+  async listen(heard: (() => void) | null): Promise<void> {
+    this.heard = heard;
+    await this.link.write(this.encoder.setMode(false, heard !== null));
+  }
+
   private notified(data: Uint8Array): void {
+    if (!this.pages && !this.statusWaiter) this.heard?.();
     this.offerStatus(data);
     const packet = parseBlePacket(data);
     if (!packet) return;
@@ -188,9 +206,13 @@ export class Pendant {
     try {
       while (true) {
         if (options.stopped?.()) break;
-        const page = await this.nextPage(stallMs);
+        // The newest page the pendant counts is often the one it is still writing, which it
+        // does not send. With only that one to come, give it a moment, not the whole wait.
+        const last = maxSeen >= endPage - 1 && received > 0;
+        const page = await this.nextPage(last ? Math.min(stallMs, TAIL_MS) : stallMs);
         if (!page) {
           if (lost()) reason = "dropped";
+          else if (last) reason = "caught_up";
           break;
         }
         received += 1;

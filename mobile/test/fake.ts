@@ -27,6 +27,14 @@ export class FakePendant implements Link {
   /** Before these page indexes, say something that is not a page, as a recording pendant does. */
   chatter = new Set<number>();
   free = 100_000;
+  /** Sending audio as it hears it, as asked. */
+  live = false;
+  brightness: number | null = null;
+
+  /** Hear something: in live mode the pendant sends it on. */
+  hear(): void {
+    if (this.live) this.notify(Uint8Array.of(0x1a, 0x02, 0x01, 0x02));
+  }
   private sent = 0;
   private out = 0;
 
@@ -47,6 +55,8 @@ export class FakePendant implements Link {
     if (field === 6) this.clockMs = first;
     if (field === 21) queueMicrotask(() => this.notify(this.statusBytes()));
     if (field === 7) this.pages = this.pages.filter((p) => p.index > first);
+    if (field === 8) this.live = first === 0 && decodeVarint(body, 3)[0] === 1;
+    if (field === 26) this.brightness = first;
     if (field === 8 && first === 1) setTimeout(() => this.pour(), 0);
   }
 

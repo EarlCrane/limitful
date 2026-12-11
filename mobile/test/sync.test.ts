@@ -181,3 +181,53 @@ test("something other than a page, said mid-download, does not end the download"
   expect(computer.has).toEqual(range(100, 139));
   expect(engine.status).toMatchObject({ ended: "caught_up", left: 0 });
 });
+
+test("the newest page, still being written, is not waited for long", async () => {
+  const { pendant, computer, engine } = setup();
+  pendant.lose = new Set([139]); // the pendant counts it but does not send it yet
+  await engine.cycle();
+  expect(computer.has).toEqual(range(100, 138));
+  expect(engine.status).toMatchObject({ pendant: "idle", ended: "caught_up", left: 0 });
+});
+
+test("the light is set over the held connection, after any sync under way", async () => {
+  const { pendant, engine, radio } = setup();
+  radio.holds = true;
+  const syncing = engine.cycle();
+  await engine.light(20);
+  await syncing;
+  expect(pendant.brightness).toBe(20);
+  expect(pendant.pages).toEqual([]); // the sync finished first
+  expect(radio.closed).toBe(0);
+});
+
+test("the light cannot be set with the pendant out of range, and says so", async () => {
+  const { engine, radio } = setup();
+  radio.near = false;
+  await expect(engine.light(0)).rejects.toThrow("not in range");
+});
+
+test("asked to, the pendant says when it hears something between syncs, and not during one", async () => {
+  const pendant = new FakePendant();
+  pendant.pages = range(100, 119).map((index) => page(index));
+  const radio = new FakeRadio(pendant);
+  radio.holds = true;
+  let heard = 0;
+  let live = true;
+  const engine = new Engine({
+    radio, queue: new MemoryQueue(), computer: new FakeComputer(), freeWhen: () => "computer", sync: fast,
+    scanMs: 10, live: () => live, onHeard: () => (heard += 1),
+  });
+  await engine.cycle();
+  expect(pendant.live).toBe(true);
+  pendant.hear();
+  expect(heard).toBeGreaterThan(0);
+  const before = heard;
+
+  // Switched off: the next sync leaves the pendant quiet.
+  live = false;
+  await engine.cycle();
+  expect(pendant.live).toBe(false);
+  pendant.hear();
+  expect(heard).toBe(before);
+});

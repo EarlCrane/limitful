@@ -48,3 +48,16 @@ export function computerLine(status: Status): string | null {
     ? `${amount} waiting on this phone until the computer is in reach`
     : `${amount} on its way to the computer`;
 }
+
+const QUIET_FROM = 22; // no warnings from 10 at night
+const QUIET_TO = 8; // until 8 in the morning
+
+/** When to warn that syncing has stopped: `afterMs` from now, or the morning if that is at night. */
+export function alertAt(nowMs: number, afterMs = 4 * 3_600_000): number {
+  const at = new Date(nowMs + afterMs);
+  const hour = at.getHours();
+  if (hour >= QUIET_TO && hour < QUIET_FROM) return at.getTime();
+  if (hour >= QUIET_FROM) at.setDate(at.getDate() + 1);
+  at.setHours(QUIET_TO, 30, 0, 0);
+  return at.getTime();
+}

@@ -59,6 +59,8 @@ cd mobile && npm ci && npm run typecheck && npm test
   the phone (SQLite), and the calls to the computer. These need a device.
 - `src/service.ts`: when to sync, on screen or woken in the background, and
   the diary of what it did.
+- `src/alerts.ts`: the notification booked ahead after every sync, shown only
+  if no sync comes to move it on.
 - `App.tsx`: the sign-in screen, the Lifelog page in a web view, the status bar.
 
 On the computer, the app uses `/api/login` with `"token": true`, an

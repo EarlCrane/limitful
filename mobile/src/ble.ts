@@ -89,7 +89,7 @@ async function ready(): Promise<void> {
     const timer = setTimeout(() => {
       subscription.remove();
       ble.state().then(resolve);
-    }, 3000);
+    }, 6000);
     const subscription = ble.onStateChange((now) => {
       if (now === State.Unknown || now === State.Resetting) return;
       clearTimeout(timer);
@@ -98,7 +98,9 @@ async function ready(): Promise<void> {
     }, true);
   });
   if (state === State.Unauthorized) throw new PendantError("Allow Bluetooth for Limitful in the phone's settings.");
-  if (state !== State.PoweredOn) throw new PendantError("Bluetooth is off.");
+  if (state === State.PoweredOff) throw new PendantError("Bluetooth is off.");
+  // Just installed, or just switched on: the phone has not said yet. The next pass will know.
+  if (state !== State.PoweredOn) throw new PendantError("Bluetooth is not ready yet.");
 }
 
 function isPendant(device: Device): boolean {

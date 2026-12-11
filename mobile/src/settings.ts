@@ -4,7 +4,17 @@ import * as SecureStore from "expo-secure-store";
 
 import type { FreeWhen } from "./engine";
 
-export type Saved = { address: string; token: string | null; freeWhen: FreeWhen };
+export type Saved = {
+  address: string;
+  token: string | null;
+  freeWhen: FreeWhen;
+  /** Tell me, with a notification, when syncing has stopped or the pendant is nearly full. */
+  alerts: boolean;
+  /** Sync as audio is heard, not only when the pendant comes back or its battery level moves. */
+  live: boolean;
+  /** The light's brightness as last set from this phone; the pendant cannot be asked. */
+  light: number | null;
+};
 
 const KEY = "limitful.settings";
 const PENDANT = "limitful.pendant";
@@ -19,6 +29,9 @@ export async function load(): Promise<Saved | null> {
       address: saved.address,
       token: typeof saved.token === "string" ? saved.token : null,
       freeWhen: saved.freeWhen === "phone" ? "phone" : "computer",
+      alerts: saved.alerts !== false,
+      live: saved.live === true,
+      light: typeof saved.light === "number" ? saved.light : null,
     };
   } catch {
     return null;
@@ -36,4 +49,10 @@ export async function loadPendant(): Promise<string | null> {
 
 export async function savePendant(id: string): Promise<void> {
   await SecureStore.setItemAsync(PENDANT, id, LOCKED_TOO);
+}
+
+/** Forget everything, as a newly installed app should: the phone's keychain outlives the app. */
+export async function forget(): Promise<void> {
+  await SecureStore.deleteItemAsync(KEY, LOCKED_TOO).catch(() => {});
+  await SecureStore.deleteItemAsync(PENDANT, LOCKED_TOO).catch(() => {});
 }

@@ -59,6 +59,18 @@ To get them, pull and run `uv sync`. What is planned is in the
   back in reach or its battery level moves. Its pendant sheet lists what it
   did lately, and the bar says how much audio is still on the pendant.
   ([@andreibondarev])
+- Set the pendant's light from the phone app: off, low, medium or full, in
+  the pendant sheet. ([@andreibondarev])
+- The phone app sends a notification when nothing has come from the pendant
+  for four hours, or the pendant is nearly full. Never at night, and it can
+  be switched off. ([@andreibondarev])
+- The phone app has an experimental **Sync as you talk** switch: the pendant
+  tells the phone whenever it hears something, so recordings arrive within
+  minutes with the app off screen. Its cost in battery is not yet measured.
+  ([@andreibondarev])
+- A newly installed phone app starts signed out, a sync no longer waits half
+  a minute for the page the pendant is still writing, and a phone whose
+  Bluetooth is not ready yet is no longer told it is off. ([@andreibondarev])
 - Experimental: a phone app, in `mobile/`, that copies recordings off the
   pendant over Bluetooth while you are away from the computer and passes them
   on when it is in reach. You build it yourself, and it has been run on one

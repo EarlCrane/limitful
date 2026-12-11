@@ -3783,7 +3783,7 @@ async function showSettings() {
       about.classList.remove("failed");
       about.textContent = `The phone app has the pendant. It last handed recordings over ${at(p.on_phone)}. `
         + (seen ? `Battery and space are as the app found them ${at(seen.at)}. ` : "Battery and space show here after the app's next sync. ")
-        + "Sync now is in the phone app: tap the bar at the bottom. The light cannot be changed from here. To use the pendant with this computer again, pair it here (Pairing, below).";
+        + "Sync now and the light are in the phone app: tap the bar at the bottom. To use the pendant with this computer again, pair it here (Pairing, below).";
       return;
     }
     if (p.refused && !known && !p.error) {

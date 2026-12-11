@@ -82,6 +82,10 @@ export type EngineOptions = {
   queue: Queue;
   computer: Computer;
   freeWhen(): FreeWhen;
+  /** Between syncs, have the pendant send audio as it hears it, purely as a sign there is more to fetch. */
+  live?(): boolean;
+  /** The pendant sent something between syncs. */
+  onHeard?(): void;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   scanMs?: number;
@@ -183,13 +187,44 @@ export class Engine {
       };
       this.set({
         pendant: "idle", lastSyncMs: this.now(), ended: result.reason,
-        left: Math.max(0, pageCount(state) - result.pagesReceived),
+        left: result.reason === "caught_up" ? 0 : Math.max(0, pageCount(state) - result.pagesReceived),
         hoursFree: Math.round((this.reading.freePages * PAGE_SECONDS) / 360) / 10,
       });
       well = result.reason !== "dropped";
     } finally {
-      await (well && connection.rest ? connection.rest() : connection.close()).catch(() => {});
+      await this.settle(connection, pendant, well);
     }
+  }
+
+  /** Leave the connection as it should be between syncs: held and listening, held, or closed. */
+  private async settle(connection: Connection, pendant: Pendant, well: boolean): Promise<void> {
+    if (!well || !connection.rest) return void (await connection.close().catch(() => {}));
+    try {
+      // Said every time: the pendant may still be listening from before the switch was turned off.
+      await pendant.listen(this.options.live?.() ? () => this.options.onHeard?.() : null);
+      await connection.rest();
+    } catch {
+      await connection.close().catch(() => {});
+    }
+  }
+
+  /** Set how bright the pendant's light is, 0 to 100. Waits for a sync that is under way. */
+  async light(percent: number): Promise<void> {
+    while (this.running) await this.running.catch(() => {});
+    const work = (async () => {
+      const found = await this.options.radio.find(this.options.scanMs ?? 8000);
+      if (!found) throw new PendantError("The pendant is not in range.");
+      const { connection, pendant } = await this.connect(found);
+      let well = false;
+      try {
+        await pendant.light(percent);
+        well = true;
+      } finally {
+        await this.settle(connection, pendant, well);
+      }
+    })();
+    this.running = work.catch(() => {}).finally(() => (this.running = null));
+    await work;
   }
 
   /**

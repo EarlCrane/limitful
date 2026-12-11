@@ -21,7 +21,7 @@ import { WebView } from "react-native-webview";
 import type { Status } from "./src/engine";
 import type { Note } from "./src/queue";
 import { signIn, tidyAddress } from "./src/server";
-import { recent, start, stop, subscribe, syncNow } from "./src/service";
+import { booted, recent, setLight, start, stop, subscribe, syncNow } from "./src/service";
 import { type Saved, load, save } from "./src/settings";
 import { computerLine, pendantLine } from "./src/words";
 
@@ -34,7 +34,7 @@ export default function App() {
   const [saved, setSaved] = useState<Saved | null | undefined>(undefined);
 
   useEffect(() => {
-    load().then((found) => {
+    booted.then(load).then((found) => {
       setSaved(found);
       if (found) save(found).catch(() => {}); // saved again so it can be read while the phone is locked
     });
@@ -64,7 +64,10 @@ export default function App() {
           <Home saved={saved} token={saved.token} change={change} colours={colours} />
         ) : (
           <SignIn address={saved?.address ?? ""} colours={colours}
-            done={(address, token) => change({ address, token, freeWhen: saved?.freeWhen ?? "computer" })} />
+            done={(address, token) => change({
+              address, token, freeWhen: saved?.freeWhen ?? "computer",
+              alerts: saved?.alerts ?? true, live: saved?.live ?? false, light: saved?.light ?? null,
+            })} />
         )}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -121,6 +124,21 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
   const [attempt, setAttempt] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [notes, setNotes] = useState<Note[]>([]);
+  const [lighting, setLighting] = useState<number | null>(null);
+  const [lightProblem, setLightProblem] = useState<string | null>(null);
+
+  const light = async (percent: number) => {
+    setLighting(percent);
+    setLightProblem(null);
+    try {
+      await setLight(percent);
+      change({ ...saved, light: percent });
+    } catch (err) {
+      setLightProblem(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLighting(null);
+    }
+  };
 
   useEffect(() => subscribe(setStatus), []);
   useEffect(() => {
@@ -207,6 +225,50 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
                 onValueChange={(on) => change({ ...saved, freeWhen: on ? "phone" : "computer" })}
                 trackColor={{ true: colours.accent }} />
             </View>
+            <View style={[styles.row, { borderTopColor: colours.line }]}>
+              <View style={{ flex: 1, gap: 8 }}>
+                <Text style={[styles.label, { color: colours.ink }]}>Light</Text>
+                <View style={{ flexDirection: "row", gap: 8 }} accessibilityRole="radiogroup">
+                  {LIGHTS.map(([label, percent]) => {
+                    const on = saved.light === percent;
+                    return (
+                      <Pressable key={label} onPress={() => light(percent)} disabled={lighting !== null}
+                        accessibilityRole="radio" accessibilityState={{ selected: on, disabled: lighting !== null }}
+                        style={[styles.choice, { borderColor: on ? colours.accent : colours.line, backgroundColor: on ? colours.accent : "transparent" },
+                          lighting !== null && lighting !== percent && { opacity: 0.5 }]}>
+                        {lighting === percent
+                          ? <ActivityIndicator size="small" color={on ? colours.onAccent : colours.accent} />
+                          : <Text style={[styles.choiceText, { color: on ? colours.onAccent : colours.ink }]}>{label}</Text>}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                {lightProblem ? <Text style={[styles.small, { color: colours.bad }]} accessibilityRole="alert">{lightProblem}</Text> : null}
+              </View>
+            </View>
+            <View style={[styles.row, { borderTopColor: colours.line }]}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[styles.label, { color: colours.ink }]} nativeID="alerts-label">Tell me when syncing stops</Text>
+                <Text style={[styles.small, { color: colours.muted }]}>
+                  A notification if nothing has come from the pendant for four hours, or it is nearly full. Never at night.
+                </Text>
+              </View>
+              <Switch value={saved.alerts} accessibilityLabelledBy="alerts-label"
+                onValueChange={(on) => change({ ...saved, alerts: on })} trackColor={{ true: colours.accent }} />
+            </View>
+            <View style={[styles.row, { borderTopColor: colours.line }]}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[styles.label, { color: colours.ink }]} nativeID="live-label">Sync as you talk (experimental)</Text>
+                <Text style={[styles.small, { color: colours.muted }]}>
+                  Off: with the app off screen, it syncs when the pendant comes back in reach or its battery level
+                  moves. On: the pendant also tells the phone whenever it hears something, so recordings arrive
+                  within minutes. Likely to use more of the pendant's battery; not yet measured.
+                </Text>
+              </View>
+              <Switch value={saved.live} accessibilityLabelledBy="live-label"
+                onValueChange={(on) => { change({ ...saved, live: on }); setTimeout(syncNow, 500); }}
+                trackColor={{ true: colours.accent }} />
+            </View>
             {notes.length ? (
               <View style={[styles.row, { borderTopColor: colours.line }]}>
                 <View style={{ flex: 1, gap: 4 }}>
@@ -237,6 +299,8 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
   );
 }
 
+const LIGHTS: [string, number][] = [["Off", 0], ["Low", 20], ["Medium", 60], ["Full", 100]];
+
 function Button({ label, onPress, disabled, quiet, colours }: { label: string; onPress: () => void; disabled?: boolean; quiet?: boolean; colours: Colours }) {
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled: !!disabled }}
@@ -266,5 +330,7 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5, marginHorizontal: 5 },
   shade: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)" },
   sheet: { borderTopLeftRadius: 18, borderTopRightRadius: 18, maxHeight: "80%" },
+  choice: { flex: 1, minHeight: 44, borderWidth: 1, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  choiceText: { fontSize: 15, fontWeight: "600" },
   row: { flexDirection: "row", alignItems: "center", gap: 14, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14 },
 });

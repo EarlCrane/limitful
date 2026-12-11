@@ -426,7 +426,11 @@ on Android**, and it is not in the app stores: you build it yourself (see
   deletes it from the pendant as soon as the phone has it; until you are back,
   the phone then holds the only copy.
 - The bar at the bottom says what the pendant is doing and how much audio is
-  waiting on the phone. Tap it for battery, space left and **Sync now**.
+  waiting on the phone. Tap it for battery, space left, **Sync now** and the
+  pendant's **Light** (off, low, medium or full).
+- **Tell me when syncing stops** sends a notification if nothing has come from
+  the pendant for four hours, or it has under four hours of room left. One
+  that would come between 10 at night and 8 in the morning waits until 8:30.
 - **Syncing with the app off screen (iPhone).** The app keeps its connection
   to the pendant and asks the phone to wake it when the pendant comes back in
   reach or its battery level moves; it then syncs, at most every five
@@ -434,6 +438,11 @@ on Android**, and it is not in the app stores: you build it yourself (see
   it syncs over a day with the phone locked has not been measured. Swiping
   the app away in the app switcher stops it until you open it again. Tap the
   bar and read **Lately** to see when it last synced and why.
+- **Sync as you talk (experimental)** adds a third reason to wake: the pendant
+  tells the phone whenever it hears something. It still records to its own
+  storage. What this costs the pendant's battery has not been measured.
+- A newly installed app starts signed out, even if an earlier install was
+  signed in.
 
 ## Using it from other apps (MCP)
 
