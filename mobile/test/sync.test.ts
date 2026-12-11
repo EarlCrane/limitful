@@ -159,3 +159,25 @@ test("two calls at once share one pass", async () => {
   await Promise.all([engine.cycle(), engine.cycle()]);
   expect(radio.opened).toBe(1);
 });
+
+test("a connection that can be held is left open after a good sync, and closed after a dropped one", async () => {
+  const { pendant, engine, radio } = setup();
+  radio.holds = true;
+  await engine.cycle();
+  expect([radio.rested, radio.closed]).toEqual([1, 0]);
+  expect(pendant.up).toBe(true);
+
+  pendant.pages = range(200, 239).map((index) => page(index));
+  pendant.again();
+  pendant.dropAfter = 10;
+  await engine.cycle();
+  expect([radio.rested, radio.closed]).toEqual([1, 1]);
+});
+
+test("something other than a page, said mid-download, does not end the download", async () => {
+  const { pendant, computer, engine } = setup();
+  pendant.chatter = new Set([100, 120]); // the first arrives while the download is waiting for a page
+  await engine.cycle();
+  expect(computer.has).toEqual(range(100, 139));
+  expect(engine.status).toMatchObject({ ended: "caught_up", left: 0 });
+});

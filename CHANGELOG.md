@@ -50,10 +50,19 @@ To get them, pull and run `uv sync`. What is planned is in the
   ([@andreibondarev])
 - A sync that fails says so in one line, with what to try folded under it.
   ([@andreibondarev])
+- The phone app no longer stops a download partway. The pendant says other
+  things while it sends audio, and the app took the first of them for the
+  end, so a long backlog came across a few seconds at a time.
+  ([@andreibondarev])
+- The phone app syncs while it is off screen, on an iPhone: it keeps its
+  connection to the pendant and the phone wakes it when the pendant comes
+  back in reach or its battery level moves. Its pendant sheet lists what it
+  did lately, and the bar says how much audio is still on the pendant.
+  ([@andreibondarev])
 - Experimental: a phone app, in `mobile/`, that copies recordings off the
   pendant over Bluetooth while you are away from the computer and passes them
-  on when it is in reach. You build it yourself, and it has only been run
-  against a simulated pendant so far. See
+  on when it is in reach. You build it yourself, and it has been run on one
+  iPhone with one pendant so far. See
   [The phone app](docs/guide.md#the-phone-app-experimental). ([@andreibondarev])
 
 ## 2026-12-10

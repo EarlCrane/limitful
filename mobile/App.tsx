@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -18,14 +18,12 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
-import { radio } from "./src/ble";
-import { Engine, type FreeWhen, type Status } from "./src/engine";
-import { openQueue } from "./src/queue";
-import { computer, signIn, tidyAddress } from "./src/server";
+import type { Status } from "./src/engine";
+import type { Note } from "./src/queue";
+import { signIn, tidyAddress } from "./src/server";
+import { recent, start, stop, subscribe, syncNow } from "./src/service";
 import { type Saved, load, save } from "./src/settings";
 import { computerLine, pendantLine } from "./src/words";
-
-const EVERY_MS = 60_000; // how often to look for the pendant while the app is open
 
 type Colours = { bg: string; panel: string; ink: string; muted: string; accent: string; onAccent: string; line: string; bad: string };
 const LIGHT: Colours = { bg: "#eef2ef", panel: "#ffffff", ink: "#13201a", muted: "#5e6e66", accent: "#0b6b58", onAccent: "#ffffff", line: "#d5ddd8", bad: "#a3341f" };
@@ -36,8 +34,18 @@ export default function App() {
   const [saved, setSaved] = useState<Saved | null | undefined>(undefined);
 
   useEffect(() => {
-    load().then(setSaved);
+    load().then((found) => {
+      setSaved(found);
+      if (found) save(found).catch(() => {}); // saved again so it can be read while the phone is locked
+    });
   }, []);
+
+  // Syncing follows the sign-in, whichever screen is up.
+  useEffect(() => {
+    if (saved === undefined) return;
+    if (saved?.token) start(saved);
+    else stop();
+  }, [saved]);
 
   const change = useCallback((next: Saved) => {
     setSaved(next);
@@ -108,46 +116,20 @@ function SignIn({ address: known, done, colours }: { address: string; done: (add
 
 function Home({ saved, token, change, colours }: { saved: Saved; token: string; change: (next: Saved) => void; colours: Colours }) {
   const [status, setStatus] = useState<Status | null>(null);
-  const [engine, setEngine] = useState<Engine | null>(null);
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState<"loading" | "shown" | "unreachable">("loading");
   const [attempt, setAttempt] = useState(0);
   const [now, setNow] = useState(Date.now());
-  const freeWhen = useRef<FreeWhen>(saved.freeWhen);
-  freeWhen.current = saved.freeWhen;
+  const [notes, setNotes] = useState<Note[]>([]);
 
-  // The engine: one for as long as this sign-in lasts.
+  useEffect(() => subscribe(setStatus), []);
   useEffect(() => {
-    let made: Engine | null = null;
-    let stop = () => {};
-    let ended = false;
-    openQueue().then((queue) => {
-      if (ended) return;
-      made = new Engine({ radio, queue, computer: computer(saved.address, token), freeWhen: () => freeWhen.current });
-      stop = made.subscribe(setStatus);
-      setEngine(made);
-    });
-    return () => {
-      ended = true;
-      stop();
-    };
-  }, [saved.address, token]);
-
-  // Look for the pendant now, every minute while the app is in front, and when it comes back.
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   useEffect(() => {
-    if (!engine) return;
-    const look = () => {
-      setNow(Date.now());
-      if (AppState.currentState === "active") engine.cycle();
-    };
-    look();
-    const timer = setInterval(look, EVERY_MS);
-    const listener = AppState.addEventListener("change", (state) => state === "active" && look());
-    return () => {
-      clearInterval(timer);
-      listener.remove();
-    };
-  }, [engine]);
+    if (open) recent(12).then(setNotes).catch(() => {});
+  }, [open, status?.lastSyncMs]);
 
   const signOut = () => change({ ...saved, token: null });
   // The app has the session as a token; the page needs it as a cookie, and this address swaps one for the other.
@@ -210,8 +192,8 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
                 {status.hoursFree !== null ? <Text style={[styles.body, { color: colours.muted }]}>Room for {status.hoursFree} more hours</Text> : null}
               </View>
             ) : null}
-            <Button label="Sync now" colours={colours} onPress={() => engine?.cycle()}
-              disabled={!engine || status?.pendant === "syncing" || status?.pendant === "connecting" || status?.pendant === "looking"} />
+            <Button label="Sync now" colours={colours} onPress={() => { syncNow(); }}
+              disabled={!status || status?.pendant === "syncing" || status?.pendant === "connecting" || status?.pendant === "looking"} />
             <View style={[styles.row, { borderTopColor: colours.line }]}>
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={[styles.label, { color: colours.ink }]} nativeID="free-label">Free up the pendant away from the computer</Text>
@@ -225,6 +207,18 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
                 onValueChange={(on) => change({ ...saved, freeWhen: on ? "phone" : "computer" })}
                 trackColor={{ true: colours.accent }} />
             </View>
+            {notes.length ? (
+              <View style={[styles.row, { borderTopColor: colours.line }]}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={[styles.label, { color: colours.ink }]}>Lately</Text>
+                  {notes.map((each, index) => (
+                    <Text key={index} style={[styles.small, { color: colours.muted }]}>
+                      {new Date(each.atMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}  {each.what}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+            ) : null}
             <View style={[styles.row, { borderTopColor: colours.line }]}>
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={[styles.label, { color: colours.ink }]}>Computer</Text>

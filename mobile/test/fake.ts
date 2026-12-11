@@ -24,6 +24,8 @@ export class FakePendant implements Link {
   dropAfter = Infinity;
   /** Leave these page indexes out when sending, as if they were lost in the air. */
   lose = new Set<number>();
+  /** Before these page indexes, say something that is not a page, as a recording pendant does. */
+  chatter = new Set<number>();
   free = 100_000;
   private sent = 0;
   private out = 0;
@@ -73,6 +75,7 @@ export class FakePendant implements Link {
         return;
       }
       this.sent += 1;
+      if (this.chatter.has(each.index)) this.notify(this.statusBytes());
       if (!this.lose.has(each.index)) this.notify(encodePages([each]));
     }
   }
@@ -89,6 +92,10 @@ export class FakePendant implements Link {
 export class FakeRadio implements Radio {
   opened = 0;
   near = true;
+  /** Whether a connection can be left open between passes, as the phone's can. */
+  holds = false;
+  rested = 0;
+  closed = 0;
   constructor(public pendant: FakePendant) {}
 
   async find() {
@@ -97,7 +104,11 @@ export class FakeRadio implements Radio {
       open: async (): Promise<Connection> => {
         this.opened += 1;
         this.pendant.up = true;
-        return { link: this.pendant, battery: async () => 81, close: async () => void (this.pendant.up = false) };
+        return {
+          link: this.pendant, battery: async () => 81,
+          close: async () => { this.closed += 1; this.pendant.up = false; },
+          ...(this.holds ? { rest: async () => void (this.rested += 1) } : {}),
+        };
       },
     };
   }

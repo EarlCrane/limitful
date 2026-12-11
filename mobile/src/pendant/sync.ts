@@ -77,7 +77,11 @@ export class Pendant {
     if (!payload) return;
     this.offerStatus(payload);
     if (this.pages) {
-      this.pages.push(...parsePendantMessage(payload));
+      // The pendant says other things mid-download, such as that it started recording.
+      // Only a page may wake the download: an empty wake would read as the pendant going quiet.
+      const pages = parsePendantMessage(payload);
+      if (!pages.length) return;
+      this.pages.push(...pages);
       this.wake?.();
     }
   }

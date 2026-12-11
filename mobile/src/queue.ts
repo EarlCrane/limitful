@@ -7,9 +7,13 @@ import type { FlashPage } from "./pendant/protocol";
 
 const KEEP_SENT_DAYS = 60; // how long a page is remembered as passed on, so it is never sent twice
 
+/** A line in the app's diary of what it did, mostly so background syncing can be checked afterwards. */
+export type Note = { atMs: number; what: string };
+const KEEP_NOTES = 500;
+
 type Row = { session: number; idx: number; seq: number; data: Uint8Array };
 
-export async function openQueue(): Promise<Queue & { clear(): Promise<void> }> {
+export async function openQueue(): Promise<Queue & { clear(): Promise<void>; note(what: string): Promise<void>; notes(limit: number): Promise<Note[]> }> {
   const db = await SQLite.openDatabaseAsync("pages.db");
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
@@ -23,6 +27,7 @@ export async function openQueue(): Promise<Queue & { clear(): Promise<void> }> {
       uploaded_ms INTEGER
     );
     CREATE INDEX IF NOT EXISTS pages_waiting ON pages (uploaded_ms) WHERE uploaded_ms IS NULL;
+    CREATE TABLE IF NOT EXISTS notes (at_ms INTEGER NOT NULL, what TEXT NOT NULL);
   `);
   await db.runAsync("DELETE FROM pages WHERE uploaded_ms < ?", Date.now() - KEEP_SENT_DAYS * 86_400_000);
 
@@ -79,6 +84,15 @@ export async function openQueue(): Promise<Queue & { clear(): Promise<void> }> {
     async waiting() {
       const row = await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM pages WHERE uploaded_ms IS NULL");
       return row?.n ?? 0;
+    },
+
+    async note(what) {
+      await db.runAsync("INSERT INTO notes (at_ms, what) VALUES (?, ?)", Date.now(), what);
+      await db.runAsync("DELETE FROM notes WHERE rowid <= (SELECT MAX(rowid) FROM notes) - ?", KEEP_NOTES);
+    },
+
+    async notes(limit) {
+      return db.getAllAsync<Note>("SELECT at_ms AS atMs, what FROM notes ORDER BY rowid DESC LIMIT ?", limit);
     },
 
     /** Forget which pages were passed on. Pages still waiting are kept. */

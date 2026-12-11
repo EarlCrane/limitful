@@ -5,10 +5,10 @@ away from your computer, and passes them to the Lifelog on your computer when
 it is in reach. The computer still transcribes and stores everything; the app
 shows the same Lifelog page it serves.
 
-**Status: written and tested against a simulated pendant. It has not yet been
-run on a phone or against a real pendant.** Treat the first run as a trial, and
-leave "Free up the pendant away from the computer" off until you have seen
-recordings arrive on the computer.
+**Status: run on one iPhone with one real pendant (firmware 1.1.20), never on
+Android.** Syncing with the app off screen is new and not yet measured over a
+day. Leave "Free up the pendant away from the computer" off until you have
+seen recordings arrive on the computer.
 
 What it is for, and how to pair the pendant with it, is in
 [the guide](../docs/guide.md#the-phone-app-experimental).

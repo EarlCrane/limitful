@@ -34,7 +34,8 @@ export function pendantLine(status: Status, nowMs: number): string {
     case "error":
       return status.problem ?? "Something went wrong with the pendant";
     default:
-      return status.lastSyncMs ? `Pendant synced ${ago(status.lastSyncMs, nowMs)}` : "Pendant not synced yet";
+      if (!status.lastSyncMs) return "Pendant not synced yet";
+      return `Pendant synced ${ago(status.lastSyncMs, nowMs)}${status.left ? `, ${audioLength(status.left)} more to copy` : ""}`;
   }
 }
 

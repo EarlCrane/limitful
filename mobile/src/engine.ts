@@ -8,7 +8,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 
 import { toHex } from "./pendant/bytes";
 import { type FlashPage, PAGE_SECONDS, pageCount } from "./pendant/protocol";
-import { type Link, Pendant, PendantError } from "./pendant/sync";
+import { type Link, Pendant, PendantError, type SyncReason } from "./pendant/sync";
 
 export const pageId = (page: FlashPage) => toHex(sha256(page.data));
 
@@ -42,6 +42,8 @@ export interface Connection {
   link: Link;
   battery(): Promise<number | null>;
   close(): Promise<void>;
+  /** Done for now, with nothing wrong. A radio that holds its connection open has this; otherwise it is closed. */
+  rest?(): Promise<void>;
 }
 
 export interface Radio {
@@ -67,6 +69,9 @@ export type Status = {
   waiting: number;
   computer: "ok" | "unreachable" | "signed_out" | "unknown";
   lastSyncMs: number | null;
+  /** How the last download ended, and how much audio the pendant still held after it. */
+  ended: SyncReason | null;
+  left: number;
 };
 
 const UPLOAD_BYTES = 2 << 20;
@@ -87,7 +92,7 @@ export type EngineOptions = {
 export class Engine {
   status: Status = {
     pendant: "idle", problem: null, received: 0, total: 0, battery: null, hoursFree: null,
-    waiting: 0, computer: "unknown", lastSyncMs: null,
+    waiting: 0, computer: "unknown", lastSyncMs: null, ended: null, left: 0,
   };
 
   private listeners = new Set<(status: Status) => void>();
@@ -154,8 +159,9 @@ export class Engine {
     const found = await radio.find(this.options.scanMs ?? 8000);
     if (!found) return this.set({ pendant: "away" });
 
-    this.set({ pendant: "connecting", received: 0, total: 0 });
+    this.set({ pendant: "connecting", received: 0, total: 0, ended: null });
     const { connection, pendant } = await this.connect(found);
+    let well = false;
     try {
       this.set({ battery: await connection.battery() });
       const result = await pendant.sync({
@@ -173,14 +179,16 @@ export class Engine {
       const freed = ackedUpTo === null ? 0 : Math.max(0, Math.min(pageCount(state), ackedUpTo - state.oldestFlashPage + 1));
       this.reading = {
         battery: this.status.battery, pages: pageCount(state) - freed,
-        freePages: state.freeCapturePages + freed, totalPages: state.totalCapturePages,
+        freePages: Math.min(state.totalCapturePages, state.freeCapturePages + freed), totalPages: state.totalCapturePages,
       };
       this.set({
-        pendant: "idle", lastSyncMs: this.now(),
+        pendant: "idle", lastSyncMs: this.now(), ended: result.reason,
+        left: Math.max(0, pageCount(state) - result.pagesReceived),
         hoursFree: Math.round((this.reading.freePages * PAGE_SECONDS) / 360) / 10,
       });
+      well = result.reason !== "dropped";
     } finally {
-      await connection.close().catch(() => {});
+      await (well && connection.rest ? connection.rest() : connection.close()).catch(() => {});
     }
   }
 

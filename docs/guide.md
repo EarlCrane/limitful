@@ -407,9 +407,9 @@ to use instead; it works at home too. Do not forward the port on your router.
 cannot: it copies recordings off the pendant over Bluetooth while you are away
 from the computer, and passes them on when the computer is in reach. The
 computer still transcribes and keeps everything, and the app shows the same
-Lifelog page. **It has been tested against a simulated pendant only, never on
-a phone or a real pendant**, and it is not in the app stores: you build it
-yourself (see [mobile/README.md](../mobile/README.md)).
+Lifelog page. **It has been run on one iPhone with one real pendant, and not
+on Android**, and it is not in the app stores: you build it yourself (see
+[mobile/README.md](../mobile/README.md)).
 
 - **The pendant talks to one device.** While it remembers the computer it
   refuses the phone. Make it forget first, with the USB cable: Settings,
@@ -427,9 +427,13 @@ yourself (see [mobile/README.md](../mobile/README.md)).
   the phone then holds the only copy.
 - The bar at the bottom says what the pendant is doing and how much audio is
   waiting on the phone. Tap it for battery, space left and **Sync now**.
-- The app looks for the pendant while it is open. Syncing with the app closed
-  depends on the phone's rules for Bluetooth in the background and has not
-  been tried.
+- **Syncing with the app off screen (iPhone).** The app keeps its connection
+  to the pendant and asks the phone to wake it when the pendant comes back in
+  reach or its battery level moves; it then syncs, at most every five
+  minutes. The phone has been seen to start the app this way, but how often
+  it syncs over a day with the phone locked has not been measured. Swiping
+  the app away in the app switcher stops it until you open it again. Tap the
+  bar and read **Lately** to see when it last synced and why.
 
 ## Using it from other apps (MCP)
 

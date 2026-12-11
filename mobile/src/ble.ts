@@ -30,11 +30,43 @@ function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
   });
 }
 
+/** Why the app might want to sync now. On iOS these arrive even while the app is not on screen. */
+export type Wake = "reconnected" | "disconnected" | "battery";
+
 let shared: BleManager | null = null;
+const wakers = new Set<(why: Wake) => void>();
+const tell = (why: Wake) => { for (const each of wakers) each(why); };
+
+/** The connection being held open, and the standing request to connect, if any. */
+let live: { id: string; connection: Connection } | null = null;
+let arming: { id: string; done: Promise<void>; claimed: boolean } | null = null;
+let known: string | null = null; // the pendant last connected to
+
+/**
+ * Ask the phone to connect to the pendant whenever it is in reach. The request never times
+ * out, and iOS keeps it while the app is suspended, waking the app when it connects.
+ * Asking twice is an error in the library, so there is only ever one request.
+ */
+function arm(id: string): { done: Promise<void>; claimed: boolean } {
+  if (arming?.id === id) return arming;
+  const ble = manager();
+  const done = (async () => {
+    if (await ble.isDeviceConnected(id).catch(() => false)) return;
+    // A bigger MTU means fewer, larger notifications. iOS settles this by itself.
+    await ble.connectToDevice(id, Platform.OS === "android" ? { requestMTU: 517 } : undefined);
+  })();
+  const mine = { id, done, claimed: false };
+  arming = mine;
+  done.then(
+    () => { if (arming === mine) arming = null; if (!mine.claimed) tell("reconnected"); },
+    () => { if (arming === mine) arming = null; },
+  );
+  return mine;
+}
 
 function manager(): BleManager {
-  // The restore identifier lets iOS hand a connection back if it restarts the app in the
-  // background. Nothing is done with the restored state: the next pass connects afresh.
+  // The restore identifier lets iOS start the app again in the background when the pendant
+  // connects. Nothing is done with the restored state: watch() and the next pass pick it up.
   shared ??= new BleManager({ restoreStateIdentifier: "limitful-pendant", restoreStateFunction: () => {} });
   return shared;
 }
@@ -77,7 +109,17 @@ function isPendant(device: Device): boolean {
 
 async function open(id: string): Promise<Connection> {
   const ble = manager();
-  let up = false;
+  if (live?.id === id && live.connection.link.connected()) return live.connection;
+  known = id;
+  const request = arm(id);
+  request.claimed = true;
+  try {
+    await within(CONNECT_MS, "The pendant did not connect.", request.done);
+  } catch (err) {
+    request.claimed = false; // the request stands: whoever is listening hears when it connects
+    throw err;
+  }
+  let up = true;
   const link: Link = {
     onNotify: null,
     connected: () => up,
@@ -86,47 +128,84 @@ async function open(id: string): Promise<Connection> {
         ble.writeCharacteristicWithResponseForDevice(id, SERVICE_UUID, TX_CHAR_UUID, toBase64(packet)));
     },
   };
-  // A bigger MTU means fewer, larger notifications. iOS settles this by itself.
-  try {
-    await within(CONNECT_MS + 2000, "The pendant did not connect.",
-      ble.connectToDevice(id, { timeout: CONNECT_MS, ...(Platform.OS === "android" ? { requestMTU: 517 } : {}) }));
-  } catch (err) {
-    await ble.cancelDeviceConnection(id).catch(() => {});
-    throw err;
-  }
-  up = true;
-  const gone = ble.onDeviceDisconnected(id, () => (up = false));
-  try {
-    await within(CONNECT_MS, "The pendant did not answer.", ble.discoverAllServicesAndCharacteristicsForDevice(id));
-    await wait(SETTLE_MS);
-  } catch (err) {
-    gone.remove();
-    await ble.cancelDeviceConnection(id).catch(() => {});
-    throw err;
-  }
-  const notifications = ble.monitorCharacteristicForDevice(id, SERVICE_UUID, RX_CHAR_UUID, (error, characteristic) => {
-    if (error || !characteristic?.value) return;
-    link.onNotify?.(fromBase64(characteristic.value));
-  });
-  await wait(SETTLE_MS);
-  return {
+  const subscriptions: { remove(): void }[] = [];
+  const drop = () => {
+    up = false;
+    for (const each of subscriptions.splice(0)) each.remove();
+    if (live?.connection === connection) live = null;
+  };
+  let level: number | null = null;
+  const connection: Connection = {
     link,
     battery: async () => {
       try {
         const read = await ble.readCharacteristicForDevice(id, BATTERY_SERVICE_UUID, BATTERY_CHAR_UUID);
-        const level = read.value ? fromBase64(read.value)[0] : undefined;
-        return level !== undefined && level <= 100 ? level : null;
+        const now = read.value ? fromBase64(read.value)[0] : undefined;
+        return now !== undefined && now <= 100 ? (level = now) : null;
       } catch {
         return null;
       }
     },
+    // Finished for now. The connection stays, so the pendant can wake the app later.
+    rest: async () => {},
     close: async () => {
-      up = false;
-      notifications.remove();
-      gone.remove();
+      drop();
       await ble.cancelDeviceConnection(id).catch(() => {});
     },
   };
+  subscriptions.push(ble.onDeviceDisconnected(id, () => {
+    drop();
+    tell("disconnected");
+    arm(id); // and connect again when it is back in reach
+  }));
+  try {
+    await within(CONNECT_MS, "The pendant did not answer.", ble.discoverAllServicesAndCharacteristicsForDevice(id));
+    await wait(SETTLE_MS);
+  } catch (err) {
+    await connection.close();
+    throw err;
+  }
+  subscriptions.push(ble.monitorCharacteristicForDevice(id, SERVICE_UUID, RX_CHAR_UUID, (error, characteristic) => {
+    if (error || !characteristic?.value) return;
+    link.onNotify?.(fromBase64(characteristic.value));
+  }));
+  // The battery level changing is the one thing the pendant says unasked, so it is the app's clock in the background.
+  subscriptions.push(ble.monitorCharacteristicForDevice(id, BATTERY_SERVICE_UUID, BATTERY_CHAR_UUID, (error, characteristic) => {
+    if (error || !characteristic?.value) return;
+    const now = fromBase64(characteristic.value)[0];
+    if (now === level) return;
+    level = now;
+    tell("battery");
+  }));
+  await wait(SETTLE_MS);
+  if (!up) throw new PendantError("The pendant did not connect.");
+  live = { id, connection };
+  return connection;
+}
+
+/** Hear about the pendant coming, going, or its battery level moving. */
+export function onWake(listener: (why: Wake) => void): () => void {
+  wakers.add(listener);
+  return () => wakers.delete(listener);
+}
+
+/** The pendant this phone last used, so it can be waited for without a scan. */
+export function remember(id: string | null): void {
+  known ??= id;
+}
+export const remembered = () => known;
+
+/** Keep asking for the remembered pendant. Safe to call at any time. */
+let listening = false;
+export function watch(): void {
+  if (!listening) {
+    listening = true; // Bluetooth switched back on: ask again
+    manager().onStateChange((state) => state === State.PoweredOn && watch());
+  }
+  if (!known || live?.connection.link.connected()) return;
+  manager().state().then((state) => {
+    if (state === State.PoweredOn && known) arm(known);
+  }).catch(() => {});
 }
 
 export const radio: Radio = {
@@ -135,7 +214,7 @@ export const radio: Radio = {
     const ble = manager();
     // One this phone is already holding, say after iOS brought the app back.
     const held = await ble.connectedDevices([SERVICE_UUID]).catch(() => []);
-    let id: string | null = held[0]?.id ?? null;
+    let id: string | null = live?.id ?? held[0]?.id ?? null;
     if (!id) {
       id = await new Promise<string | null>((resolve, reject) => {
         const timer = setTimeout(() => resolve(null), timeoutMs);

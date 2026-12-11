@@ -6,7 +6,7 @@ import { ago, audioLength, computerLine, pendantLine } from "../src/words";
 
 const base: Status = {
   pendant: "idle", problem: null, received: 0, total: 0, battery: null, hoursFree: null,
-  waiting: 0, computer: "ok", lastSyncMs: null,
+  waiting: 0, computer: "ok", lastSyncMs: null, ended: null, left: 0,
 };
 const now = 1_800_000_000_000;
 
@@ -31,4 +31,8 @@ test("audio waiting on the phone is given as time, and says where it is held up"
 test("an address typed without http still works", () => {
   expect(tidyAddress(" 192.168.1.20:4748/ ")).toBe("http://192.168.1.20:4748");
   expect(tidyAddress("https://lifelog.example")).toBe("https://lifelog.example");
+});
+
+test("a sync that left audio on the pendant says how much", () => {
+  expect(pendantLine({ ...base, lastSyncMs: 1000, left: 2483 }, 1000)).toBe("Pendant synced just now, 1 h more to copy");
 });

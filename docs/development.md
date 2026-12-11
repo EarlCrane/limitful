@@ -57,6 +57,8 @@ cd mobile && npm ci && npm run typecheck && npm test
 - `src/engine.ts`: pendant to phone to computer, and when the pendant may delete.
 - `src/ble.ts`, `src/queue.ts`, `src/server.ts`: Bluetooth, the pages kept on
   the phone (SQLite), and the calls to the computer. These need a device.
+- `src/service.ts`: when to sync, on screen or woken in the background, and
+  the diary of what it did.
 - `App.tsx`: the sign-in screen, the Lifelog page in a web view, the status bar.
 
 On the computer, the app uses `/api/login` with `"token": true`, an
