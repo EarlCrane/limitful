@@ -15,6 +15,14 @@ that carries on after the pendant drops off, clearing suggested reminders, and O
 and Ask. Make it again with `node assets/promo/make_promo.mjs --news`; for another round of
 changes, rewrite its cards and scenes.
 
+`limitful-phone.mp4` is a 40-second cut about the phone: the new layout, switching on phone
+access and its two codes (Wi-Fi and Tailscale), the Lifelog at a phone's width with the player,
+and the experimental phone app syncing the pendant. Make it again with
+`node assets/promo/make_promo.mjs --phone`. The phone is drawn; the page inside it is the real
+one, running at a phone's width. The app's own bar and pendant sheet are native and cannot be
+filmed this way, so they are drawn to match `mobile/App.tsx`: change both together. The
+addresses shown are made up, and switching phone access on in it opens nothing to the network.
+
 Everything in it is made up. The conversations are the ones `limitful demo`
 writes, two days at a trade show spent meeting possible customers, and `pretend_server.py` stands in for the pendant, the speech model
 download and Ask, and gives one conversation notes and a calendar event, so making the video touches no real pendant, sends nothing to

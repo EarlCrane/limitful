@@ -8,6 +8,8 @@ are all replaced with stand-ins, and the conversations are the ones
     python pretend_server.py <empty data folder> <port> [ready]
 
 With `ready`, the conversations are there from the start and the setup guide never opens.
+With `phone`, for the cut about the phone, they are there too, and switching phone access on shows
+made-up addresses without opening anything to the network.
 With `news`, for the cut about what is new, they are there too, the pendant has audio waiting,
 a sync shows its progress and ends with the pendant dropping off, and a pretend Ollama has models.
 """
@@ -207,7 +209,7 @@ def more_suggestions() -> None:
 
 
 mode = sys.argv[3] if sys.argv[3:] else ""
-if mode in ("ready", "news"):
+if mode in ("ready", "news", "phone"):
     demo.build(DATA_DIR)
     add_stand_in_audio()
     state.update(paired=True, model_ready=True)
@@ -216,6 +218,30 @@ if mode == "news":
     client.read_state = read_state_waiting
     watch.run_cycle = run_cycle_news
     digest.ollama_models = lambda host=None: ["gemma3:12b", "llama3.1:latest", "qwen3:14b"]
+
+if mode == "phone":
+    # Phone access, as Settings shows it, with nothing behind it: no second listener is opened,
+    # no passcode is kept, and the addresses are made up.
+    from limitful import phone as phone_mod
+    from limitful.web import Library
+
+    HOME, AWAY = "http://192.168.1.20:4748", "http://100.101.102.103:4748"
+    access = {"on": False}
+
+    def phone_now(self) -> dict:
+        on = access["on"]
+        return {"on": on, "has_passcode": True, "signed_in": 1 if on else 0, "min_passcode": phone_mod.MIN_PASSCODE,
+                "address": HOME if on else None, "qr": phone_mod.qr(HOME) if on else None,
+                "away": AWAY if on else None, "away_qr": phone_mod.qr(AWAY) if on else None,
+                "port": 4748 if on else None, "error": None}
+
+    def set_phone(self, body: dict) -> dict:
+        if isinstance(body.get("on"), bool):
+            access["on"] = body["on"]
+        return phone_now(self)
+
+    Library.phone, Library.set_phone = phone_now, set_phone
+    Library.apply_phone = lambda self: None
 
 server = make_server(DATA_DIR, PORT)
 print(f"pretend Lifelog on http://127.0.0.1:{PORT}", flush=True)

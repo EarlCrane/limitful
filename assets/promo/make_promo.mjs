@@ -4,6 +4,7 @@
 //   node assets/promo/make_promo.mjs           the full walk-through, limitful-promo.mp4
 //   node assets/promo/make_promo.mjs --short   the 46-second launch cut, limitful-launch.mp4
 //   node assets/promo/make_promo.mjs --news    a half-minute on what a contributor added, limitful-news.mp4
+//   node assets/promo/make_promo.mjs --phone   the Lifelog on a phone and the phone app, limitful-phone.mp4
 //
 // Both have music under them (launch-music.ogg); the launch cut's opening cards are timed to its beat.
 // Needs node 22+, uv, ffmpeg and Google Chrome. Everything on screen is made up:
@@ -31,6 +32,7 @@ const chromePort = Number(process.env.PROMO_CHROME_PORT || 9344);
 const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SHORT = process.argv.includes("--short");
 const NEWS = process.argv.includes("--news");
+const PHONE = process.argv.includes("--phone");
 const WIDTH = 1280, HEIGHT = 720, SCALE = 1.5;  // filmed at 1920 x 1080; any narrower and the app's header wraps
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The launch cut plays 1.25 times faster than it is filmed, over music at 117.5 beats a minute.
@@ -55,7 +57,7 @@ const stop = () => { for (const child of children) { try { child.kill(); } catch
 process.on("exit", stop);
 process.on("SIGINT", () => process.exit(1));
 
-const server = spawn("uv", ["run", "python", join(here, "pretend_server.py"), join(work, "data"), String(port), ...(NEWS ? ["news"] : SHORT ? ["ready"] : [])], {
+const server = spawn("uv", ["run", "python", join(here, "pretend_server.py"), join(work, "data"), String(port), ...(NEWS ? ["news"] : PHONE ? ["phone"] : SHORT ? ["ready"] : [])], {
   cwd: repo, env: { ...process.env, LIMITFUL_CONFIG: join(work, "config.json") }, stdio: ["ignore", "inherit", "inherit"],
 });
 children.push(server);
@@ -107,7 +109,7 @@ const logo = readFileSync(join(repo, "assets/wordmark-dark.svg"), "utf8").replac
 const overlay = `
 (() => {
   const build = () => {
-    if (window.__promo) return;
+    if (window.__promo || window.top !== window) return;  // not in the page shown inside the drawn phone
     document.documentElement.classList.toggle("promo-launch", __SHORT__);
     const style = document.createElement("style");
     style.textContent = \`
@@ -231,6 +233,94 @@ const launchLast = `<div>${lockup}<h1>Keep the pendant. Keep your recordings.</h
 // The cut about what is new: who it is from, then thanks.
 const newsFirst = `<div><p class="intro">New in Limitful</p><h1>Four changes from @EarlCrane</h1>
   <small>The conversations in this video are made up.</small></div>`;
+// The cut about the phone. A phone is drawn beside the words, and the real page runs inside it at a phone's width.
+const phoneFirst = `<div><p class="intro">New in Limitful</p><h1>Your Lifelog, in your pocket.</h1>
+  <small>The conversations in this video are made up.</small></div>`;
+const alsoCard = `<div><p class="intro">Also new</p>
+  <h1 style="font-size:46px;line-height:1.5">Ask knows your reminders.<br>Choose your Claude model.<br>Assistants can act for you, over MCP.</h1></div>`;
+const phoneLast = `<div>${lockup}<h1>Keep the pendant. Keep your recordings.</h1>
+  <p>Free and open source.</p><p class="where">github.com/andreibondarev/limitful</p>
+  <small>The conversations in this video are made up. The phone app is experimental and you build it yourself. Not affiliated with Limitless or Meta.</small></div>`;
+// The app's own bar and pendant sheet are native, so they cannot be filmed here: they are drawn to match mobile/App.tsx.
+const phoneStage = `
+(() => {
+  const style = document.createElement("style");
+  style.textContent = \`
+    #promo-stage { position: fixed; inset: 0; z-index: 100000; background: #13201a; opacity: 0; transition: opacity 0.4s; pointer-events: none;
+      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; }
+    #promo-stage.on { opacity: 1; }
+    #promo-stage .pp-handset { position: absolute; left: 150px; top: 24px; width: 316px; height: 672px; border-radius: 48px; background: #05080a;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.5), inset 0 0 0 2px #2a3530; }
+    #promo-stage .pp-screen { position: absolute; left: 10px; top: 10px; width: 390px; height: 859px; transform: scale(0.7590); transform-origin: 0 0;
+      border-radius: 50px; overflow: clip; background: #eef2ef; display: flex; flex-direction: column; }
+    #promo-stage .pp-top { height: 44px; flex: none; background: #eef2ef; display: flex; align-items: center; justify-content: center; }
+    #promo-stage .pp-top i { width: 104px; height: 28px; border-radius: 16px; background: #05080a; }
+    #promo-stage iframe { flex: 1; width: 390px; border: 0; background: #eef2ef; }
+    #promo-stage .pp-strip { flex: none; min-height: 56px; padding: 8px 16px 14px; display: flex; align-items: center; gap: 10px; background: #fff;
+      border-top: 1px solid #d5ddd8; }
+    #promo-stage .pp-strip .pp-dot { width: 10px; height: 10px; margin: 0 5px; border-radius: 50%; background: #0b6b58; }
+    #promo-stage .pp-strip .pp-dot.pp-busy { width: 16px; height: 16px; margin: 0 2px; background: none; border: 2.5px solid #0b6b58; border-right-color: transparent;
+      animation: promo-spin 0.8s linear infinite; }
+    @keyframes promo-spin { to { transform: rotate(360deg); } }
+    #promo-stage .pp-strip b { display: block; font: 500 15px/1.3 system-ui, sans-serif; color: #13201a; }
+    #promo-stage .pp-strip small { display: block; font: 400 13px/1.3 system-ui, sans-serif; color: #5e6e66; }
+    #promo-stage .pp-shade { position: absolute; inset: 0; background: rgba(0,0,0,0.4); opacity: 0; transition: opacity 0.35s; }
+    #promo-stage .pp-sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 18px 18px 0 0; padding: 20px 20px 30px;
+      transform: translateY(100%); transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); font: 400 16px/1.45 system-ui, sans-serif; color: #13201a; }
+    #promo-stage .pp-screen.pp-open .pp-shade { opacity: 1; }
+    #promo-stage .pp-screen.pp-open .pp-sheet { transform: none; }
+    #promo-stage .pp-sheet h3 { margin: 0 0 8px; font: 700 22px/1.2 system-ui, sans-serif; }
+    #promo-stage .pp-sheet p { margin: 0; color: #5e6e66; }
+    #promo-stage .pp-sheet p.pp-ink { color: #13201a; }
+    #promo-stage .pp-sheet .pp-go { margin: 14px 0; height: 48px; border-radius: 10px; background: #0b6b58; color: #fff; display: grid; place-items: center; font-weight: 600; font-size: 17px; }
+    #promo-stage .pp-sheet .pp-part { border-top: 1px solid #d5ddd8; padding-top: 12px; margin-top: 12px; display: flex; align-items: center; gap: 14px; }
+    #promo-stage .pp-sheet .pp-part > div { flex: 1; }
+    #promo-stage .pp-sheet .pp-part b { display: block; font-weight: 600; }
+    #promo-stage .pp-sheet .pp-part small { display: block; font-size: 14px; line-height: 1.4; color: #5e6e66; }
+    #promo-stage .pp-sheet .pp-lights { display: flex; gap: 8px; margin-top: 8px; }
+    #promo-stage .pp-sheet .pp-lights span { flex: 1; height: 44px; border: 1px solid #d5ddd8; border-radius: 10px; display: grid; place-items: center; font-weight: 600; font-size: 15px;
+      transition: background 0.2s, color 0.2s, border-color 0.2s; }
+    #promo-stage .pp-sheet .pp-lights span.on { background: #0b6b58; border-color: #0b6b58; color: #fff; }
+    #promo-stage .pp-sheet .pp-sw { flex: none; width: 51px; height: 31px; border-radius: 16px; background: #0b6b58; position: relative; }
+    #promo-stage .pp-sheet .pp-sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; }
+    #promo-stage .pp-words { position: absolute; left: 560px; right: 70px; top: 50%; transform: translateY(-50%); color: #eef2ef; transition: opacity 0.3s; }
+    #promo-stage .pp-words.pp-out { opacity: 0; }
+    #promo-stage .pp-words h1 { margin: 0 0 22px; font: 600 58px/1.08 "Avenir Next", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.03em; text-wrap: balance; }
+    #promo-stage .pp-words p { margin: 0; font: 400 26px/1.45 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: #a9b8b0; text-wrap: pretty; }
+    #promo-stage .pp-words p em { font-style: normal; color: #f4c63a; }
+  \`;
+  document.head.append(style);
+  const stage = document.createElement("div");
+  stage.id = "promo-stage";
+  stage.innerHTML = '<div class="pp-handset"><div class="pp-screen"><div class="pp-top"><i></i></div><iframe title="The Lifelog on a phone"></iframe>'
+    + '<div class="pp-strip"><span class="pp-dot"></span><div><b></b><small></small></div></div><div class="pp-shade"></div>'
+    + '<div class="pp-sheet"><h3>Pendant</h3><p class="pp-ink">Pendant synced just now</p><p>Battery 81%</p><p>Room for 38.2 more hours</p>'
+    + '<div class="pp-go">Sync now</div>'
+    + '<div class="pp-part"><div><b>Light</b><div class="pp-lights"><span>Off</span><span>Low</span><span>Medium</span><span class="on">Full</span></div></div></div>'
+    + '<div class="pp-part"><div><b>Tell me when syncing stops</b><small>A notification if nothing has come from the pendant for four hours, or it is nearly full. Never at night.</small></div><i class="pp-sw"></i></div>'
+    + '</div></div></div><div class="pp-words pp-out"><h1></h1><p></p></div>';
+  document.body.append(stage);
+  const q = (sel) => stage.querySelector(sel);
+  window.__phone = {
+    frame: q("iframe"),
+    doc: () => q("iframe").contentDocument,
+    open(url) { q("iframe").src = url; stage.classList.add("on"); },
+    say(head, body) {
+      const words = q(".pp-words");
+      words.classList.add("pp-out");
+      setTimeout(() => { q(".pp-words h1").textContent = head; q(".pp-words p").innerHTML = body; words.classList.remove("pp-out"); }, 300);
+    },
+    strip(busy, line, small) {
+      q(".pp-strip .pp-dot").classList.toggle("pp-busy", busy);
+      q(".pp-strip b").textContent = line;
+      q(".pp-strip small").textContent = small || "";
+      q(".pp-strip small").style.display = small ? "" : "none";
+    },
+    sheet(open) { q(".pp-screen").classList.toggle("pp-open", open); },
+    light(name) { for (const each of stage.querySelectorAll(".pp-lights span")) each.classList.toggle("on", each.textContent === name); },
+  };
+  return true;
+})()`;
 const newsLast = `<div>${lockup}<h1>Thank you, @EarlCrane.</h1>
   <p>Limitful is free and open source, and your changes are welcome too.</p><p class="where">github.com/andreibondarev/limitful</p>
   <small>The conversations in this video are made up. Not affiliated with Limitless or Meta.</small></div>`;
@@ -273,13 +363,14 @@ const scene = (name) => console.log(`${((Date.now() - began) / 1000).toFixed(1).
 await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: SCALE, mobile: false });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
-await send("Page.addScriptToEvaluateOnNewDocument", { source: overlay.replace("__SHORT__", String(SHORT)).replace(JSON.stringify("__FIRST_CARD__"), JSON.stringify(NEWS ? newsFirst : hook1)) });
+await send("Page.addScriptToEvaluateOnNewDocument", { source: overlay.replace("__SHORT__", String(SHORT)).replace(JSON.stringify("__FIRST_CARD__"), JSON.stringify(NEWS ? newsFirst : PHONE ? phoneFirst : hook1)) });
 const yesterday = new Date(Date.now() - 86400000);
 const dayKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
-await send("Page.navigate", { url: `http://127.0.0.1:${port}/${NEWS ? "#settings/pendant" : SHORT ? "#" + dayKey : ""}` });
+await send("Page.navigate", { url: `http://127.0.0.1:${port}/${NEWS ? "#settings/pendant" : SHORT || PHONE ? "#" + dayKey : ""}` });
 await until(NEWS ? "window.__promo && document.querySelector('.device')"
+  : PHONE ? "window.__promo && document.querySelector('.recap .headline')"
   : SHORT ? "window.__promo && document.querySelector('.recap .headline')" : "window.__promo && document.querySelector('.welcome .way')");
-if (NEWS) await run("document.getElementById('promo-card').classList.add('closing'); true");
+if (NEWS || PHONE) await run("document.getElementById('promo-card').classList.add('closing'); true");
 await document_fonts();
 async function document_fonts() { await run("document.fonts.ready.then(() => true)"); }
 
@@ -364,6 +455,85 @@ await sleep(2600);
 scene("thanks");
 await caption(null);
 await card(newsLast, "closing");
+await sleep(4200);
+} else if (PHONE) {
+scene("what it is about");
+await sleep(3000);
+
+scene("the new layout");
+await card(null);
+await caption("A new layout: every place is one click away");
+await sleep(1500);
+await click("document.getElementById('remind')", 900);
+await click("document.getElementById('ask')", 900);
+
+scene("phone access");
+await caption(null);
+await run("location.hash = 'settings/phone'; true");
+const access = "[...document.querySelectorAll('label.switch')].find((l) => l.offsetParent && l.textContent.includes('Let other devices'))";
+await until(access);
+await sleep(500);
+await caption("Switch on phone access, and point your phone's camera at the code");
+await click(`${access}.querySelector('input')`);
+await until("document.querySelectorAll('.reach .qr').length >= 2");
+await sleep(2600);
+await caption("On Tailscale? A second code reaches your Lifelog from anywhere");
+await run("window.scrollBy({ top: 240, behavior: 'smooth' }); true");
+await sleep(3000);
+
+scene("the Lifelog on a phone");
+await caption(null);
+await run(phoneStage);
+const inPhone = (expression) => `(() => { const d = __phone.doc(); return ${expression}; })()`;
+await run(`__phone.strip(false, "Pendant synced just now", ""); __phone.open("/#${dayKey}"); __promo.hideCursor(); true`);
+await until(inPhone("d && d.querySelector('.recap .headline')"));
+await run(`__phone.say("The whole Lifelog, at phone size.", "Read, search and ask from the sofa, the train, or anywhere <em>Tailscale</em> reaches."); true`);
+await sleep(2800);
+const phoneTalk = "[...d.querySelectorAll('details.card summary')].find((s) => s.textContent.includes('Coffee with Elena'))";
+const bringUp = inPhone(`d.defaultView.scrollBy({ top: ${phoneTalk}.getBoundingClientRect().top - 12, behavior: "smooth" }), true`);
+await run(bringUp);
+await sleep(900);
+await run(inPhone(`${phoneTalk}.querySelector('h2').click(), true`));
+await until(inPhone(`${phoneTalk}.parentElement.open`));
+await sleep(600);
+await run(bringUp);
+await sleep(1500);
+await run(inPhone("[...d.querySelectorAll('details.card[open] .viewbar button')].find((b) => b.textContent === 'Transcript')?.click(), true"));
+await until(inPhone("d.querySelector('details.card[open] .say[role=button]')"));
+await run(`__phone.say("Listen back, wherever you are.", "Tap any line to hear it. The player rides along, and the lock screen gets its controls."); true`);
+await sleep(700);
+await run(inPhone("d.querySelector('details.card[open] .say[role=button]').click(), true"));
+await until(inPhone("!d.getElementById('player').hidden"));
+await sleep(3600);
+
+scene("the phone app");
+await run(inPhone("d.defaultView.audio.pause(), true"));
+await run(`__phone.say("And an app that syncs the pendant itself.", "It copies recordings off the pendant over Bluetooth wherever you are, even with the phone locked, and hands them to your computer. <em>Experimental.</em>"); true`);
+await run(`__phone.strip(true, "Looking for the pendant", ""); true`);
+await sleep(1500);
+for (const percent of [12, 31, 48, 67, 84, 96]) {
+  await run(`__phone.strip(true, "Copying from the pendant: ${percent}%", "${Math.round((100 - percent) * 0.4) + 1} min of audio on its way to the computer"); true`);
+  await sleep(520);
+}
+await run(`__phone.strip(false, "Pendant synced just now", ""); true`);
+await sleep(1700);
+
+scene("the pendant sheet");
+await run(`__phone.say("Battery, space and the light, from your pocket.", "And a notification if syncing ever stops."); __phone.sheet(true); true`);
+await sleep(2200);
+await run(`__phone.light("Low"); true`);
+await sleep(900);
+await run(`__phone.light("Off"); true`);
+await sleep(1700);
+
+scene("also new");
+await run(`__phone.say("", ""); true`);
+await sleep(350);
+await card(alsoCard, "closing");
+await sleep(4200);
+
+scene("closing card");
+await card(phoneLast, "closing");
 await sleep(4200);
 } else if (!SHORT) {
 scene("hook");
@@ -579,7 +749,7 @@ const length = (Date.now() - began) / 1000;
 await sleep(400);
 
 // --- the poster: the recap page with a play mark over it ----------------------------
-if (!SHORT && !NEWS) {
+if (!SHORT && !NEWS && !PHONE) {
 await run("audio.pause(); document.getElementById('player').hidden = true; __promo.hideCursor(); window.scrollTo(0, 0); true");
 await card(null);
 await sleep(700);
@@ -610,7 +780,7 @@ frames.forEach((frame, n) => {
 });
 list.push(`file '${frames[frames.length - 1].file}'`);
 writeFileSync(join(work, "frames.txt"), list.join("\n") + "\n");
-const out = join(here, NEWS ? "limitful-news.mp4" : SHORT ? "limitful-launch.mp4" : "limitful-promo.mp4");
+const out = join(here, NEWS ? "limitful-news.mp4" : PHONE ? "limitful-phone.mp4" : SHORT ? "limitful-launch.mp4" : "limitful-promo.mp4");
 // Music under both: the start of a CC0 track, levelled, fading out under the last card.
 const music = process.env.PROMO_SILENT ? null : join(here, "launch-music.ogg");
 const levelled = `loudnorm=I=-18:TP=-2:LRA=11,afade=t=in:d=0.25,afade=t=out:st=${Math.max(0, total - 2.2).toFixed(2)}:d=2.2`;
