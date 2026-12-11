@@ -65,5 +65,10 @@ export function computer(address: string, token: string): Computer {
       return send("/api/pages", "application/octet-stream", body);
     },
     finish: () => send("/api/pages/finish", "application/json", "{}"),
+    report: (reading) =>
+      send("/api/pendant", "application/json", JSON.stringify({
+        action: "reading", battery: reading.battery, pages: reading.pages,
+        free_pages: reading.freePages, total_pages: reading.totalPages,
+      })),
   };
 }

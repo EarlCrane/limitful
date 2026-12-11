@@ -293,8 +293,44 @@ class Library:
         except OSError:
             pass  # only a courtesy; the sync here goes on trying
 
+    def _phone_reading_file(self) -> Path:
+        return self.data_dir / "pendant-reading.json"
+
+    def phone_reading(self, body: dict) -> dict:
+        """The phone app says how the pendant was when it last synced it: this computer cannot ask."""
+        from .protocol import PAGE_SECONDS
+
+        def whole(name: str, most: int) -> int:
+            value = body.get(name)
+            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= most:
+                raise ValueError(f"{name} is not a sensible number")
+            return value
+
+        battery = None if body.get("battery") is None else whole("battery", 100)
+        pages, free, total = whole("pages", 10**9), whole("free_pages", 10**9), whole("total_pages", 10**9)
+        reading = {
+            "battery": battery, "pages": pages, "free_pages": free, "total_pages": total,
+            "minutes_waiting": round(pages * PAGE_SECONDS / 60, 1),
+            "hours_free": round(free * PAGE_SECONDS / 3600, 1),
+            "at": int(time.time() * 1000),
+        }
+        self._phone_took_pendant()
+        try:
+            self._phone_reading_file().write_text(json.dumps(reading))
+        except OSError:
+            pass  # shown until the next one, if it cannot be kept
+        return self.pendant()
+
+    def _phone_reading(self) -> dict | None:
+        try:
+            reading = json.loads(self._phone_reading_file().read_text())
+        except (OSError, ValueError):
+            return None
+        return reading if isinstance(reading, dict) else None
+
     def _pendant_is_ours(self) -> None:
         self._phone_mark().unlink(missing_ok=True)
+        self._phone_reading_file().unlink(missing_ok=True)
         self._refused_mark().unlink(missing_ok=True)
 
     # The same for a pendant that refuses this computer: it was unpaired, or paired elsewhere.
@@ -681,7 +717,8 @@ class Library:
         """What was last learned about the pendant, without touching the radio."""
         return dict(self._pendant, brightness=config.load().get("led_brightness"),
                     advice=pendant_advice(self._pendant.get("error")),
-                    on_phone=self.pendant_on_phone(), refused=self.pendant_refused(),
+                    on_phone=self.pendant_on_phone(), phone_reading=self._phone_reading(),
+                    refused=self.pendant_refused(),
                     paused_since=self._with_store(lambda store: store.paused_since()))
 
     def read_usb(self) -> dict:
@@ -1582,6 +1619,8 @@ def make_handler(library: Library):
                     action = body.get("action") if isinstance(body, dict) else None
                     if action == "check":
                         return self._json(library.check_pendant())
+                    if action == "reading":
+                        return self._json(library.phone_reading(body))
                     if action == "usb":
                         return self._json(library.read_usb())
                     if action == "forget":

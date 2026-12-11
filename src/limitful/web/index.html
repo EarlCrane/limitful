@@ -3765,20 +3765,25 @@ async function showSettings() {
   const describe = (p) => {
     about.classList.toggle("failed", Boolean(p.error));
     const known = p.checked && !p.error;
-    power.value.textContent = known && p.battery != null ? `${p.battery}%` : "–";
-    cell.setAttribute("width", known && p.battery != null ? Math.max(1, 14 * p.battery / 100) : 0);
-    cell.setAttribute("fill", !known || p.battery == null ? "none" : p.battery < 15 ? "var(--bad)" : p.battery < 30 ? "var(--mark)" : "var(--accent)");
-    waiting.value.textContent = !known ? "–" : p.minutes_waiting < 1 ? "nothing" : lengthOf(p.minutes_waiting * 60000);
-    room.value.textContent = known ? `${Math.round(p.hours_free)} h` : "–";
-    meter.hidden = !known;
-    used.style.width = known && p.total_pages ? `${Math.max(1, 100 * (1 - p.free_pages / p.total_pages))}%` : "0";
-    // With the phone app syncing it, this computer cannot reach the pendant: say so, and put away what cannot work.
+    // With the phone app syncing it, this computer cannot reach the pendant: show what the app
+    // last reported, say so, and put away what cannot work.
     const away = Boolean(p.on_phone) && !known;
+    const seen = known ? p : away ? p.phone_reading : null;
+    power.value.textContent = seen && seen.battery != null ? `${seen.battery}%` : "–";
+    cell.setAttribute("width", seen && seen.battery != null ? Math.max(1, 14 * seen.battery / 100) : 0);
+    cell.setAttribute("fill", !seen || seen.battery == null ? "none" : seen.battery < 15 ? "var(--bad)" : seen.battery < 30 ? "var(--mark)" : "var(--accent)");
+    waiting.value.textContent = !seen ? "–" : seen.minutes_waiting < 1 ? "nothing" : lengthOf(seen.minutes_waiting * 60000);
+    room.value.textContent = seen ? `${Math.round(seen.hours_free)} h` : "–";
+    meter.hidden = !seen;
+    used.style.width = seen && seen.total_pages ? `${Math.max(1, 100 * (1 - seen.free_pages / seen.total_pages))}%` : "0";
     for (const control of [sync, check]) control.style.display = away ? "none" : "";
     light.disabled = away;
     if (away) {
+      const at = (ms) => new Date(ms).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
       about.classList.remove("failed");
-      about.textContent = `The phone app has the pendant. It last handed recordings over ${new Date(p.on_phone).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}. Its battery, space and Sync now are in the phone app: tap the bar at the bottom. The light cannot be changed from here. To use the pendant with this computer again, pair it here (Pairing, below).`;
+      about.textContent = `The phone app has the pendant. It last handed recordings over ${at(p.on_phone)}. `
+        + (seen ? `Battery and space are as the app found them ${at(seen.at)}. ` : "Battery and space show here after the app's next sync. ")
+        + "Sync now is in the phone app: tap the bar at the bottom. The light cannot be changed from here. To use the pendant with this computer again, pair it here (Pairing, below).";
       return;
     }
     if (p.refused && !known && !p.error) {

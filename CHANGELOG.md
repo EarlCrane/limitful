@@ -7,6 +7,9 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-11
 
+- With the phone app syncing the pendant, Settings, Pendant shows the battery,
+  audio waiting and room left as the app last found them, instead of dashes.
+  Needs the app rebuilt. ([@andreibondarev])
 - On a phone, the player is a rounded card over the page in the page's own
   shade, with a slim bar to scrub, a larger play button, and back and forward
   as icons. ([@andreibondarev])

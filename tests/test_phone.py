@@ -253,3 +253,25 @@ def test_settings_gives_a_tailscale_address_when_the_computer_has_one(sites, mon
     monkeypatch.setattr(phone, "tailscale_address", lambda: "100.101.102.103")
     state = json.loads(call(local, "/api/phone")[2])
     assert state["away"] == f"http://100.101.102.103:{state['port']}" and len(state["away_qr"]) >= 21
+
+
+def test_the_app_reports_battery_and_space_since_the_computer_cannot_ask(sites):
+    local, remote = sites
+    open_up(local)
+    app = {**app_sign_in(remote()), **JSON}
+    assert json.loads(call(local, "/api/pendant")[2])["phone_reading"] is None
+    sent = {"action": "reading", "battery": 64, "pages": 414, "free_pages": 150_000, "total_pages": 200_000}
+    status, _h, body = call(remote(), "/api/pendant", app, json.dumps(sent).encode())
+    assert status == 200
+    seen = json.loads(body)
+    assert seen["on_phone"] and seen["phone_reading"]["at"]
+    assert {k: seen["phone_reading"][k] for k in ("battery", "minutes_waiting", "hours_free", "free_pages", "total_pages")} == {
+        "battery": 64, "minutes_waiting": 10.0, "hours_free": 60.4, "free_pages": 150_000, "total_pages": 200_000}
+    # A pendant that does not say its battery level is still a reading; nonsense is refused and changes nothing.
+    assert call(remote(), "/api/pendant", app, json.dumps({**sent, "battery": None}).encode())[0] == 200
+    assert call(remote(), "/api/pendant", app, json.dumps({**sent, "battery": 400}).encode())[0] == 400
+    assert call(remote(), "/api/pendant", app, json.dumps({**sent, "pages": "many"}).encode())[0] == 400
+    assert json.loads(call(local, "/api/pendant")[2])["phone_reading"]["battery"] is None
+    # Once this computer reaches the pendant itself, what the phone said is out of date.
+    remote.library._pendant_is_ours()
+    assert json.loads(call(local, "/api/pendant")[2])["phone_reading"] is None

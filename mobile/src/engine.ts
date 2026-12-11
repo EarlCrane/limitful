@@ -7,7 +7,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 
 import { toHex } from "./pendant/bytes";
-import { type FlashPage, PAGE_SECONDS, type StorageState, pageCount } from "./pendant/protocol";
+import { type FlashPage, PAGE_SECONDS, pageCount } from "./pendant/protocol";
 import { type Link, Pendant, PendantError } from "./pendant/sync";
 
 export const pageId = (page: FlashPage) => toHex(sha256(page.data));
@@ -27,8 +27,12 @@ export interface Queue {
 export class SignedOut extends Error {}
 export class Unreachable extends Error {}
 
-/** The Lifelog on the computer. Both calls throw SignedOut or Unreachable. */
+/** How the pendant was at the end of a sync, for the computer to show: it cannot ask the pendant itself. */
+export type Reading = { battery: number | null; pages: number; freePages: number; totalPages: number };
+
+/** The Lifelog on the computer. Every call throws SignedOut or Unreachable. */
 export interface Computer {
+  report(reading: Reading): Promise<void>;
   upload(pages: FlashPage[]): Promise<void>;
   /** Everything waiting has been sent: cut it into recordings and transcribe it. */
   finish(): Promise<void>;
@@ -90,6 +94,7 @@ export class Engine {
   private running: Promise<void> | null = null;
   private computerFailedAt = -Infinity;
   private sentSinceFinish = false;
+  private reading: Reading | null = null; // not yet told to the computer
   private now: () => number;
   private sleep: (ms: number) => Promise<void>;
 
@@ -129,6 +134,10 @@ export class Engine {
         await this.options.computer.finish();
         this.sentSinceFinish = false;
       }
+      if (this.reading) {
+        await this.options.computer.report(this.reading);
+        this.reading = null;
+      }
     } catch (err) {
       try {
         this.computerDown(err);
@@ -159,8 +168,16 @@ export class Engine {
         },
         onProgress: (received, total) => this.set({ pendant: "syncing", received, total }),
       });
+      // Pages just freed are space again, though the pendant has not said so yet.
+      const { state, ackedUpTo } = result;
+      const freed = ackedUpTo === null ? 0 : Math.max(0, Math.min(pageCount(state), ackedUpTo - state.oldestFlashPage + 1));
+      this.reading = {
+        battery: this.status.battery, pages: pageCount(state) - freed,
+        freePages: state.freeCapturePages + freed, totalPages: state.totalCapturePages,
+      };
       this.set({
-        pendant: "idle", lastSyncMs: this.now(), hoursFree: hoursFree(result.state, result.ackedUpTo),
+        pendant: "idle", lastSyncMs: this.now(),
+        hoursFree: Math.round((this.reading.freePages * PAGE_SECONDS) / 360) / 10,
       });
     } finally {
       await connection.close().catch(() => {});
@@ -218,10 +235,4 @@ export class Engine {
     this.computerFailedAt = this.now();
     this.set({ computer: "unreachable" });
   }
-}
-
-function hoursFree(state: StorageState, ackedUpTo: number | null): number {
-  // Pages just freed are space again, though the pendant has not said so yet.
-  const freed = ackedUpTo === null ? 0 : Math.min(pageCount(state), ackedUpTo - state.oldestFlashPage + 1);
-  return Math.round(((state.freeCapturePages + Math.max(0, freed)) * PAGE_SECONDS) / 360) / 10;
 }

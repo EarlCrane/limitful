@@ -1,6 +1,6 @@
 /** A pretend pendant, phone queue and computer, for the sync and engine tests. */
 
-import { type Computer, type Connection, type Queue, type Radio, SignedOut, Unreachable, pageId } from "../src/engine";
+import { type Computer, type Connection, type Queue, type Radio, type Reading, SignedOut, Unreachable, pageId } from "../src/engine";
 import { type FlashPage, concat, decodeVarint, encodePages, encodeVarint, parseBlePacket } from "../src/pendant/protocol";
 import type { Link } from "../src/pendant/sync";
 
@@ -147,6 +147,11 @@ export class FakeComputer implements Computer {
   async upload(pages: FlashPage[]) {
     this.check();
     this.has.push(...pages.map((p) => p.index));
+  }
+  readings: Reading[] = [];
+  async report(reading: Reading) {
+    this.check();
+    this.readings.push(reading);
   }
   async finish() {
     this.check();

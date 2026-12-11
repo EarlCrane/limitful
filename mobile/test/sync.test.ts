@@ -73,6 +73,21 @@ test("with the computer in reach, audio goes straight through and the pendant is
   expect(pendant.pages).toEqual([]);
   expect(await queue.waiting()).toBe(0);
   expect(engine.status).toMatchObject({ pendant: "idle", computer: "ok", waiting: 0, battery: 81, received: 40, total: 40 });
+  // The computer is told how the pendant was left: emptied, so the 40 pages count as room again.
+  expect(computer.readings).toEqual([{ battery: 81, pages: 0, freePages: 100_040, totalPages: 200_000 }]);
+});
+
+test("a reading taken away from the computer is passed on when it is back in reach", async () => {
+  const { pendant, radio, computer, engine, tick } = setup();
+  computer.state = "unreachable";
+  await engine.cycle();
+  expect(computer.readings).toEqual([]);
+  computer.state = "ok";
+  radio.near = false;
+  tick(5 * 60_000);
+  await engine.cycle();
+  expect(computer.readings).toEqual([{ battery: 81, pages: 40, freePages: 100_000, totalPages: 200_000 }]);
+  expect(pendant.pages.length).toBe(40);
 });
 
 test("away from the computer, audio waits on the phone and stays on the pendant too", async () => {
