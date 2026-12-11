@@ -866,21 +866,56 @@
   #now:hover { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 0.2em; }
   #now time { font-family: var(--chrome); font-size: 0.82rem; opacity: 0.75; margin-right: 0.6rem; font-variant-numeric: tabular-nums; }
 
+  .skip svg { display: none; }
+
+  /* On a phone the player is a card floating over the page, in the page's own shade:
+     the line being said, a slim bar to scrub, and the three controls in the middle. */
   @media (max-width: 620px) {
-    #player { padding-left: 1rem; padding-right: 1rem; }
-    #transport {
-      display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-areas: "at seek total" "back toggle ahead";
-      gap: 0.35rem 0.7rem;
+    #player {
+      left: 0.6rem; right: 0.6rem; bottom: max(0.6rem, env(safe-area-inset-bottom));
+      padding: 0.9rem 1rem 0.65rem; gap: 0.35rem;
+      border-radius: 22px; border: 1px solid var(--rule);
+      background: color-mix(in srgb, var(--ink) 7%, var(--paper)); color: var(--ink);
+      box-shadow: 0 12px 32px rgb(0 0 0 / 0.3), 0 2px 6px rgb(0 0 0 / 0.18);
+      --on-player: var(--accent);
     }
-    #at { grid-area: at; }
-    #total { grid-area: total; }
-    #seek { grid-area: seek; width: 100%; min-width: 0; min-height: 44px; }
-    #back { grid-area: back; justify-self: end; }
-    #toggle { grid-area: toggle; justify-self: center; }
-    #ahead { grid-area: ahead; justify-self: start; }
-    .skip { min-height: 44px; min-width: 64px; }
-    #toggle { width: 44px; height: 44px; }
+    #now { font-size: 1.1rem; }
+    #now time { display: block; margin: 0 0 0.1rem; font-size: 0.74rem; letter-spacing: 0.04em; color: var(--accent); opacity: 1; }
+    #transport {
+      display: grid; grid-template-columns: 1fr auto auto auto 1fr; align-items: center;
+      grid-template-areas: "seek seek seek seek seek" "at back toggle ahead total";
+      gap: 0 0.5rem;
+    }
+    #at { grid-area: at; text-align: left; align-self: start; }
+    #total { grid-area: total; text-align: right; align-self: start; }
+    #at, #total { font-size: 0.76rem; color: var(--muted); opacity: 1; }
+    #back { grid-area: back; }
+    #toggle { grid-area: toggle; width: 56px; height: 56px; margin: 0.15rem 0.5rem 0; box-shadow: 0 4px 14px color-mix(in srgb, var(--mark) 35%, transparent); }
+    #toggle svg { width: 26px; height: 26px; }
+    #toggle:active, .skip:active { transform: scale(0.94); }
+    #ahead { grid-area: ahead; }
+    .skip { width: 48px; height: 48px; padding: 0; border: 0; display: grid; place-items: center; color: var(--ink); }
+    .skip span { display: none; }
+    .skip svg { display: block; }
+
+    #seek {
+      grid-area: seek; width: 100%; min-width: 0; height: 30px; background: transparent;
+      -webkit-appearance: none; appearance: none;
+      /* The filled part stops under the middle of the thumb, wherever the thumb is. */
+      --done: calc(8px + (100% - 16px) * var(--played, 0));
+      --track: color-mix(in srgb, var(--ink) 16%, transparent);
+    }
+    #seek::-webkit-slider-runnable-track {
+      height: 5px; border-radius: 3px;
+      background: linear-gradient(to right, var(--accent) var(--done), var(--track) var(--done));
+    }
+    #seek::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5.5px; border-radius: 50%;
+      background: var(--accent); border: 0; box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+    }
+    #seek::-moz-range-track { height: 5px; border-radius: 3px; background: var(--track); }
+    #seek::-moz-range-progress { height: 5px; border-radius: 3px; background: var(--accent); }
+    #seek::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
   }
 
   @media (max-width: 560px) {
@@ -987,8 +1022,8 @@
   <button id="now" type="button" title="Show this line in its conversation"></button>
   <div id="transport">
     <button id="toggle" aria-label="Pause" title="Pause"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="play" d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/><path class="pause" d="M6.5 5h3.2a.8.8 0 0 1 .8.8v12.4a.8.8 0 0 1-.8.8H6.5a.8.8 0 0 1-.8-.8V5.8a.8.8 0 0 1 .8-.8zm7.8 0h3.2a.8.8 0 0 1 .8.8v12.4a.8.8 0 0 1-.8.8h-3.2a.8.8 0 0 1-.8-.8V5.8a.8.8 0 0 1 .8-.8z"/></svg></button>
-    <button class="skip" id="back" aria-label="Back 10 seconds">−10 s</button>
-    <button class="skip" id="ahead" aria-label="Forward 10 seconds">+10 s</button>
+    <button class="skip" id="back" aria-label="Back 10 seconds"><span>−10 s</span><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 12.6a7.4 7.4 0 1 0 2.3-5.9"/><path d="M4.3 4.4v3.3h3.3"/><text x="12" y="15.1" text-anchor="middle" font-size="6.8" font-weight="700" fill="currentColor" stroke="none">10</text></svg></button>
+    <button class="skip" id="ahead" aria-label="Forward 10 seconds"><span>+10 s</span><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="translate(24 0) scale(-1 1)"><path d="M4.6 12.6a7.4 7.4 0 1 0 2.3-5.9"/><path d="M4.3 4.4v3.3h3.3"/></g><text x="12" y="15.1" text-anchor="middle" font-size="6.8" font-weight="700" fill="currentColor" stroke="none">10</text></svg></button>
     <span id="at">0:00</span>
     <input type="range" id="seek" min="0" max="0" step="0.1" value="0" aria-label="Position in this conversation">
     <span id="total">0:00</span>
@@ -3267,7 +3302,9 @@ function movePlayhead() {
 
 // Follow the rendered height as the player wraps, resizes or becomes hidden.
 function measurePlayer() {
-  document.body.style.setProperty("--player", `${$("player").offsetHeight}px`);
+  // From its top edge to the bottom of the window: on a phone it floats a little above the edge.
+  const bar = $("player");
+  document.body.style.setProperty("--player", `${bar.hidden ? 0 : Math.round(innerHeight - bar.getBoundingClientRect().top)}px`);
 }
 new ResizeObserver(measurePlayer).observe($("player"));
 
@@ -3289,6 +3326,11 @@ const stamp = (seconds) => {
   return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 };
 
+// How far along the bar is, for the filled part of it on a phone.
+function showPlayed() {
+  seek.style.setProperty("--played", Number(seek.max) > 0 ? Math.min(1, seek.value / seek.max) : 0);
+}
+
 function showPosition() {
   if (!track) return;
   seek.max = track.total;
@@ -3296,6 +3338,7 @@ function showPosition() {
   if (scrubbing) return;  // the reader's hand wins over the playhead
   const at = position();
   seek.value = at;
+  showPlayed();
   $("at").textContent = stamp(at);
   seek.setAttribute("aria-valuetext", `${stamp(at)} of ${stamp(track.total)}`);
   // The lock screen's own scrubber covers the conversation too, not the one file being played.
@@ -3340,7 +3383,7 @@ audio.addEventListener("error", () => {
   $("now").textContent = "This recording could not be played. Chrome and Firefox play these files; older Safari does not.";
 });
 $("toggle").addEventListener("click", () => audio.paused ? audio.play().catch(() => {}) : audio.pause());
-seek.addEventListener("input", () => { scrubbing = true; $("at").textContent = stamp(seek.value); });
+seek.addEventListener("input", () => { scrubbing = true; showPlayed(); $("at").textContent = stamp(seek.value); });
 seek.addEventListener("change", () => { scrubbing = false; jumpTo(Number(seek.value)); });
 $("back").addEventListener("click", () => jumpTo(position() - 10));
 $("ahead").addEventListener("click", () => jumpTo(position() + 10));

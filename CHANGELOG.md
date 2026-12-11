@@ -7,6 +7,9 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-11
 
+- On a phone, the player is a rounded card over the page in the page's own
+  shade, with a slim bar to scrub, a larger play button, and back and forward
+  as icons. ([@andreibondarev])
 - An assistant connected over MCP can act, if you allow it: start the server
   with `--allow-changes` and it can keep, finish or dismiss a reminder and
   rename a conversation. Without the switch it still only reads.
