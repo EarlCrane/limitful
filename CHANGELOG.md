@@ -3,114 +3,138 @@
 What changed in Limitful that you would notice, newest first. There are no
 numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
-[roadmap](ROADMAP.md).
+[roadmap](ROADMAP.md). Each change names who wrote it.
 
 ## 2026-12-10
 
 - Ask knows about your reminders. Ask "what did I promise Elena?" or "what is
   still on my to-do list?" and it looks through them, with what you did with
   each (kept, done or dismissed), as well as the transcripts.
+  ([@andreibondarev])
 - With that, Ask sends the reminders it looks at to the model you chose,
-  Claude or Ollama, along with the lines it already read.
+  Claude or Ollama, along with the lines it already read. ([@andreibondarev])
 
 ## 2026-12-09
 
 - Choose the Claude model in Settings, from the latest ones your Anthropic
   account offers. It writes summaries, notes and recaps, and answers Ask.
-- Choose the Ollama model from a list of what the server has, and set the
-  server's address. Ask works with Ollama too.
+  ([@andreibondarev])
+- Set the Ollama server's address and model in Settings. Ask works with
+  Ollama too. ([@EarlCrane])
+- Choose the Ollama model from a list of what the server has.
+  ([@andreibondarev])
 - The app, guide and website say that Limitless has shut down.
+  ([@andreibondarev])
 
 ## 2026-12-08
 
 - Reminders has a **Clear all suggestions** button. It says how many will go
   and asks first. Cleared suggestions are not suggested again, and your to-do
-  list is not touched.
+  list is not touched. ([@EarlCrane])
 
 ## 2026-12-07
 
 - Syncing shows how the download is going: pages and megabytes so far, the
   rate, and about how long is left, on the page and in `limitful sync`.
+  ([@EarlCrane])
 
 ## 2026-12-06
 
 - The calendar is put to use. Transcription is told the names of the people
   invited to the event that was on, so they come out spelled right. Summaries
   and notes are told which event was booked. Ask and the MCP server see the
-  event beside each conversation.
+  event beside each conversation. ([@andreibondarev])
 - If you chose Deepgram or Claude, the event's name and the names invited now
   go to that service with the conversation. See
   [What leaves your computer](README.md#what-leaves-your-computer).
+  ([@andreibondarev])
 
 ## 2026-12-05
 
 - Settings has an **Integrations** section. Connect Google Calendar through
   Google's own sign-in, or any calendar by its private `.ics` link, and each
   conversation shows the event it overlaps, with who was invited.
+  ([@andreibondarev])
 - Google Calendar needs a client ID of your own for now; the guide has the
-  steps.
+  steps. ([@andreibondarev])
 
 ## 2026-11-22
 
 - Delete a conversation for good, or several at once: the audio, lines, notes
-  and reminders go together.
+  and reminders go together. ([@andreibondarev])
 - A **People** page: everyone you have named, and where each was heard.
+  ([@andreibondarev])
 - An MCP server (`limitful mcp`), so an assistant such as Claude can search and
-  read your Lifelog.
+  read your Lifelog. ([@andreibondarev])
 
 ## 2026-11-19
 
 - Notes are one plain list, and what is still to do becomes reminders.
+  ([@andreibondarev])
 - The playback controls no longer run off the screen on a phone.
+  ([@andreibondarev])
 
 ## 2026-11-18
 
 - An open conversation shows its **Notes** or its **Transcript**.
-- Search what one named person said.
-- Rename a conversation from the day page.
+  ([@andreibondarev])
+- Search what one named person said. ([@andreibondarev])
+- Rename a conversation from the day page. ([@andreibondarev])
 
 ## 2026-11-16
 
-- The search box opens quick find, as ⌘K and `/` do.
+- The search box opens quick find, as ⌘K and `/` do. ([@andreibondarev])
 - An open conversation's summary shows beside the day, and a day's reminders
-  are acted on in the list beside it.
-- Naming a speaker suggests people already named.
-- Python 3.11 or newer is now required.
+  are acted on in the list beside it. ([@andreibondarev])
+- Naming a speaker suggests people already named. ([@andreibondarev])
+- Python 3.11 or newer is now required. ([@andreibondarev])
 
 ## 2026-11-15
 
 - Add recordings made elsewhere: drop any audio file on the page, or let
   Limitful bring in the Voice Memos your Mac syncs from your iPhone.
+  ([@andreibondarev])
 - Quick find: ⌘K goes to a day or a page, finds lines by words and by meaning,
-  or hands the question to Ask.
-- A progress bar while recordings are added and transcribed.
-- An import adds its lines to search by meaning by itself.
-- The website, [limitful.ai](https://limitful.ai).
+  or hands the question to Ask. ([@andreibondarev])
+- A progress bar while recordings are added and transcribed. ([@andreibondarev])
+- An import adds its lines to search by meaning by itself. ([@andreibondarev])
+- The website, [limitful.ai](https://limitful.ai). ([@andreibondarev])
 
 ## 2026-11-14
 
 - A calendar: a month at a time, days shaded by how much was said.
+  ([@andreibondarev])
 - Open conversations read as paragraphs, one per turn, with playable sentences.
+  ([@andreibondarev])
 - Search results show the matched words and the lines around them.
-- Pair a plugged-in pendant without erasing it.
-- Light and dark themes, and a layout that works on a phone.
+  ([@andreibondarev])
+- Pair a plugged-in pendant without erasing it. ([@andreibondarev])
+- Light and dark themes, and a layout that works on a phone. ([@andreibondarev])
 - Ollama is checked when you choose it: that it is running and has the model.
+  ([@andreibondarev])
 
 ## 2026-11-13
 
 The first day, from an empty repository to the app:
 
 - Sync the pendant over Bluetooth and transcribe locally with Whisper.
+  ([@andreibondarev])
 - The Lifelog web app: each day as conversations, with the audio behind every
-  line.
+  line. ([@andreibondarev])
 - Summaries, reminders and a recap of each day, written by Claude or Ollama.
+  ([@andreibondarev])
 - **Ask**: questions answered from the transcripts, with links to the lines.
+  ([@andreibondarev])
 - Import a Limitless data export: conversations, transcripts, audio and
-  reminders. Re-time imported lines against their audio.
-- Search by meaning, running on your computer.
+  reminders. Re-time imported lines against their audio. ([@andreibondarev])
+- Search by meaning, running on your computer. ([@andreibondarev])
 - Pendant controls: battery, storage, light, pause, pair and unpair.
-- Opt-in transcription by Deepgram.
+  ([@andreibondarev])
+- Opt-in transcription by Deepgram. ([@andreibondarev])
 - A setup guide for the first run, a demo folder of made-up conversations, and
-  starting at login on macOS.
+  starting at login on macOS. ([@andreibondarev])
 - Automatic speaker labels were measured and turned off by default; the
-  numbers are in [Experiments](docs/experiments.md).
+  numbers are in [Experiments](docs/experiments.md). ([@andreibondarev])
+
+[@andreibondarev]: https://github.com/andreibondarev
+[@EarlCrane]: https://github.com/EarlCrane
