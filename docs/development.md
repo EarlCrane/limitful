@@ -19,6 +19,7 @@ All under `src/limitful/`.
 - `store.py`: the SQLite store: raw pages, recordings, lines, conversations,
   speakers, reminders, day recaps, pauses and chats.
 - `ogg.py`: a small Ogg Opus writer.
+- `convert.py`: writing recordings out again as WAV or MP3, for another transcript system.
 - `transcribe.py`: speech-to-text engines (local Whisper by default).
 - `speech_model.py`: whether the Whisper model is downloaded yet, and how far along.
 - `hosted.py`: hosted transcription with speaker labels (Deepgram).

@@ -18,6 +18,21 @@ are kept apart, in `~/.config/limitful/config.json`, and downloaded models in
 The raw pages from the pendant are kept in `pendant.db`, so audio can be
 re-exported later with `uv run limitful export`.
 
+To take the recordings to another transcript system, ask for copies in a
+format it accepts. The app's own audio is not changed:
+
+```sh
+uv run limitful export --format wav                   # every recording, into ~/Limitful/export
+uv run limitful export --format mp3 --out ~/Desktop/talks
+uv run limitful export --since 2026-11-01 --until 2026-11-30 --format wav
+```
+
+Any of `--format`, `--out`, `--since` or `--until` asks for these copies
+instead of the usual export. WAV is what nearly every system takes, MP3 keeps
+the folder small, and OGG copies the files as they are. The copies keep the
+`<date>/<time>_<page>` naming, so a file can be traced back to its day in
+the Lifelog.
+
 On macOS the first run asks for Bluetooth permission for your terminal app.
 
 ## Reading and listening
