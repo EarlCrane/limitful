@@ -41,6 +41,28 @@ All under `src/limitful/`.
 - `autostart.py`: the macOS login item.
 - `web.py` and `web/index.html`: the Lifelog web app.
 
+## The phone app
+
+`mobile/` is an Expo (React Native) app, apart from the Python package. Its
+logic is plain TypeScript with no device code in it, so it is tested here:
+
+```sh
+cd mobile && npm ci && npm run typecheck && npm test
+```
+
+- `src/pendant/protocol.ts`: the wire format again, ported from `protocol.py`.
+  `mobile/test/vectors.json` holds the two together: `tests/test_mobile_vectors.py`
+  checks it is what the Python code produces, and the app's tests read it.
+- `src/pendant/sync.ts`: one connection's download, ported from `client.py`.
+- `src/engine.ts`: pendant to phone to computer, and when the pendant may delete.
+- `src/ble.ts`, `src/queue.ts`, `src/server.ts`: Bluetooth, the pages kept on
+  the phone (SQLite), and the calls to the computer. These need a device.
+- `App.tsx`: the sign-in screen, the Lifelog page in a web view, the status bar.
+
+On the computer, the app uses `/api/login` with `"token": true`, an
+`Authorization: Bearer` header, `/api/adopt` (the token as a cookie for the web
+view), `/api/pages` and `/api/pages/finish`, all in `web.py`.
+
 ## The website
 
 [limitful.ai](https://limitful.ai) is the single page in `site/`, published

@@ -52,6 +52,7 @@ _SEARCH_LIMIT = 200
 _MEANING_LIMIT = 8  # moments offered as "close in meaning" under the exact matches
 _CONTEXT_MS = 60_000  # a neighbouring line this close counts as context for a search hit
 _MAX_UPLOAD = 50 * 1024**3
+_MAX_PAGES_UPLOAD = 8 << 20  # one batch of flash pages from the phone app
 _CALENDAR_EVERY_S = 30 * 60  # syncing by itself re-reads the calendar at most this often
 # Imported lines can sit a second or two after their audio; start playback early.
 _IMPORT_LEAD_MS = 1500
@@ -253,6 +254,30 @@ class Library:
         day = datetime.fromtimestamp(added.start_ms / 1000).strftime("%Y-%m-%d") if added.new else None
         return {"added": added.new, "day": day, "start_ms": added.start_ms,
                 "duration_ms": added.duration_ms, "dated_by": added.dated_by}
+
+    def add_pages(self, body: bytes) -> dict:
+        """Keep flash pages the phone app pulled off the pendant. `body` is what the pendant
+        itself sends: one StorageBuffer after another. Audio is cut by `finish_pages`."""
+        from .protocol import parse_pendant_message
+
+        pages = parse_pendant_message(body)
+        if not pages:
+            raise ValueError("no pages in that upload")
+
+        def keep(store) -> dict:
+            new = sum(store.add_page(page) for page in pages)
+            store.commit()
+            return {"received": len(pages), "new": new, "discarded": store.discarded_pages}
+        return self._with_store(keep)
+
+    def finish_pages(self) -> dict:
+        """The phone app has sent what it had: cut the audio into recordings and transcribe them."""
+        recordings = len(self._with_store(lambda store: store.export_audio()))
+        try:
+            waiting = self.start_transcribing()["waiting"]
+        except RuntimeError:
+            waiting = None  # a sync or a transcription is running; it picks these up, or the next one does
+        return {"recordings": recordings, "waiting": waiting}
 
     def start_transcribing(self) -> dict:
         """Transcribe and summarise whatever is waiting, in the background. No pendant is needed."""
@@ -1261,6 +1286,10 @@ def make_handler(library: Library):
             return bool(getattr(self.server, "phone", False))
 
         def _session(self) -> str | None:
+            """The session token: a browser's cookie, or the phone app's Authorization header."""
+            kind, _, token = (self.headers.get("Authorization") or "").partition(" ")
+            if kind.lower() == "bearer" and token.strip():
+                return token.strip()
             try:
                 found = SimpleCookie(self.headers.get("Cookie") or "").get(phone_mod.COOKIE)
             except CookieError:
@@ -1282,6 +1311,11 @@ def make_handler(library: Library):
                     return self._send(HTTPStatus.OK, login, "text/html; charset=utf-8")
                 if path in ("/api/phone", "/api/google/callback"):
                     return self._text(HTTPStatus.FORBIDDEN, "That can only be done on the computer itself.")
+                if path == "/api/adopt":
+                    # The phone app signs in itself, then opens the Lifelog in a web view,
+                    # which needs the same session as a cookie.
+                    return self._send(HTTPStatus.FOUND, b"", "text/plain", {
+                        "Location": "/", "Set-Cookie": self._cookie(self._session())})
             try:
                 if path == "/api/phone":
                     return self._json(library.phone())
@@ -1388,13 +1422,18 @@ def make_handler(library: Library):
                     return self._json(library.set_phone(body))
                 except ValueError as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
-            expected = {"/api/import": "application/zip", "/api/recordings": "application/octet-stream"}
+            expected = {"/api/import": "application/zip", "/api/recordings": "application/octet-stream",
+                        "/api/pages": "application/octet-stream"}
             if kind != expected.get(path, "application/json"):
                 return self._text(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Wrong content type for this address.")
             if path == "/api/import":
                 return self._import()
             if path == "/api/recordings":
                 return self._recording()
+            if path == "/api/pages":
+                return self._pages()
+            if path == "/api/pages/finish":
+                return self._json(library.finish_pages())
             if path == "/api/reminders/dismiss-suggested":
                 # Clear every suggestion at once; kept and finished reminders stay.
                 try:
@@ -1712,9 +1751,27 @@ def make_handler(library: Library):
                 return self._text(HTTPStatus.TOO_MANY_REQUESTS, "Too many wrong passcodes. Wait five minutes and try again.")
             if token is None:
                 return self._text(HTTPStatus.UNAUTHORIZED, "That is not the passcode.")
-            self._send(HTTPStatus.OK, b"{}", "application/json", {
-                "Set-Cookie": f"{phone_mod.COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; "
-                              f"Max-Age={phone_mod.SESSION_DAYS * 86400}"})
+            # The phone app asks for the token itself: it has no cookie jar to keep it in.
+            reply = {"token": token} if body.get("token") is True else {}
+            self._send(HTTPStatus.OK, json.dumps(reply).encode(), "application/json",
+                       {"Set-Cookie": self._cookie(token)})
+
+        @staticmethod
+        def _cookie(token: str) -> str:
+            return (f"{phone_mod.COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; "
+                    f"Max-Age={phone_mod.SESSION_DAYS * 86400}")
+
+        def _pages(self) -> None:
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if not 0 < length <= _MAX_PAGES_UPLOAD:
+                return self._text(HTTPStatus.BAD_REQUEST, "Send between one page and 8 MB of them.")
+            try:
+                return self._json(library.add_pages(self.rfile.read(length)))
+            except ValueError as err:
+                return self._text(HTTPStatus.BAD_REQUEST, str(err))
 
         def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
             self.send_response(status)

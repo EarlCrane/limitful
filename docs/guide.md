@@ -400,6 +400,34 @@ Away from home, a private network such as Tailscale reaches the same address
 without opening anything to the internet, and encrypts the connection. Do not
 forward the port on your router.
 
+### The phone app (experimental)
+
+`mobile/` holds an app for iPhone and Android that does one thing the page
+cannot: it copies recordings off the pendant over Bluetooth while you are away
+from the computer, and passes them on when the computer is in reach. The
+computer still transcribes and keeps everything, and the app shows the same
+Lifelog page. **It has been tested against a simulated pendant only, never on
+a phone or a real pendant**, and it is not in the app stores: you build it
+yourself (see [mobile/README.md](../mobile/README.md)).
+
+- **The pendant talks to one device.** While it remembers the computer it
+  refuses the phone. Make it forget first, with the USB cable: Settings,
+  Pendant, Pairing, **Forget the old computer** (see
+  [Moving a pendant](pendant.md#moving-a-pendant-to-another-computer-without-erasing-it)).
+  Then open the app near the pendant and accept the pairing request. From then
+  on the phone does the syncing and the computer cannot.
+- **Sign in** with the address and passcode from Settings, Phone, as above.
+- **When the pendant deletes a recording.** By default only once the computer
+  has it, so away from the computer the audio is on the pendant and the phone
+  both. The app's **Free up the pendant away from the computer** switch
+  deletes it from the pendant as soon as the phone has it; until you are back,
+  the phone then holds the only copy.
+- The bar at the bottom says what the pendant is doing and how much audio is
+  waiting on the phone. Tap it for battery, space left and **Sync now**.
+- The app looks for the pendant while it is open. Syncing with the app closed
+  depends on the phone's rules for Bluetooth in the background and has not
+  been tried.
+
 ## Using it from other apps (MCP)
 
 Limitful can serve the Lifelog to an assistant over the Model Context

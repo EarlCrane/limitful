@@ -34,6 +34,7 @@ def sites(tmp_path):
     def remote():
         return f"http://127.0.0.1:{server.library.phone()['port']}"
 
+    remote.library = server.library
     yield local, remote
     call(local, "/api/phone", JSON, b'{"on": false}')
     server.shutdown()
@@ -133,3 +134,63 @@ def test_the_local_address_still_refuses_other_hosts(sites):
     open_up(local)
     assert call(local, "/api/days", {"Host": "evil.example"})[0] == 403
     assert call(local, "/api/days")[0] == 200  # and needs no sign-in on this computer
+
+
+def app_sign_in(remote, passcode="correct horse"):
+    """Sign in the way the phone app does: it asks for the token and sends it as a header."""
+    status, _h, body = call(remote, "/api/login", JSON, json.dumps({"passcode": passcode, "token": True}).encode())
+    assert status == 200
+    return {"Authorization": f"Bearer {json.loads(body)['token']}"}
+
+
+def test_the_app_signs_in_with_a_token_and_hands_its_web_view_a_cookie(sites):
+    local, remote = sites
+    open_up(local)
+    status, _h, body = call(remote(), "/api/login", JSON, b'{"passcode": "correct horse"}')
+    assert status == 200 and json.loads(body) == {}  # a browser is never shown its token
+    app = app_sign_in(remote())
+    assert call(remote(), "/api/days", app)[0] == 200
+    assert call(remote(), "/api/days", {"Authorization": "Bearer nope"})[0] == 401
+    assert call(remote(), "/api/adopt")[0] == 401
+
+    class Stay(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+    try:
+        urllib.request.build_opener(Stay).open(urllib.request.Request(remote() + "/api/adopt", headers=app))
+        raise AssertionError("expected a redirect")
+    except urllib.error.HTTPError as err:
+        assert err.code == 302 and err.headers["Location"] == "/"
+        cookie = err.headers["Set-Cookie"]
+    assert "HttpOnly" in cookie
+    assert call(remote(), "/api/days", {"Cookie": cookie.split(";")[0]})[0] == 200
+
+
+def test_the_app_uploads_pages_and_they_become_a_recording(sites, tmp_path):
+    from limitful.store import Store
+
+    from wire import flash_page, opus_frame, pendant_message, storage_buffer
+
+    local, remote = sites
+    open_up(local)
+    app = app_sign_in(remote())
+    raw = {**app, "Content-Type": "application/octet-stream"}
+    t0 = 1_800_000_000_000
+    body = pendant_message(*(
+        storage_buffer(i, flash_page(t0 + i * 100, [opus_frame(i * 10 + n) for n in range(5)])) for i in range(4)))
+    assert call(remote(), "/api/pages", {"Content-Type": "application/octet-stream"}, body)[0] == 401
+    assert call(remote(), "/api/pages", {**app, **JSON}, body)[0] == 415
+    assert call(remote(), "/api/pages", raw, b"not pages")[0] == 400
+    status, _h, reply = call(remote(), "/api/pages", raw, body)
+    assert status == 200 and json.loads(reply) == {"received": 4, "new": 4, "discarded": 0}
+    assert json.loads(call(remote(), "/api/pages", raw, body)[2])["new"] == 0  # sent twice, kept once
+    store = Store(tmp_path)
+    try:
+        assert store.page_count() == 4
+    finally:
+        store.close()
+    started = []
+    remote.library.start_transcribing = lambda: started.append(1) or {"waiting": 1}  # no speech model in tests
+    status, _h, reply = call(remote(), "/api/pages/finish", {**app, **JSON}, b"{}")
+    assert status == 200 and json.loads(reply) == {"recordings": 1, "waiting": 1} and started == [1]
+    assert len(list((tmp_path / "audio").rglob("*.ogg"))) == 1

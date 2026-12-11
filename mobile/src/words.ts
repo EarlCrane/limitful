@@ -1,0 +1,49 @@
+/** The status line, in words. Kept apart from the screens so it can be tested. */
+
+import type { Status } from "./engine";
+import { PAGE_SECONDS } from "./pendant/protocol";
+
+/** "3 min", "2 h 10 min": how much audio this many pages is. */
+export function audioLength(pages: number): string {
+  const minutes = Math.max(1, Math.round((pages * PAGE_SECONDS) / 60));
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${Math.floor(minutes / 60)} h`;
+}
+
+export function ago(thenMs: number, nowMs: number): string {
+  const minutes = Math.floor((nowMs - thenMs) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
+}
+
+export function pendantLine(status: Status, nowMs: number): string {
+  switch (status.pendant) {
+    case "looking":
+      return "Looking for the pendant";
+    case "connecting":
+      return "Connecting to the pendant";
+    case "syncing":
+      return status.total
+        ? `Copying from the pendant: ${Math.min(99, Math.floor((status.received * 100) / status.total))}%`
+        : "Copying from the pendant";
+    case "away":
+      return status.lastSyncMs ? `Pendant not in range, synced ${ago(status.lastSyncMs, nowMs)}` : "Pendant not in range";
+    case "error":
+      return status.problem ?? "Something went wrong with the pendant";
+    default:
+      return status.lastSyncMs ? `Pendant synced ${ago(status.lastSyncMs, nowMs)}` : "Pendant not synced yet";
+  }
+}
+
+/** Null when there is nothing to say about the computer. */
+export function computerLine(status: Status): string | null {
+  if (status.computer === "signed_out") return "Signed out of the computer";
+  if (!status.waiting) return null;
+  const amount = `${audioLength(status.waiting)} of audio`;
+  return status.computer === "unreachable"
+    ? `${amount} waiting on this phone until the computer is in reach`
+    : `${amount} on its way to the computer`;
+}

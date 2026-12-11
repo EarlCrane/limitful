@@ -26,6 +26,11 @@ To get them, pull and run `uv sync`. What is planned is in the
 - While a conversation plays, the phone's lock screen and Control Centre show
   its title, date and the Limitful icon, and their play, pause, skip and
   scrub controls work on the whole conversation. ([@andreibondarev])
+- Experimental: a phone app, in `mobile/`, that copies recordings off the
+  pendant over Bluetooth while you are away from the computer and passes them
+  on when it is in reach. You build it yourself, and it has only been run
+  against a simulated pendant so far. See
+  [The phone app](docs/guide.md#the-phone-app-experimental). ([@andreibondarev])
 
 ## 2026-12-10
 

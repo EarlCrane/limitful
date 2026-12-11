@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/4c651f8a-7ab8-4a4d-a4d8-974244b0b999
 - **Takes other recordings**: drop any audio file on the page, or let it bring in the Voice Memos your Mac syncs from your iPhone.
 - **Knows your calendar**: connect Google Calendar, or any calendar by its private link. Each conversation shows the meeting it was, and names come out spelled as the calendar spells them.
 - **Works with other apps**: an MCP server lets an assistant such as Claude search and read your Lifelog.
-- **On your phone**: open the Lifelog from a phone on your network, behind a passcode. Off until you switch it on.
+- **On your phone**: open the Lifelog from a phone on your network, behind a passcode. Off until you switch it on. An experimental [phone app](docs/guide.md#the-phone-app-experimental) can also sync the pendant while you are out.
 - **Pendant controls**: battery, storage, light, pause, pair and unpair.
 
 ## Install
