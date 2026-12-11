@@ -270,6 +270,10 @@ class Library:
             return {"received": len(pages), "new": new, "discarded": store.discarded_pages}
         kept = self._with_store(keep)
         self._phone_took_pendant()
+        stamps = [page.timestamp_ms for page in pages]
+        when = lambda ms: f"{datetime.fromtimestamp(ms / 1000):%m-%d %H:%M:%S}"  # noqa: E731
+        print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  from the phone: {kept['received']} pages, {kept['new']} new, "
+              f"{kept['discarded']} recorded while paused; recorded {when(min(stamps))} to {when(max(stamps))}", flush=True)
         return kept
 
     # The pendant answers to one device. Once the phone app hands over pages it is the phone,
