@@ -59,8 +59,10 @@ carries on through the conversation, with a timeline to jump around in. The
 title stays in view as you scroll, and the whole thing can be copied as
 Markdown.
 
-**Getting around.** The arrows either side of the date in the header step
-through the days with recordings. The date itself opens a calendar, each day shaded
+**Getting around.** The places are listed down the left: Lifelog, Ask, People
+and Reminders, with Settings at the foot. On a narrow screen they are tabs
+along the top. On a day, the arrows beside its date step
+through the days with recordings, and Calendar between them opens a calendar, each day shaded
 by how much was said, with its recap shown as you point at it. The search box
 opens quick find (below); its "Search everything" row lists every hit across
 all days, each with the words marked, the line before and
