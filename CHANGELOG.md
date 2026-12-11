@@ -39,6 +39,9 @@ To get them, pull and run `uv sync`. What is planned is in the
 - The computer also stops trying by itself once the pendant refuses it, as it
   does after being unpaired, so it no longer keeps asking to pair.
   ([@andreibondarev])
+- If the computer is on Tailscale, Settings, Phone also shows its Tailscale
+  address and a QR code for it, to reach the Lifelog from anywhere.
+  ([@andreibondarev])
 - A sync that fails says so in one line, with what to try folded under it.
   ([@andreibondarev])
 - Experimental: a phone app, in `mobile/`, that copies recordings off the

@@ -396,9 +396,10 @@ If the phone shows nothing, or keeps loading:
 - From the computer itself, `http://localhost:4748` should show the sign-in
   page. If it does not, phone access is not running.
 
-Away from home, a private network such as Tailscale reaches the same address
-without opening anything to the internet, and encrypts the connection. Do not
-forward the port on your router.
+Away from home, a private network such as Tailscale reaches the computer
+without opening anything to the internet, and encrypts the connection. With
+Tailscale on at both ends, Settings, Phone shows a second address and QR code
+to use instead; it works at home too. Do not forward the port on your router.
 
 ### The phone app (experimental)
 

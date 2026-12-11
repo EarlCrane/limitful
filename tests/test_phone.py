@@ -243,3 +243,13 @@ def test_a_pendant_that_refuses_this_computer_is_not_tried_again_by_itself(tmp_p
     assert tried == [True, False]  # asked for: tried
     library._pendant_is_ours()
     assert not library.pendant()["refused"]
+
+
+def test_settings_gives_a_tailscale_address_when_the_computer_has_one(sites, monkeypatch):
+    local, remote = sites
+    open_up(local)
+    monkeypatch.setattr(phone, "tailscale_address", lambda: None)
+    assert json.loads(call(local, "/api/phone")[2])["away"] is None
+    monkeypatch.setattr(phone, "tailscale_address", lambda: "100.101.102.103")
+    state = json.loads(call(local, "/api/phone")[2])
+    assert state["away"] == f"http://100.101.102.103:{state['port']}" and len(state["away_qr"]) >= 21

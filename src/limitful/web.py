@@ -152,11 +152,15 @@ class Library:
         """Where phone access stands, for Settings."""
         host, server = phone_mod.address(), self._phone_server
         address = f"http://{host}:{server.server_port}" if host and server else None
+        far = phone_mod.tailscale_address() if server else None
+        away = f"http://{far}:{server.server_port}" if far and far != host else None
         return {
             "on": phone_mod.enabled(), "has_passcode": phone_mod.has_passcode(),
             "signed_in": phone_mod.signed_in(), "min_passcode": phone_mod.MIN_PASSCODE,
             "address": address,
             "qr": phone_mod.qr(address) if address else None,  # the address, for the phone's camera
+            # The same, over Tailscale, for when the phone is somewhere else.
+            "away": away, "away_qr": phone_mod.qr(away) if away else None,
             "port": server.server_port if server else None,
             "error": self._phone_error,
         }

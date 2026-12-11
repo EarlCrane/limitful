@@ -1803,7 +1803,11 @@ function phonePanel(onChange) {
           el("p", {}, p.qr ? "On your phone, on the same Wi-Fi, point the camera at this code, or open " : "On your phone, on the same Wi-Fi, open ",
             p.address ? el("b", { textContent: p.address }) : `this computer's address, port ${p.port}`,
             ". To keep it like an app, use Add to Home Screen in the browser's share or main menu.")),
-        el("p", { className: "note", textContent: "If the phone shows nothing: check it is on the same Wi-Fi as this computer and not on mobile data, that this computer's firewall lets Python accept incoming connections, and that no VPN is on at either end." }),
+        el("p", { className: "note", textContent: "If the phone shows nothing: check it is on the same Wi-Fi as this computer and not on mobile data, that this computer's firewall lets Python accept incoming connections, and that no other VPN is on at either end." }),
+        ...(p.away ? [el("div", { className: "reach" },
+          qrCode(p.away_qr, `QR code for ${p.away}`),
+          el("p", {}, "Away from home, with Tailscale on in both places, use ", el("b", { textContent: p.away }),
+            " instead. It works on any network, at home too, and Tailscale encrypts it."))] : []),
         el("p", { className: "note", textContent: `${p.signed_in === 1 ? "1 device is" : `${p.signed_in} devices are`} signed in. A device stays signed in for 30 days.` }),
         el("div", { className: "row" }, out));
     }

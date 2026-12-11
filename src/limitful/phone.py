@@ -148,3 +148,19 @@ def address() -> str | None:
     finally:
         probe.close()
     return None if found.startswith("127.") or found == "0.0.0.0" else found
+
+
+def tailscale_address() -> str | None:
+    """This computer's address on a Tailscale network, if it is on one: reachable from the
+    person's own devices anywhere, and encrypted by Tailscale."""
+    import ipaddress
+
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.connect(("100.100.100.100", 9))  # Tailscale's own address; nothing is sent
+        found = probe.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        probe.close()
+    return found if ipaddress.ip_address(found) in ipaddress.ip_network("100.64.0.0/10") else None
