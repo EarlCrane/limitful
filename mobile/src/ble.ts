@@ -15,7 +15,20 @@ import {
 import { type Link, PendantError } from "./pendant/sync";
 
 const SETTLE_MS = 1000; // the pendant needs a moment after connecting and after subscribing
+const CONNECT_MS = 15_000; // iOS would otherwise wait for a pendant for ever
+const WRITE_MS = 30_000; // long enough to accept the phone's request to pair
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** `work`, or a PendantError saying `what` if it takes longer than `ms`. */
+function within<T>(ms: number, what: string, work: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new PendantError(what)), ms);
+    work.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (err) => { clearTimeout(timer); reject(err); },
+    );
+  });
+}
 
 let shared: BleManager | null = null;
 
@@ -69,15 +82,22 @@ async function open(id: string): Promise<Connection> {
     onNotify: null,
     connected: () => up,
     write: async (packet) => {
-      await ble.writeCharacteristicWithResponseForDevice(id, SERVICE_UUID, TX_CHAR_UUID, toBase64(packet));
+      await within(WRITE_MS, "The pendant did not answer.",
+        ble.writeCharacteristicWithResponseForDevice(id, SERVICE_UUID, TX_CHAR_UUID, toBase64(packet)));
     },
   };
   // A bigger MTU means fewer, larger notifications. iOS settles this by itself.
-  await ble.connectToDevice(id, Platform.OS === "android" ? { requestMTU: 517 } : undefined);
+  try {
+    await within(CONNECT_MS + 2000, "The pendant did not connect.",
+      ble.connectToDevice(id, { timeout: CONNECT_MS, ...(Platform.OS === "android" ? { requestMTU: 517 } : {}) }));
+  } catch (err) {
+    await ble.cancelDeviceConnection(id).catch(() => {});
+    throw err;
+  }
   up = true;
   const gone = ble.onDeviceDisconnected(id, () => (up = false));
   try {
-    await ble.discoverAllServicesAndCharacteristicsForDevice(id);
+    await within(CONNECT_MS, "The pendant did not answer.", ble.discoverAllServicesAndCharacteristicsForDevice(id));
     await wait(SETTLE_MS);
   } catch (err) {
     gone.remove();
