@@ -208,24 +208,6 @@ export class Engine {
     }
   }
 
-  /** Set how bright the pendant's light is, 0 to 100. Waits for a sync that is under way. */
-  async light(percent: number): Promise<void> {
-    while (this.running) await this.running.catch(() => {});
-    const work = (async () => {
-      const found = await this.options.radio.find(this.options.scanMs ?? 8000);
-      if (!found) throw new PendantError("The pendant is not in range.");
-      const { connection, pendant } = await this.connect(found);
-      let well = false;
-      try {
-        await pendant.light(percent);
-        well = true;
-      } finally {
-        await this.settle(connection, pendant, well);
-      }
-    })();
-    this.running = work.catch(() => {}).finally(() => (this.running = null));
-    await work;
-  }
 
   /**
    * Connect and set the clock. The pendant refuses that write until the phone is paired,

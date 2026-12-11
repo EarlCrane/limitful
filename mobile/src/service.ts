@@ -153,15 +153,6 @@ export function subscribe(listener: (status: Status | null) => void): () => void
 
 export const syncNow = () => pass("asked").catch(() => {});
 
-/** Set the light's brightness, 0 to 100. Throws with words for the person if the pendant cannot be reached. */
-export async function setLight(percent: number): Promise<void> {
-  const now = await running;
-  if (!now) throw new Error("Sign in first.");
-  await passing?.catch(() => {});
-  await now.engine.light(percent);
-  await now.note(`Light set to ${percent}%`).catch(() => {});
-}
-
 /** The latest things that happened, newest first. */
 export async function recent(limit = 30): Promise<Note[]> {
   const now = await running;

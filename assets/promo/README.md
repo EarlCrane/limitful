@@ -16,7 +16,7 @@ and Ask. Make it again with `node assets/promo/make_promo.mjs --news`; for anoth
 changes, rewrite its cards and scenes.
 
 `limitful-phone.mp4` is a 40-second cut about the phone: the new layout, switching on phone
-access and its two codes (Wi-Fi and Tailscale), the Lifelog at a phone's width with the player,
+access and its code, the Lifelog at a phone's width with the player,
 and the experimental phone app syncing the pendant. Make it again with
 `node assets/promo/make_promo.mjs --phone`. The phone is drawn; the page inside it is the real
 one, running at a phone's width. The app's own bar and pendant sheet are native and cannot be

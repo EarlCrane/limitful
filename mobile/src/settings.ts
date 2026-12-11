@@ -12,8 +12,6 @@ export type Saved = {
   alerts: boolean;
   /** Sync as audio is heard, not only when the pendant comes back or its battery level moves. */
   live: boolean;
-  /** The light's brightness as last set from this phone; the pendant cannot be asked. */
-  light: number | null;
 };
 
 const KEY = "limitful.settings";
@@ -31,7 +29,6 @@ export async function load(): Promise<Saved | null> {
       freeWhen: saved.freeWhen === "phone" ? "phone" : "computer",
       alerts: saved.alerts !== false,
       live: saved.live === true,
-      light: typeof saved.light === "number" ? saved.light : null,
     };
   } catch {
     return null;

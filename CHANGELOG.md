@@ -45,8 +45,9 @@ To get them, pull and run `uv sync`. What is planned is in the
 - The computer also stops trying by itself once the pendant refuses it, as it
   does after being unpaired, so it no longer keeps asking to pair.
   ([@andreibondarev])
-- If the computer is on Tailscale, Settings, Phone also shows its Tailscale
-  address and a QR code for it, to reach the Lifelog from anywhere.
+- If the computer is on Tailscale, the QR code in Settings, Phone is for its
+  Tailscale address, which reaches the Lifelog from anywhere, home included.
+  The Wi-Fi address is written under it.
   ([@andreibondarev])
 - A sync that fails says so in one line, with what to try folded under it.
   ([@andreibondarev])
@@ -59,8 +60,6 @@ To get them, pull and run `uv sync`. What is planned is in the
   back in reach or its battery level moves. Its pendant sheet lists what it
   did lately, and the bar says how much audio is still on the pendant.
   ([@andreibondarev])
-- Set the pendant's light from the phone app: off, low, medium or full, in
-  the pendant sheet. ([@andreibondarev])
 - The phone app sends a notification when nothing has come from the pendant
   for four hours, or the pendant is nearly full. Never at night, and it can
   be switched off. ([@andreibondarev])

@@ -277,10 +277,6 @@ const phoneStage = `
     #promo-stage .pp-sheet .pp-part > div { flex: 1; }
     #promo-stage .pp-sheet .pp-part b { display: block; font-weight: 600; }
     #promo-stage .pp-sheet .pp-part small { display: block; font-size: 14px; line-height: 1.4; color: #5e6e66; }
-    #promo-stage .pp-sheet .pp-lights { display: flex; gap: 8px; margin-top: 8px; }
-    #promo-stage .pp-sheet .pp-lights span { flex: 1; height: 44px; border: 1px solid #d5ddd8; border-radius: 10px; display: grid; place-items: center; font-weight: 600; font-size: 15px;
-      transition: background 0.2s, color 0.2s, border-color 0.2s; }
-    #promo-stage .pp-sheet .pp-lights span.on { background: #0b6b58; border-color: #0b6b58; color: #fff; }
     #promo-stage .pp-sheet .pp-sw { flex: none; width: 51px; height: 31px; border-radius: 16px; background: #0b6b58; position: relative; }
     #promo-stage .pp-sheet .pp-sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; }
     #promo-stage .pp-words { position: absolute; left: 560px; right: 70px; top: 50%; transform: translateY(-50%); color: #eef2ef; transition: opacity 0.3s; }
@@ -296,7 +292,6 @@ const phoneStage = `
     + '<div class="pp-strip"><span class="pp-dot"></span><div><b></b><small></small></div></div><div class="pp-shade"></div>'
     + '<div class="pp-sheet"><h3>Pendant</h3><p class="pp-ink">Pendant synced just now</p><p>Battery 81%</p><p>Room for 38.2 more hours</p>'
     + '<div class="pp-go">Sync now</div>'
-    + '<div class="pp-part"><div><b>Light</b><div class="pp-lights"><span>Off</span><span>Low</span><span>Medium</span><span class="on">Full</span></div></div></div>'
     + '<div class="pp-part"><div><b>Tell me when syncing stops</b><small>A notification if nothing has come from the pendant for four hours, or it is nearly full. Never at night.</small></div><i class="pp-sw"></i></div>'
     + '</div></div></div><div class="pp-words pp-out"><h1></h1><p></p></div>';
   document.body.append(stage);
@@ -317,7 +312,6 @@ const phoneStage = `
       q(".pp-strip small").style.display = small ? "" : "none";
     },
     sheet(open) { q(".pp-screen").classList.toggle("pp-open", open); },
-    light(name) { for (const each of stage.querySelectorAll(".pp-lights span")) each.classList.toggle("on", each.textContent === name); },
   };
   return true;
 })()`;
@@ -475,10 +469,10 @@ await until(access);
 await sleep(500);
 await caption("Switch on phone access, and point your phone's camera at the code");
 await click(`${access}.querySelector('input')`);
-await until("document.querySelectorAll('.reach .qr').length >= 2");
+await until("document.querySelector('.reach .qr')");
+await run("window.scrollBy({ top: 150, behavior: 'smooth' }); true");
 await sleep(2600);
-await caption("On Tailscale? A second code reaches your Lifelog from anywhere");
-await run("window.scrollBy({ top: 240, behavior: 'smooth' }); true");
+await caption("With Tailscale, the same code works at home and anywhere else");
 await sleep(3000);
 
 scene("the Lifelog on a phone");
@@ -519,12 +513,8 @@ await run(`__phone.strip(false, "Pendant synced just now", ""); true`);
 await sleep(1700);
 
 scene("the pendant sheet");
-await run(`__phone.say("Battery, space and the light, from your pocket.", "And a notification if syncing ever stops."); __phone.sheet(true); true`);
-await sleep(2200);
-await run(`__phone.light("Low"); true`);
-await sleep(900);
-await run(`__phone.light("Off"); true`);
-await sleep(1700);
+await run(`__phone.say("Battery and space, from your pocket.", "And a notification if syncing ever stops."); __phone.sheet(true); true`);
+await sleep(4000);
 
 scene("also new");
 await run(`__phone.say("", ""); true`);

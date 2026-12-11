@@ -190,23 +190,6 @@ test("the newest page, still being written, is not waited for long", async () =>
   expect(engine.status).toMatchObject({ pendant: "idle", ended: "caught_up", left: 0 });
 });
 
-test("the light is set over the held connection, after any sync under way", async () => {
-  const { pendant, engine, radio } = setup();
-  radio.holds = true;
-  const syncing = engine.cycle();
-  await engine.light(20);
-  await syncing;
-  expect(pendant.brightness).toBe(20);
-  expect(pendant.pages).toEqual([]); // the sync finished first
-  expect(radio.closed).toBe(0);
-});
-
-test("the light cannot be set with the pendant out of range, and says so", async () => {
-  const { engine, radio } = setup();
-  radio.near = false;
-  await expect(engine.light(0)).rejects.toThrow("not in range");
-});
-
 test("asked to, the pendant says when it hears something between syncs, and not during one", async () => {
   const pendant = new FakePendant();
   pendant.pages = range(100, 119).map((index) => page(index));

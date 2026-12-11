@@ -21,7 +21,7 @@ import { WebView } from "react-native-webview";
 import type { Status } from "./src/engine";
 import type { Note } from "./src/queue";
 import { signIn, tidyAddress } from "./src/server";
-import { booted, recent, setLight, start, stop, subscribe, syncNow } from "./src/service";
+import { booted, recent, start, stop, subscribe, syncNow } from "./src/service";
 import { type Saved, load, save } from "./src/settings";
 import { computerLine, pendantLine } from "./src/words";
 
@@ -66,7 +66,7 @@ export default function App() {
           <SignIn address={saved?.address ?? ""} colours={colours}
             done={(address, token) => change({
               address, token, freeWhen: saved?.freeWhen ?? "computer",
-              alerts: saved?.alerts ?? true, live: saved?.live ?? false, light: saved?.light ?? null,
+              alerts: saved?.alerts ?? true, live: saved?.live ?? false,
             })} />
         )}
       </SafeAreaView>
@@ -124,21 +124,6 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
   const [attempt, setAttempt] = useState(0);
   const [now, setNow] = useState(Date.now());
   const [notes, setNotes] = useState<Note[]>([]);
-  const [lighting, setLighting] = useState<number | null>(null);
-  const [lightProblem, setLightProblem] = useState<string | null>(null);
-
-  const light = async (percent: number) => {
-    setLighting(percent);
-    setLightProblem(null);
-    try {
-      await setLight(percent);
-      change({ ...saved, light: percent });
-    } catch (err) {
-      setLightProblem(err instanceof Error ? err.message : String(err));
-    } finally {
-      setLighting(null);
-    }
-  };
 
   useEffect(() => subscribe(setStatus), []);
   useEffect(() => {
@@ -226,27 +211,6 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
                 trackColor={{ true: colours.accent }} />
             </View>
             <View style={[styles.row, { borderTopColor: colours.line }]}>
-              <View style={{ flex: 1, gap: 8 }}>
-                <Text style={[styles.label, { color: colours.ink }]}>Light</Text>
-                <View style={{ flexDirection: "row", gap: 8 }} accessibilityRole="radiogroup">
-                  {LIGHTS.map(([label, percent]) => {
-                    const on = saved.light === percent;
-                    return (
-                      <Pressable key={label} onPress={() => light(percent)} disabled={lighting !== null}
-                        accessibilityRole="radio" accessibilityState={{ selected: on, disabled: lighting !== null }}
-                        style={[styles.choice, { borderColor: on ? colours.accent : colours.line, backgroundColor: on ? colours.accent : "transparent" },
-                          lighting !== null && lighting !== percent && { opacity: 0.5 }]}>
-                        {lighting === percent
-                          ? <ActivityIndicator size="small" color={on ? colours.onAccent : colours.accent} />
-                          : <Text style={[styles.choiceText, { color: on ? colours.onAccent : colours.ink }]}>{label}</Text>}
-                      </Pressable>
-                    );
-                  })}
-                </View>
-                {lightProblem ? <Text style={[styles.small, { color: colours.bad }]} accessibilityRole="alert">{lightProblem}</Text> : null}
-              </View>
-            </View>
-            <View style={[styles.row, { borderTopColor: colours.line }]}>
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={[styles.label, { color: colours.ink }]} nativeID="alerts-label">Tell me when syncing stops</Text>
                 <Text style={[styles.small, { color: colours.muted }]}>
@@ -299,8 +263,6 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
   );
 }
 
-const LIGHTS: [string, number][] = [["Off", 0], ["Low", 20], ["Medium", 60], ["Full", 100]];
-
 function Button({ label, onPress, disabled, quiet, colours }: { label: string; onPress: () => void; disabled?: boolean; quiet?: boolean; colours: Colours }) {
   return (
     <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled: !!disabled }}
@@ -330,7 +292,5 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5, marginHorizontal: 5 },
   shade: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)" },
   sheet: { borderTopLeftRadius: 18, borderTopRightRadius: 18, maxHeight: "80%" },
-  choice: { flex: 1, minHeight: 44, borderWidth: 1, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  choiceText: { fontSize: 15, fontWeight: "600" },
   row: { flexDirection: "row", alignItems: "center", gap: 14, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14 },
 });

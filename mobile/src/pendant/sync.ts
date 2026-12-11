@@ -71,11 +71,6 @@ export class Pendant {
     await this.link.write(this.encoder.setTime(nowMs));
   }
 
-  /** Set how bright the light is, 0 (off) to 100. */
-  async light(percent: number): Promise<void> {
-    await this.link.write(this.encoder.setLedBrightness(percent));
-  }
-
   /**
    * Have the pendant send audio as it hears it, or stop. The audio is not kept: it is on
    * the pendant's storage all the same. It is asked for only as a sign that there is

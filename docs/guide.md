@@ -398,8 +398,8 @@ If the phone shows nothing, or keeps loading:
 
 Away from home, a private network such as Tailscale reaches the computer
 without opening anything to the internet, and encrypts the connection. With
-Tailscale on at both ends, Settings, Phone shows a second address and QR code
-to use instead; it works at home too. Do not forward the port on your router.
+Tailscale on the computer, the QR code in Settings, Phone is for its Tailscale
+address, which works at home too; the Wi-Fi address is written under it. Do not forward the port on your router.
 
 ### The phone app (experimental)
 
@@ -426,8 +426,7 @@ on Android**, and it is not in the app stores: you build it yourself (see
   deletes it from the pendant as soon as the phone has it; until you are back,
   the phone then holds the only copy.
 - The bar at the bottom says what the pendant is doing and how much audio is
-  waiting on the phone. Tap it for battery, space left, **Sync now** and the
-  pendant's **Light** (off, low, medium or full).
+  waiting on the phone. Tap it for battery, space left and **Sync now**.
 - **Tell me when syncing stops** sends a notification if nothing has come from
   the pendant for four hours, or it has under four hours of room left. One
   that would come between 10 at night and 8 in the morning waits until 8:30.
