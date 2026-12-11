@@ -3,6 +3,7 @@
 //
 //   node assets/promo/make_promo.mjs           the full walk-through, limitful-promo.mp4
 //   node assets/promo/make_promo.mjs --short   the 46-second launch cut, limitful-launch.mp4
+//   node assets/promo/make_promo.mjs --news    a half-minute on what a contributor added, limitful-news.mp4
 //
 // Both have music under them (launch-music.ogg); the launch cut's opening cards are timed to its beat.
 // Needs node 22+, uv, ffmpeg and Google Chrome. Everything on screen is made up:
@@ -29,6 +30,7 @@ const port = Number(process.env.PROMO_PORT || 4811);
 const chromePort = Number(process.env.PROMO_CHROME_PORT || 9344);
 const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SHORT = process.argv.includes("--short");
+const NEWS = process.argv.includes("--news");
 const WIDTH = 1280, HEIGHT = 720, SCALE = 1.5;  // filmed at 1920 x 1080; any narrower and the app's header wraps
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The launch cut plays 1.25 times faster than it is filmed, over music at 117.5 beats a minute.
@@ -53,7 +55,7 @@ const stop = () => { for (const child of children) { try { child.kill(); } catch
 process.on("exit", stop);
 process.on("SIGINT", () => process.exit(1));
 
-const server = spawn("uv", ["run", "python", join(here, "pretend_server.py"), join(work, "data"), String(port), ...(SHORT ? ["ready"] : [])], {
+const server = spawn("uv", ["run", "python", join(here, "pretend_server.py"), join(work, "data"), String(port), ...(NEWS ? ["news"] : SHORT ? ["ready"] : [])], {
   cwd: repo, env: { ...process.env, LIMITFUL_CONFIG: join(work, "config.json") }, stdio: ["ignore", "inherit", "inherit"],
 });
 children.push(server);
@@ -226,6 +228,13 @@ const launchLast = `<div>${lockup}<h1>Keep the pendant. Keep your recordings.</h
   <p>Free and open source.</p><p class="where">github.com/andreibondarev/limitful</p>
   <small>The conversations in this video are made up and the voices are synthetic. Not affiliated with Limitless or Meta.</small></div>`;
 
+// The cut about what is new: who it is from, then thanks.
+const newsFirst = `<div><p class="intro">New in Limitful</p><h1>Four changes from @EarlCrane</h1>
+  <small>The conversations in this video are made up.</small></div>`;
+const newsLast = `<div>${lockup}<h1>Thank you, @EarlCrane.</h1>
+  <p>Limitful is free and open source, and your changes are welcome too.</p><p class="where">github.com/andreibondarev/limitful</p>
+  <small>The conversations in this video are made up. Not affiliated with Limitless or Meta.</small></div>`;
+
 // --- directing: captions, pointing, clicking, typing --------------------------------
 const promo = (call) => run(`window.__promo.${call}`);
 const caption = (text, where = "") => promo(`caption(${JSON.stringify(text)}, ${JSON.stringify(where)})`);
@@ -264,11 +273,13 @@ const scene = (name) => console.log(`${((Date.now() - began) / 1000).toFixed(1).
 await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: SCALE, mobile: false });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
-await send("Page.addScriptToEvaluateOnNewDocument", { source: overlay.replace("__SHORT__", String(SHORT)).replace(JSON.stringify("__FIRST_CARD__"), JSON.stringify(hook1)) });
+await send("Page.addScriptToEvaluateOnNewDocument", { source: overlay.replace("__SHORT__", String(SHORT)).replace(JSON.stringify("__FIRST_CARD__"), JSON.stringify(NEWS ? newsFirst : hook1)) });
 const yesterday = new Date(Date.now() - 86400000);
 const dayKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
-await send("Page.navigate", { url: `http://127.0.0.1:${port}/${SHORT ? "#" + dayKey : ""}` });
-await until(SHORT ? "window.__promo && document.querySelector('.recap .headline')" : "window.__promo && document.querySelector('.welcome .way')");
+await send("Page.navigate", { url: `http://127.0.0.1:${port}/${NEWS ? "#settings/pendant" : SHORT ? "#" + dayKey : ""}` });
+await until(NEWS ? "window.__promo && document.querySelector('.device')"
+  : SHORT ? "window.__promo && document.querySelector('.recap .headline')" : "window.__promo && document.querySelector('.welcome .way')");
+if (NEWS) await run("document.getElementById('promo-card').classList.add('closing'); true");
 await document_fonts();
 async function document_fonts() { await run("document.fonts.ready.then(() => true)"); }
 
@@ -293,7 +304,68 @@ const transcriptSide = "[...document.querySelectorAll('details.card[open] .viewb
 
 // A caption belongs to the view it describes: it is taken down before the click that
 // leaves that view, and the next one goes up once the new view is showing.
-if (!SHORT) {
+if (NEWS) {
+scene("who it is from");
+await sleep(3400);
+
+scene("sync progress");
+await card(null);
+await click(button("Check pendant"));
+await until("[...document.querySelectorAll('.reading b')].some((b) => / h/.test(b.textContent))");
+await sleep(700);
+await click(button("Sync now"));
+await caption("A sync shows how it is going: how much, how fast, and how long is left");
+await until("document.getElementById('status').textContent.includes('pages')");
+await sleep(5200);
+await until("document.getElementById('status').textContent.includes('disconnected partway')", 30000);
+await caption("If the pendant drops off partway, what arrived is kept and the rest comes next time");
+await sleep(3400);
+
+scene("clear all suggestions");
+await caption(null);
+await click("document.getElementById('remind')");
+await until(button("Clear all suggestions"));
+await caption("Clear every suggested reminder at once; your to-do list is not touched");
+await sleep(900);
+await click(button("Clear all suggestions"), 1500);
+await click(button("Clear 4", { exact: true }));
+await until("!document.querySelector('.idea')");
+await sleep(1700);
+
+scene("ollama in settings");
+await caption(null);
+await run("location.hash = 'settings/summaries'; true");
+const ollama = "document.querySelector('input[name=provider][value=ollama]')";
+await until(ollama);
+await click(`${ollama}.closest('label')`);
+await caption("Use your own Ollama server, and choose which of its models writes");
+await until("document.querySelectorAll('#ollamaModel option').length > 1");
+await sleep(900);
+const at = await moveTo("document.getElementById('ollamaModel')");
+await promo(`ring(${at.x}, ${at.y})`);
+await run("ollamaModel.value = 'qwen3:14b'; ollamaModel.dispatchEvent(new Event('change', { bubbles: true })); true");
+await sleep(1100);
+await click(button("Save", { exact: true }));
+await until("document.getElementById('summariesNote')?.textContent.includes('saved')");
+await sleep(1100);
+
+scene("ask with ollama");
+await caption(null);
+await click("document.getElementById('ask')");
+await until("document.querySelector('.composer textarea')");
+await caption("And Ask answers with Ollama too, without leaving your computer");
+await click("document.querySelector('.composer textarea')");
+await type("What does Elena need before a pilot, and when does she decide?", 26);
+await sleep(250);
+await click("document.querySelector('.composer button[type=submit]')");
+await until("document.querySelectorAll('.answer a.cite').length >= 4 && document.querySelector('.working')?.hidden !== false", 30000);
+await sleep(2600);
+
+scene("thanks");
+await caption(null);
+await card(newsLast, "closing");
+await sleep(4200);
+} else if (!SHORT) {
 scene("hook");
 await opening();
 
@@ -507,7 +579,7 @@ const length = (Date.now() - began) / 1000;
 await sleep(400);
 
 // --- the poster: the recap page with a play mark over it ----------------------------
-if (!SHORT) {
+if (!SHORT && !NEWS) {
 await run("audio.pause(); document.getElementById('player').hidden = true; __promo.hideCursor(); window.scrollTo(0, 0); true");
 await card(null);
 await sleep(700);
@@ -538,7 +610,7 @@ frames.forEach((frame, n) => {
 });
 list.push(`file '${frames[frames.length - 1].file}'`);
 writeFileSync(join(work, "frames.txt"), list.join("\n") + "\n");
-const out = join(here, SHORT ? "limitful-launch.mp4" : "limitful-promo.mp4");
+const out = join(here, NEWS ? "limitful-news.mp4" : SHORT ? "limitful-launch.mp4" : "limitful-promo.mp4");
 // Music under both: the start of a CC0 track, levelled, fading out under the last card.
 const music = process.env.PROMO_SILENT ? null : join(here, "launch-music.ogg");
 const levelled = `loudnorm=I=-18:TP=-2:LRA=11,afade=t=in:d=0.25,afade=t=out:st=${Math.max(0, total - 2.2).toFixed(2)}:d=2.2`;
