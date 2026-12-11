@@ -7,6 +7,10 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-11
 
+- An assistant connected over MCP can act, if you allow it: start the server
+  with `--allow-changes` and it can keep, finish or dismiss a reminder and
+  rename a conversation. Without the switch it still only reads.
+  ([@andreibondarev])
 - A new layout. The places (Lifelog, Ask, People, Reminders and Settings) are
   listed down the left, or as tabs on a narrow screen, and the top of the page
   holds the day, its calendar and search. ([@andreibondarev])

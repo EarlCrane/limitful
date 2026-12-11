@@ -37,12 +37,12 @@ def lifelog(tmp_path):
     return tmp_path, first, second
 
 
-def _talk(data_dir, calls):
+def _talk(data_dir, calls, *more):
     """Start `limitful mcp` as an app would and make these tool calls; returns (tools, replies)."""
     from mcp import Client, StdioServerParameters
 
     async def run():
-        program = StdioServerParameters(command=sys.executable, args=["-m", "limitful", "mcp", "--data-dir", str(data_dir)])
+        program = StdioServerParameters(command=sys.executable, args=["-m", "limitful", "mcp", "--data-dir", str(data_dir), *more])
         async with Client(program) as client:
             tools = (await client.list_tools()).tools
             replies = []
@@ -79,11 +79,11 @@ def test_an_app_can_read_the_lifelog_and_nothing_else(lifelog):
     assert "2 lines" in overview and "not set up" in overview
     assert "Recap: A short planning day" in day and "conversation 7" in day and "Report and template" in day
     assert f"The report stays under ten pages. [L{first}]" in day and "Old summary" not in day  # notes, once written, replace the summary
-    assert "Send Joseph the template (suggested; conversation 7" in day and "Book a room" not in day
+    assert "reminder 1: Send Joseph the template (suggested; conversation 7" in day and "Book a room" not in day
     assert f"[L{second}]" in found and 'conversation 7 "Report and template"' in found
     assert f"[L{first}] 09:00 Karen: we should keep" in read
     assert "1 reminders" in owed and "Send Joseph the template" in owed and "Book a room" not in owed
-    assert "2 reminders" in every and "Book a room (dismissed" in every
+    assert "2 reminders" in every and "reminder 2: Book a room (dismissed" in every
     assert "Karen: 1 lines, last heard 2026-11-13" in people
     assert "not set up" in meaning
     assert "Nothing was recorded on 2026-01-01" in empty
@@ -97,3 +97,36 @@ def test_bad_input_is_refused_and_the_snippet_names_this_lifelog(lifelog):
     assert all(failed for failed, _text in replies)  # told what is wrong, not answered with a guess
     entry = json.loads(mcp_server.describe(data_dir, ["/x/python", "-m", "limitful"]))["mcpServers"]["limitful"]
     assert entry == {"command": "/x/python", "args": ["-m", "limitful", "mcp", "--data-dir", str(data_dir)]}
+
+
+def test_with_changes_allowed_an_app_can_set_a_reminder_and_rename_a_conversation(lifelog):
+    data_dir, _first, _second = lifelog
+    tools, replies = _talk(data_dir, [
+        ("limitful_set_reminder", {"reminder_id": 1, "status": "accepted"}),
+        ("limitful_set_reminder", {"reminder_id": 1, "status": "accepted"}),
+        ("limitful_set_reminder", {"reminder_id": 99, "status": "done"}),
+        ("limitful_rename_conversation", {"conversation_id": 7, "title": "  Scoping   the report "}),
+        ("limitful_rename_conversation", {"conversation_id": 99, "title": "Nothing"}),
+        ("limitful_get_day", {"date": "2026-11-13"}),
+    ], "--allow-changes")
+    acting = {tool.name: tool for tool in tools if not tool.annotations.read_only_hint}
+    assert sorted(acting) == ["limitful_rename_conversation", "limitful_set_reminder"] and len(tools) == 10
+    assert not any(tool.annotations.destructive_hint for tool in tools)  # nothing here deletes
+    assert not any(failed for failed, _text in replies)
+    kept, again, missing, renamed, nowhere, day = [text for _failed, text in replies]
+    assert kept == 'Reminder 1 "Send Joseph the template" is now accepted. It was suggested.'
+    assert "already accepted" in again and "There is no reminder 99" in missing
+    assert renamed == 'Conversation 7 is now "Scoping the report". It was "Report and template".'
+    assert "There is no conversation 99" in nowhere
+    assert "Scoping the report" in day and "Send Joseph the template (accepted" in day
+    store = Store(data_dir)
+    try:
+        assert store.db.execute("SELECT status FROM reminders WHERE id = 1").fetchone()[0] == "accepted"
+        assert store.db.execute("SELECT title FROM conversations WHERE id = 7").fetchone()[0] == "Scoping the report"
+    finally:
+        store.close()
+    # A status outside the four is refused, and the snippet carries the switch only when asked for.
+    _tools, refused = _talk(data_dir, [("limitful_set_reminder", {"reminder_id": 1, "status": "deleted"})], "--allow-changes")
+    assert refused[0][0]
+    entry = json.loads(mcp_server.describe(data_dir, ["/x/python", "-m", "limitful"], True))["mcpServers"]["limitful"]
+    assert entry["args"][-1] == "--allow-changes"

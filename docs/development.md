@@ -29,7 +29,7 @@ All under `src/limitful/`.
 - `phone.py`: phone access: the passcode and sessions behind the second listener in `web.py`.
 - `forget.py`: deleting a stretch for good: lines, notes, reminders and the audio.
 - `mcp_server.py`: the same lookups, and a few more, offered to other apps over the Model
-  Context Protocol.
+  Context Protocol, with two tools that act when started with `--allow-changes`.
 - `events.py`: calendar events from a private .ics link, and which one a conversation was.
 - `google_calendar.py`: the same events from Google Calendar, through Google's sign-in.
 - `search.py`: search by meaning: the local model and its index.
