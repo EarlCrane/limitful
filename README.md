@@ -30,6 +30,7 @@ https://github.com/user-attachments/assets/4c651f8a-7ab8-4a4d-a4d8-974244b0b999
 - **Takes other recordings**: drop any audio file on the page, or let it bring in the Voice Memos your Mac syncs from your iPhone.
 - **Knows your calendar**: connect Google Calendar, or any calendar by its private link. Each conversation shows the meeting it was, and names come out spelled as the calendar spells them.
 - **Works with other apps**: an MCP server lets an assistant such as Claude search and read your Lifelog.
+- **On your phone**: open the Lifelog from a phone on your network, behind a passcode. Off until you switch it on.
 - **Pendant controls**: battery, storage, light, pause, pair and unpair.
 
 ## Install
@@ -90,6 +91,9 @@ and the `score-speakers` experiment sends the audio of the imported conversation
 Connecting a calendar downloads its events from Google, or from the address of the link you paste;
 nothing from your Lifelog is sent there. If you have also chosen Claude or Deepgram, the name of the event
 a conversation overlaps and the names of the people invited go to that service along with the conversation.
+
+Phone access, off until you switch it on in Settings, lets devices on your network that know your passcode
+open the Lifelog. That connection is not encrypted; see [On your phone](docs/guide.md#on-your-phone).
 
 API keys, the calendar link and the Google sign-in are kept in `~/.config/limitful/config.json`, readable only by you.
 Models are downloaded on first use from Hugging Face and GitHub.

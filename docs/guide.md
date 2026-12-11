@@ -347,6 +347,43 @@ Once the index exists:
 
 How well it works was measured: see [Experiments](experiments.md#search-by-meaning).
 
+## On your phone
+
+The Lifelog page works on a phone screen, and a phone on your network can open
+it once you allow that. The computer keeps doing the work: it syncs the
+pendant, transcribes and stores everything, and has to be on and running
+Limitful. The phone only reads and plays.
+
+1. On the computer, open Settings, Phone. Choose a passcode of at least eight
+   characters and save it.
+2. Switch on **Let other devices open the Lifelog**. The page shows an address
+   such as `http://192.168.1.20:4748`.
+3. On the phone, on the same Wi-Fi, open that address and enter the passcode.
+4. To keep it like an app, use Add to Home Screen in the browser's share menu
+   (Safari) or main menu (Chrome).
+
+What to know before switching it on:
+
+- **It is off by default.** Until you switch it on, nothing outside the
+  computer can reach the Lifelog. Switching it off closes the door again at
+  once.
+- **A signed-in device can do what you can do at the computer**: read, search,
+  play, ask, rename, delete. It cannot change phone access, start-at-login or
+  the Google sign-in; those stay on the computer.
+- **The connection is not encrypted.** On your home Wi-Fi that means other
+  devices on it could, with effort, read what passes, the passcode included.
+  Do not switch it on while on shared or public Wi-Fi.
+- A device stays signed in for 30 days. Changing the passcode, or **Sign out
+  every device**, ends every session. Five wrong passcodes in five minutes
+  stop all sign-ins for five minutes.
+- The address uses the port one above the Lifelog's own (4748 for the usual
+  4747). If your computer's address on the network changes, so does the
+  address to open.
+
+Away from home, a private network such as Tailscale reaches the same address
+without opening anything to the internet, and encrypts the connection. Do not
+forward the port on your router.
+
 ## Using it from other apps (MCP)
 
 Limitful can serve the Lifelog to an assistant over the Model Context
