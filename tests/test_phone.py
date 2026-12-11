@@ -194,3 +194,29 @@ def test_the_app_uploads_pages_and_they_become_a_recording(sites, tmp_path):
     status, _h, reply = call(remote(), "/api/pages/finish", {**app, **JSON}, b"{}")
     assert status == 200 and json.loads(reply) == {"recordings": 1, "waiting": 1} and started == [1]
     assert len(list((tmp_path / "audio").rglob("*.ogg"))) == 1
+
+
+def test_once_the_phone_hands_over_pages_syncing_by_itself_leaves_the_pendant_alone(tmp_path):
+    from limitful.web import Library
+
+    from wire import flash_page, opus_frame, pendant_message, storage_buffer
+
+    library = Library(tmp_path)
+    tried = []
+    library._pendant_sync = lambda quiet=False: tried.append(quiet)
+    library._voice_memos_step = lambda: None
+    library.refresh_calendar = lambda every_s=0: {}
+
+    library._sync_job(quiet=True)
+    assert tried == [True] and library.pendant()["on_phone"] is None
+
+    library.add_pages(pendant_message(storage_buffer(0, flash_page(1_800_000_000_000, [opus_frame(1)]))))
+    assert library.pendant()["on_phone"]
+    library._sync_job(quiet=True)
+    assert tried == [True]  # by itself: not tried
+    library._sync_job()
+    assert tried == [True, False]  # asked for: still tried
+
+    library._pendant_is_ours()  # what a sync or a check that gets through does
+    library._sync_job(quiet=True)
+    assert tried == [True, False, True]

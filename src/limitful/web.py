@@ -268,7 +268,32 @@ class Library:
             new = sum(store.add_page(page) for page in pages)
             store.commit()
             return {"received": len(pages), "new": new, "discarded": store.discarded_pages}
-        return self._with_store(keep)
+        kept = self._with_store(keep)
+        self._phone_took_pendant()
+        return kept
+
+    # The pendant answers to one device. Once the phone app hands over pages it is the phone,
+    # so syncing by itself here stops reaching for it (and failing) until this computer
+    # gets through to the pendant again.
+
+    def _phone_mark(self) -> Path:
+        return self.data_dir / "pendant-on-phone"
+
+    def _phone_took_pendant(self) -> None:
+        try:
+            self._phone_mark().write_text(str(int(time.time() * 1000)))
+        except OSError:
+            pass  # only a courtesy; the sync here goes on trying
+
+    def _pendant_is_ours(self) -> None:
+        self._phone_mark().unlink(missing_ok=True)
+
+    def pendant_on_phone(self) -> int | None:
+        """When the phone app last handed over pages (ms), if it is the one syncing the pendant."""
+        try:
+            return int(self._phone_mark().read_text())
+        except (OSError, ValueError):
+            return None
 
     def finish_pages(self) -> dict:
         """The phone app has sent what it had: cut the audio into recordings and transcribe them."""
@@ -638,6 +663,7 @@ class Library:
         """What was last learned about the pendant, without touching the radio."""
         return dict(self._pendant, brightness=config.load().get("led_brightness"),
                     advice=pendant_advice(self._pendant.get("error")),
+                    on_phone=self.pendant_on_phone(),
                     paused_since=self._with_store(lambda store: store.paused_since()))
 
     def read_usb(self) -> dict:
@@ -702,6 +728,7 @@ class Library:
                                    "a blue light, and that you accepted the connection request")
             # A check made before pairing will have failed with "not paired"; that is over now.
             self._pendant = {"checked": None, "error": None}
+            self._pendant_is_ours()
             self.job["note"] = "Paired. The pendant accepted this computer."
         except Exception as err:  # shown in the page
             self.job["error"] = f"Pairing stopped: {err}"
@@ -724,6 +751,7 @@ class Library:
                 self._pendant = {"checked": int(time.time() * 1000), "error": str(err) or type(err).__name__}
             else:
                 self._pendant = dict(state, checked=int(time.time() * 1000), error=None)
+                self._pendant_is_ours()
             return self.pendant()
 
         return self._with_radio(check)
@@ -805,7 +833,8 @@ class Library:
         """The pendant first, then Voice Memos if they are turned on. One failing does not stop the other."""
         try:
             try:
-                if not memos_only:
+                # Syncing by itself leaves the pendant alone while the phone app has it.
+                if not memos_only and not (quiet and self.pendant_on_phone()):
                     self._pendant_sync(quiet)
             except Exception as err:  # shown in the page, and kept in the log
                 self.job["error"] = f"Sync stopped: {err}"
@@ -866,6 +895,7 @@ class Library:
                     return
                 raise RuntimeError("the pendant is not in range, is switched off, "
                                    "or is connected to another device")
+            self._pendant_is_ours()  # it answered this computer, so the phone does not have it
             if result.error:
                 raise RuntimeError(result.error)
             if quiet and not result.pages_new:

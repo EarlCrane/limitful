@@ -561,6 +561,10 @@
   .welcome .meter.wide { width: 100%; height: 6px; margin-top: 0.7rem; }
   .welcome fieldset { border: 0; margin: 0; padding: 0; }
   @media (max-width: 560px) { .welcome .pairing { grid-template-columns: 1fr; justify-items: center; } .welcome h2 { font-size: 1.8rem; } }
+  details.try { display: inline; }
+  details.try summary { display: inline; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  details.try[open] summary { display: block; margin-top: 0.4rem; }
+  details.try p { margin: 0.3rem 0 0; color: var(--muted); }
   #status.failed { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
   .acts button, .pill {
     border: 1px solid var(--rule); border-radius: 999px; background: transparent;
@@ -3360,7 +3364,13 @@ const sentence = (text) => {
   const s = String(text || "").replace(/`/g, "").trim();
   return s ? `${s[0].toUpperCase()}${s.slice(1)}${/[.!?…]$/.test(s) ? "" : "."}` : "";
 };
-const withAdvice = (error, advice) => `${error}${/[.!?]$/.test(error) ? "" : "."}${advice ? ` ${advice}` : ""}`;
+/* What went wrong, short, with what to try folded away under it. Without advice the reason is shown whole. */
+function failure(error, advice, lead = "") {
+  const text = String(error || "");
+  if (!advice) return [`${lead}${text}${/[.!?]$/.test(text) ? "" : "."}`];
+  const first = text.match(/^.*?[.!?](?=\s|$)/)?.[0] || `${text}.`;
+  return [`${lead}${first} `, el("details", { className: "try" }, el("summary", { textContent: "What to try" }), el("p", { textContent: advice }))];
+}
 
 /* Importing a Limitless export, and the slower speaker recognition that follows it. */
 let sayTimer = null, toldError = null;
@@ -3368,7 +3378,7 @@ function say(text, failed) {
   clearTimeout(sayTimer);
   const box = $("status");
   box.hidden = !text;
-  box.textContent = text || "";
+  box.replaceChildren(...(Array.isArray(text) ? text : [text || ""]));
   box.classList.toggle("failed", Boolean(failed));
 }
 
@@ -3416,14 +3426,14 @@ async function watchJob() {
     watching = null;
     toldError = job.error;
     if (transcribeNext && !job.error) return transcribeAdded();  // recordings were added while this ran
-    if (job.error) say(withAdvice(job.error, job.advice), true); else sayDone(job.note || "Finished.");
+    if (job.error) say(failure(job.error, job.advice), true); else sayDone(job.note || "Finished.");
     if (showNext && !job.error) { day = showNext; showNext = null; }
     if (configuring) showSettings();
     try { days = await get("/api/days"); } catch { /* keep what we had */ }
     if (!searching && !reminding && !peopling && !configuring && !asking && !welcoming) openDay(day);
   } else if (job.error && job.error !== toldError) {
     toldError = job.error;  // an old failure is shown once, not on every visit to Settings
-    say(withAdvice(job.error, job.advice), true);
+    say(failure(job.error, job.advice), true);
   }
 }
 
@@ -3715,10 +3725,16 @@ async function showSettings() {
     room.value.textContent = known ? `${Math.round(p.hours_free)} h` : "–";
     meter.hidden = !known;
     used.style.width = known && p.total_pages ? `${Math.max(1, 100 * (1 - p.free_pages / p.total_pages))}%` : "0";
+    if (p.on_phone && !known) {
+      about.classList.remove("failed");
+      about.textContent = `The phone app is syncing the pendant; it last handed recordings over ${new Date(p.on_phone).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}. This computer has stopped trying by itself. Sync now or Check pendant still try from here.`;
+      return;
+    }
     if (!p.checked) { about.textContent = "Not checked yet. Checking takes a few seconds over Bluetooth."; return; }
     const ago = Math.max(0, Math.round((Date.now() - p.checked) / 60000));
     const when = ago < 1 ? "just now" : `${ago} min ago`;
-    about.textContent = p.error ? `Could not reach it (${when}): ${withAdvice(p.error, p.advice)}` : `Checked ${when}.`;
+    if (p.error) about.replaceChildren(...failure(p.error, p.advice, `Could not reach it (${when}): `));
+    else about.textContent = `Checked ${when}.`;
   };
   const check = el("button", { className: "pill busy-off" }, ...withIcon("refresh", "Check pendant", 16));
   const sync = el("button", { className: "pill main busy-off" }, ...withIcon("sync", "Sync now", 16));

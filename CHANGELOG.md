@@ -31,6 +31,11 @@ To get them, pull and run `uv sync`. What is planned is in the
 - While a conversation plays, the phone's lock screen and Control Centre show
   its title, date and the Limitful icon, and their play, pause, skip and
   scrub controls work on the whole conversation. ([@andreibondarev])
+- Once the phone app hands recordings over, the computer stops trying to sync
+  the pendant by itself, and Settings says the phone has it. Sync now and
+  Check pendant still try from the computer. ([@andreibondarev])
+- A sync that fails says so in one line, with what to try folded under it.
+  ([@andreibondarev])
 - Experimental: a phone app, in `mobile/`, that copies recordings off the
   pendant over Bluetooth while you are away from the computer and passes them
   on when it is in reach. You build it yourself, and it has only been run

@@ -416,6 +416,8 @@ yourself (see [mobile/README.md](../mobile/README.md)).
   [Moving a pendant](pendant.md#moving-a-pendant-to-another-computer-without-erasing-it)).
   Then open the app near the pendant and accept the pairing request. From then
   on the phone does the syncing and the computer cannot.
+  Once the phone has handed recordings over, the computer stops trying by
+  itself until it reaches the pendant again.
 - **Sign in** with the address and passcode from Settings, Phone, as above.
 - **When the pendant deletes a recording.** By default only once the computer
   has it, so away from the computer the audio is on the pendant and the phone
