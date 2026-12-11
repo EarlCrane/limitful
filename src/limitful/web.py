@@ -3,6 +3,10 @@
 Serves on 127.0.0.1 only. The data is private, so requests are also checked
 for a local Host header, which stops other websites reaching it through DNS
 tricks in the browser.
+
+The one exception is phone access (phone.py), off unless turned on in
+Settings: a second listener, one port up, that answers other devices and asks
+each request for a signed-in session.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ import zipfile
 from collections import Counter
 from datetime import datetime, timedelta
 from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse, urlsplit
@@ -29,9 +34,18 @@ from . import client as client_mod
 from . import config
 from . import digest as digest_mod
 from . import hosted as hosted_mod
+from . import phone as phone_mod
 from . import upkeep
 
 _INDEX = Path(__file__).parent / "web" / "index.html"
+_LOGIN = Path(__file__).parent / "web" / "login.html"
+# What a phone needs to put the Lifelog on its home screen. None of it is private.
+_ASSETS = {
+    "/manifest.webmanifest": "application/manifest+json",
+    "/icon-192.png": "image/png",
+    "/icon-512.png": "image/png",
+    "/apple-touch-icon.png": "image/png",
+}
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 _SEARCH_LIMIT = 200
@@ -127,6 +141,55 @@ class Library:
         self._calendar: dict = {"checked": None, "error": None}
         self._google: dict = {"checked": None, "error": None}
         self._google_pending: tuple[str, str] | None = None  # a sign-in under way: (state, verifier)
+        # Phone access: the second listener while it is on, and why it could not start.
+        self.handler = None
+        self.phone_port: int | None = None  # None: one above the local port
+        self._phone_server: ThreadingHTTPServer | None = None
+        self._phone_error: str | None = None
+
+    def phone(self) -> dict:
+        """Where phone access stands, for Settings."""
+        host, server = phone_mod.address(), self._phone_server
+        return {
+            "on": phone_mod.enabled(), "has_passcode": phone_mod.has_passcode(),
+            "signed_in": phone_mod.signed_in(), "min_passcode": phone_mod.MIN_PASSCODE,
+            "address": f"http://{host}:{server.server_port}" if host and server else None,
+            "port": server.server_port if server else None,
+            "error": self._phone_error,
+        }
+
+    def set_phone(self, body: dict) -> dict:
+        """{"passcode": ...} sets one, {"on": bool} opens or closes it, {"sign_out": true} ends every session."""
+        if "passcode" in body:
+            phone_mod.set_passcode(body["passcode"])
+        if "on" in body:
+            if not isinstance(body["on"], bool):
+                raise ValueError("on must be true or false")
+            phone_mod.set_enabled(body["on"])
+        if body.get("sign_out") is True:
+            phone_mod.sign_out_all()
+        self.apply_phone()
+        return self.phone()
+
+    def apply_phone(self) -> None:
+        """Start or stop the listener other devices reach, to match the setting."""
+        with self._lock:
+            wanted, server = phone_mod.enabled(), self._phone_server
+            if wanted and server is None and self.handler is not None:
+                port = self.port + 1 if self.phone_port is None else self.phone_port
+                try:
+                    server = ThreadingHTTPServer(("0.0.0.0", port), self.handler)
+                except OSError as err:
+                    self._phone_error = f"Could not use port {port}: {err.strerror or err}"
+                    return
+                server.phone = True  # every request through it must be signed in
+                self._phone_server, self._phone_error = server, None
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+            elif not wanted:
+                self._phone_error = None
+                if server is not None:
+                    self._phone_server = None
+                    threading.Thread(target=lambda: (server.shutdown(), server.server_close()), daemon=True).start()
 
     def import_export(self, stream, length: int) -> dict:
         """Save an uploaded export zip, import it, then start linking speakers."""
@@ -1159,6 +1222,8 @@ class Library:
 def make_handler(library: Library):
     # Read once: a page newer than the running server would call addresses it lacks.
     index = _INDEX.read_bytes()
+    login = _LOGIN.read_bytes()
+    assets = {path: (_INDEX.parent / path[1:]).read_bytes() for path in _ASSETS}
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "limitful"
@@ -1189,13 +1254,35 @@ def make_handler(library: Library):
         def do_POST(self) -> None:
             self._safely(self._post)
 
+        def _remote(self) -> bool:
+            """Whether this request came through the phone listener, not from this computer."""
+            return bool(getattr(self.server, "phone", False))
+
+        def _session(self) -> str | None:
+            try:
+                found = SimpleCookie(self.headers.get("Cookie") or "").get(phone_mod.COOKIE)
+            except CookieError:
+                return None
+            return found.value if found else None
+
         def _get(self) -> None:
             host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-            if host not in _LOCAL_HOSTS:
+            if not self._remote() and host not in _LOCAL_HOSTS:
                 return self._text(HTTPStatus.FORBIDDEN, "This app only answers on localhost.")
             url = urlparse(self.path)
             path = unquote(url.path)
+            if path in assets:
+                return self._send(HTTPStatus.OK, assets[path], _ASSETS[path])
+            if self._remote():
+                if not phone_mod.session_ok(self._session()):
+                    if path.startswith(("/api/", "/audio/")):
+                        return self._text(HTTPStatus.UNAUTHORIZED, "Sign in first.")
+                    return self._send(HTTPStatus.OK, login, "text/html; charset=utf-8")
+                if path in ("/api/phone", "/api/google/callback"):
+                    return self._text(HTTPStatus.FORBIDDEN, "That can only be done on the computer itself.")
             try:
+                if path == "/api/phone":
+                    return self._json(library.phone())
                 if path == "/":
                     return self._send(HTTPStatus.OK, index, "text/html; charset=utf-8")
                 if path == "/api/days":
@@ -1271,7 +1358,7 @@ def make_handler(library: Library):
             """POST /api/speakers/<id> {"name": ...}, /api/reminders/<id> {"status": ...}
             or /api/conversations/<id> {"title": ...}."""
             host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
-            if host not in _LOCAL_HOSTS:
+            if not self._remote() and host not in _LOCAL_HOSTS:
                 return self._text(HTTPStatus.FORBIDDEN, "This app only answers on localhost.")
             # JSON and zip content types cannot be sent by another website without
             # our permission, which this server never gives.
@@ -1279,6 +1366,26 @@ def make_handler(library: Library):
             if kind not in ("application/json", "application/zip", "application/octet-stream"):
                 return self._text(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send JSON.")
             path = urlparse(self.path).path
+            if self._remote():
+                if path == "/api/login":
+                    return self._login()
+                if not phone_mod.session_ok(self._session()):
+                    return self._text(HTTPStatus.UNAUTHORIZED, "Sign in first.")
+                if path == "/api/logout":
+                    phone_mod.sign_out(self._session())
+                    return self._send(HTTPStatus.OK, b"{}", "application/json", {
+                        "Set-Cookie": f"{phone_mod.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
+                if path in ("/api/phone", "/api/google", "/api/autostart"):
+                    return self._text(HTTPStatus.FORBIDDEN, "That can only be done on the computer itself.")
+            if path == "/api/phone":
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(body, dict):
+                        raise ValueError("send a JSON object")
+                    return self._json(library.set_phone(body))
+                except ValueError as err:
+                    return self._text(HTTPStatus.BAD_REQUEST, str(err))
             expected = {"/api/import": "application/zip", "/api/recordings": "application/octet-stream"}
             if kind != expected.get(path, "application/json"):
                 return self._text(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Wrong content type for this address.")
@@ -1591,6 +1698,22 @@ def make_handler(library: Library):
             except (ValueError, OSError, sqlite3.Error) as err:
                 return self._text(HTTPStatus.BAD_REQUEST, str(err))
 
+        def _login(self) -> None:
+            """{"passcode": ...} from a device that is not signed in. A right one gets a session cookie."""
+            try:
+                length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
+                body = json.loads(self.rfile.read(length) or b"{}")
+                token = phone_mod.sign_in(body.get("passcode") if isinstance(body, dict) else None)
+            except ValueError:
+                return self._text(HTTPStatus.BAD_REQUEST, "Send the passcode.")
+            except phone_mod.TooManyTries:
+                return self._text(HTTPStatus.TOO_MANY_REQUESTS, "Too many wrong passcodes. Wait five minutes and try again.")
+            if token is None:
+                return self._text(HTTPStatus.UNAUTHORIZED, "That is not the passcode.")
+            self._send(HTTPStatus.OK, b"{}", "application/json", {
+                "Set-Cookie": f"{phone_mod.COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; "
+                              f"Max-Age={phone_mod.SESSION_DAYS * 86400}"})
+
         def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
@@ -1641,7 +1764,10 @@ def make_server(data_dir: Path, port: int, link_speakers: bool = False,
     # so the read-only queries below always see the current layout.
     Store(data_dir).close()
     library = Library(data_dir, link_speakers)
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(library))
+    library.handler = make_handler(library)
+    server = ThreadingHTTPServer(("127.0.0.1", port), library.handler)
+    server.library = library
     library.port = server.server_port
+    library.apply_phone()
     library.set_auto_sync(sync_every)
     return server

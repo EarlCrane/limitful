@@ -5,6 +5,18 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md). Each change names who wrote it.
 
+## 2026-12-11
+
+- Open the Lifelog on your phone. Settings has a **Phone** section: choose a
+  passcode, switch it on, and open the address it shows from a phone on the
+  same Wi-Fi. Use Add to Home Screen to keep it like an app. It is off until
+  you switch it on, and the computer still does the syncing and transcribing.
+  ([@andreibondarev])
+- The connection to the phone is not encrypted, so use it on a network you
+  trust. See [On your phone](docs/guide.md#on-your-phone). ([@andreibondarev])
+- On touch screens, small buttons are larger and the keyboard hint in the
+  search box is gone. ([@andreibondarev])
+
 ## 2026-12-10
 
 - Ask knows about your reminders. Ask "what did I promise Elena?" or "what is
