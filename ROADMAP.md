@@ -6,8 +6,6 @@ says what already works and what has not been verified.
 ## Planned
 
 - Start at login on Linux and Windows (macOS is done).
-- Let an assistant act through the MCP server (keep or dismiss a reminder, rename a
-  conversation). Today it only reads.
 - Try the people invited to an event as the shortlist for speaker labels, and
   keep it only if it beats always guessing the main speaker.
 - Open firmware. Research only so far.

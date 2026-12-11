@@ -461,10 +461,24 @@ The assistant gets eight tools, and every one only reads:
 | `limitful_list_reminders` | Reminders, open or otherwise |
 | `limitful_list_people` | The people you have named |
 
-Nothing is changed through it: no reminder is kept or dismissed, nothing is
-renamed or deleted. But whatever a tool returns goes to the app that asked and
+Whatever a tool returns goes to the app that asked and
 on to the model that app uses, so connect only apps you would hand your
 transcripts to. A hosted assistant sees every line it reads.
+
+**Letting it act.** As set up above, nothing is changed through it. To let
+the assistant keep, finish or dismiss a reminder and rename a conversation,
+add `--allow-changes`:
+
+```
+uv run limitful mcp --config --allow-changes
+```
+
+That adds two tools, `limitful_set_reminder` and
+`limitful_rename_conversation`. Each change can be put back, from the
+assistant or on the Lifelog page, and nothing can be deleted this way. The
+assistant is told to change things only when you ask. A transcript is still
+text a model reads, so keep the app's own confirmation for these two tools
+switched on if it has one.
 
 ## The pendant, from the app
 
@@ -564,6 +578,7 @@ that your computer holds the only copy, so back up the data folder.
 | `--provider`, `--llm-model` | `digest`, `notes`, `watch`, `ask` | Use another summary writer or model for this run |
 | `--redo` | `notes` | Write notes again for conversations that have them |
 | `--data-dir` | `mcp` | Serve another Lifelog than the default |
+| `--allow-changes` | `mcp` | Let the app set reminders and rename conversations too |
 | `--interval`, `--no-transcribe` | `watch` | Seconds between attempts; download only |
 | `--port` | `serve`, `autostart` | Port for the Lifelog |
 
