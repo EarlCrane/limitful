@@ -5,6 +5,10 @@ computer (a Tailscale or home-network address) to answer on too. The data is
 private, so requests are also checked for a Host header naming this computer
 (localhost, or that address and any `--allow-name` names), which stops other
 websites reaching it through DNS tricks in the browser.
+
+The one exception is phone access (phone.py), off unless turned on in
+Settings: a second listener, one port up, that answers other devices and asks
+each request for a signed-in session.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ import zipfile
 from collections import Counter
 from datetime import datetime, timedelta
 from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse, urlsplit
@@ -31,16 +36,26 @@ from . import client as client_mod
 from . import config
 from . import digest as digest_mod
 from . import hosted as hosted_mod
+from . import phone as phone_mod
 from . import upkeep
 from .podcast import NOT_PODCAST_SQL
 
 _INDEX = Path(__file__).parent / "web" / "index.html"
+_LOGIN = Path(__file__).parent / "web" / "login.html"
+# What a phone needs to put the Lifelog on its home screen. None of it is private.
+_ASSETS = {
+    "/manifest.webmanifest": "application/manifest+json",
+    "/icon-192.png": "image/png",
+    "/icon-512.png": "image/png",
+    "/apple-touch-icon.png": "image/png",
+}
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 _SEARCH_LIMIT = 200
 _MEANING_LIMIT = 8  # moments offered as "close in meaning" under the exact matches
 _CONTEXT_MS = 60_000  # a neighbouring line this close counts as context for a search hit
 _MAX_UPLOAD = 50 * 1024**3
+_MAX_PAGES_UPLOAD = 8 << 20  # one batch of flash pages from the phone app
 _CALENDAR_EVERY_S = 30 * 60  # syncing by itself re-reads the calendar at most this often
 # Imported lines can sit a second or two after their audio; start playback early.
 _IMPORT_LEAD_MS = 1500
@@ -135,6 +150,61 @@ class Library:
         self._calendar: dict = {"checked": None, "error": None}
         self._google: dict = {"checked": None, "error": None}
         self._google_pending: tuple[str, str] | None = None  # a sign-in under way: (state, verifier)
+        # Phone access: the second listener while it is on, and why it could not start.
+        self.handler = None
+        self.phone_port: int | None = None  # None: one above the local port
+        self._phone_server: ThreadingHTTPServer | None = None
+        self._phone_error: str | None = None
+
+    def phone(self) -> dict:
+        """Where phone access stands, for Settings."""
+        host, server = phone_mod.address(), self._phone_server
+        address = f"http://{host}:{server.server_port}" if host and server else None
+        far = phone_mod.tailscale_address() if server else None
+        away = f"http://{far}:{server.server_port}" if far and far != host else None
+        return {
+            "on": phone_mod.enabled(), "has_passcode": phone_mod.has_passcode(),
+            "signed_in": phone_mod.signed_in(), "min_passcode": phone_mod.MIN_PASSCODE,
+            "address": address,
+            "qr": phone_mod.qr(address) if address else None,  # the address, for the phone's camera
+            # The same, over Tailscale, for when the phone is somewhere else.
+            "away": away, "away_qr": phone_mod.qr(away) if away else None,
+            "port": server.server_port if server else None,
+            "error": self._phone_error,
+        }
+
+    def set_phone(self, body: dict) -> dict:
+        """{"passcode": ...} sets one, {"on": bool} opens or closes it, {"sign_out": true} ends every session."""
+        if "passcode" in body:
+            phone_mod.set_passcode(body["passcode"])
+        if "on" in body:
+            if not isinstance(body["on"], bool):
+                raise ValueError("on must be true or false")
+            phone_mod.set_enabled(body["on"])
+        if body.get("sign_out") is True:
+            phone_mod.sign_out_all()
+        self.apply_phone()
+        return self.phone()
+
+    def apply_phone(self) -> None:
+        """Start or stop the listener other devices reach, to match the setting."""
+        with self._lock:
+            wanted, server = phone_mod.enabled(), self._phone_server
+            if wanted and server is None and self.handler is not None:
+                port = self.port + 1 if self.phone_port is None else self.phone_port
+                try:
+                    server = ThreadingHTTPServer(("0.0.0.0", port), self.handler)
+                except OSError as err:
+                    self._phone_error = f"Could not use port {port}: {err.strerror or err}"
+                    return
+                server.phone = True  # every request through it must be signed in
+                self._phone_server, self._phone_error = server, None
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+            elif not wanted:
+                self._phone_error = None
+                if server is not None:
+                    self._phone_server = None
+                    threading.Thread(target=lambda: (server.shutdown(), server.server_close()), daemon=True).start()
 
     def allowed_hosts(self) -> set[str]:
         """Names besides localhost that requests may be addressed to: the extra address, and its names."""
@@ -204,6 +274,105 @@ class Library:
         return {"added": added.new, "day": day, "start_ms": added.start_ms,
                 "duration_ms": added.duration_ms, "dated_by": added.dated_by}
 
+    def add_pages(self, body: bytes) -> dict:
+        """Keep flash pages the phone app pulled off the pendant. `body` is what the pendant
+        itself sends: one StorageBuffer after another. Audio is cut by `finish_pages`."""
+        from .protocol import parse_pendant_message
+
+        pages = parse_pendant_message(body)
+        if not pages:
+            raise ValueError("no pages in that upload")
+
+        def keep(store) -> dict:
+            new = sum(store.add_page(page) for page in pages)
+            store.commit()
+            return {"received": len(pages), "new": new, "discarded": store.discarded_pages}
+        kept = self._with_store(keep)
+        self._phone_took_pendant()
+        stamps = [page.timestamp_ms for page in pages]
+        when = lambda ms: f"{datetime.fromtimestamp(ms / 1000):%m-%d %H:%M:%S}"  # noqa: E731
+        print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  from the phone: {kept['received']} pages, {kept['new']} new, "
+              f"{kept['discarded']} recorded while paused; recorded {when(min(stamps))} to {when(max(stamps))}", flush=True)
+        return kept
+
+    # The pendant answers to one device. Once the phone app hands over pages it is the phone,
+    # so syncing by itself here stops reaching for it (and failing) until this computer
+    # gets through to the pendant again.
+
+    def _phone_mark(self) -> Path:
+        return self.data_dir / "pendant-on-phone"
+
+    def _phone_took_pendant(self) -> None:
+        try:
+            self._phone_mark().write_text(str(int(time.time() * 1000)))
+        except OSError:
+            pass  # only a courtesy; the sync here goes on trying
+
+    def _phone_reading_file(self) -> Path:
+        return self.data_dir / "pendant-reading.json"
+
+    def phone_reading(self, body: dict) -> dict:
+        """The phone app says how the pendant was when it last synced it: this computer cannot ask."""
+        from .protocol import PAGE_SECONDS
+
+        def whole(name: str, most: int) -> int:
+            value = body.get(name)
+            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= most:
+                raise ValueError(f"{name} is not a sensible number")
+            return value
+
+        battery = None if body.get("battery") is None else whole("battery", 100)
+        pages, free, total = whole("pages", 10**9), whole("free_pages", 10**9), whole("total_pages", 10**9)
+        reading = {
+            "battery": battery, "pages": pages, "free_pages": free, "total_pages": total,
+            "minutes_waiting": round(pages * PAGE_SECONDS / 60, 1),
+            "hours_free": round(free * PAGE_SECONDS / 3600, 1),
+            "at": int(time.time() * 1000),
+        }
+        self._phone_took_pendant()
+        try:
+            self._phone_reading_file().write_text(json.dumps(reading))
+        except OSError:
+            pass  # shown until the next one, if it cannot be kept
+        return self.pendant()
+
+    def _phone_reading(self) -> dict | None:
+        try:
+            reading = json.loads(self._phone_reading_file().read_text())
+        except (OSError, ValueError):
+            return None
+        return reading if isinstance(reading, dict) else None
+
+    def _pendant_is_ours(self) -> None:
+        self._phone_mark().unlink(missing_ok=True)
+        self._phone_reading_file().unlink(missing_ok=True)
+        self._refused_mark().unlink(missing_ok=True)
+
+    # The same for a pendant that refuses this computer: it was unpaired, or paired elsewhere.
+    # Each further try by itself would only fail again, and can make the computer ask to pair.
+
+    def _refused_mark(self) -> Path:
+        return self.data_dir / "pendant-refused"
+
+    def pendant_refused(self) -> bool:
+        return self._refused_mark().exists()
+
+    def pendant_on_phone(self) -> int | None:
+        """When the phone app last handed over pages (ms), if it is the one syncing the pendant."""
+        try:
+            return int(self._phone_mark().read_text())
+        except (OSError, ValueError):
+            return None
+
+    def finish_pages(self) -> dict:
+        """The phone app has sent what it had: cut the audio into recordings and transcribe them."""
+        recordings = len(self._with_store(lambda store: store.export_audio()))
+        try:
+            waiting = self.start_transcribing()["waiting"]
+        except RuntimeError:
+            waiting = None  # a sync or a transcription is running; it picks these up, or the next one does
+        return {"recordings": recordings, "waiting": waiting}
+
     def start_transcribing(self) -> dict:
         """Transcribe and summarise whatever is waiting, in the background. No pendant is needed."""
         waiting = self._with_store(lambda store: len(store.pending_transcription()))
@@ -234,7 +403,7 @@ class Library:
                 self.job.update(what="Summarising conversations", done=0, total=0, percent=None)
                 store.digest_pending(
                     digest_mod.make_summarizer(
-                        provider, config.ollama_model() if provider == "ollama" else None,
+                        provider, config.llm_model(provider),
                         config.api_key(), config.ollama_host()),
                     lambda done, total: self.job.update(done=done, total=total))
         finally:
@@ -576,6 +745,8 @@ class Library:
         return dict(self._pendant, seen=self._seen, sync_every=self.auto["every"], signal=self._signal,
                     brightness=config.load().get("led_brightness"),
                     advice=pendant_advice(self._pendant.get("error")),
+                    on_phone=self.pendant_on_phone(), phone_reading=self._phone_reading(),
+                    refused=self.pendant_refused(),
                     paused_since=self._with_store(lambda store: store.paused_since()))
 
     def read_usb(self) -> dict:
@@ -642,6 +813,7 @@ class Library:
                                    "a blue light, and that you accepted the connection request")
             # A check made before pairing will have failed with "not paired"; that is over now.
             self._pendant = {"checked": None, "error": None}
+            self._pendant_is_ours()
             self.job["note"] = "Paired. The pendant accepted this computer."
         except Exception as err:  # shown in the page
             self.job["error"] = f"Pairing stopped: {err}"
@@ -688,6 +860,7 @@ class Library:
                 self._log_listen("check", False)
             else:
                 self._pendant = dict(state, checked=int(time.time() * 1000), error=None)
+                self._pendant_is_ours()
                 self._note_signal()
                 self._log_listen("check", True)
                 self._seen = self._pendant["checked"]
@@ -773,9 +946,15 @@ class Library:
         """The pendant first, then Voice Memos if they are turned on. One failing does not stop the other."""
         try:
             try:
-                if not memos_only:
+                # Syncing by itself leaves the pendant alone while the phone app has it.
+                if not memos_only and not (quiet and (self.pendant_on_phone() or self.pendant_refused())):
                     self._pendant_sync(quiet)
             except Exception as err:  # shown in the page, and kept in the log
+                if any(sign in str(err).lower() for sign in ("dropping the connection", "not paired")):
+                    try:
+                        self._refused_mark().touch()
+                    except OSError:
+                        pass
                 self.job["error"] = f"Sync stopped: {err}"
                 print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  sync stopped: {err!r}", flush=True)
                 self.job["note"] = None
@@ -811,7 +990,7 @@ class Library:
             try:
                 provider = config.provider()
                 summarizer = (digest_mod.make_summarizer(
-                    provider, config.ollama_model() if provider == "ollama" else None,
+                    provider, config.llm_model(provider),
                     config.api_key(), config.ollama_host())
                               if provider else None)
                 store = Store(self.data_dir)
@@ -847,6 +1026,7 @@ class Library:
                 if quiet:
                     return
                 raise RuntimeError(client_mod.NOT_HEARD)
+            self._pendant_is_ours()  # it answered this computer, so the phone does not have it
             if result.error:
                 raise RuntimeError(result.error)
             if quiet and not result.pages_new:
@@ -871,7 +1051,8 @@ class Library:
             "provider": config.load().get("provider") or None,
             "has_key": bool(key),
             "key_hint": self._hint(key),
-            "claude_model": digest_mod.CLAUDE_MODEL,
+            "claude_model": config.claude_model(),
+            "claude_default": config.DEFAULT_CLAUDE_MODEL,
             "ollama_model": config.ollama_model(),
             "ollama_host": config.ollama_host(),
             "transcriber": config.load().get("transcriber") or "local",
@@ -929,6 +1110,16 @@ class Library:
         except digest_mod.DigestError as err:
             raise ValueError(str(err)) from None
 
+    def claude_models(self, body: dict) -> dict:
+        """The Claude models to offer, asked with the key being typed, or else the saved one."""
+        key = body.get("api_key")
+        if key is not None and not isinstance(key, str):
+            raise ValueError("the key must be text")
+        try:
+            return {"models": digest_mod.claude_models((key or "").strip() or config.api_key())}
+        except digest_mod.DigestError as err:
+            raise ValueError(str(err)) from None
+
     def save_settings(self, body: dict) -> dict:
         if "transcriber" in body or "deepgram_api_key" in body:
             self._save_transcription(body)
@@ -948,11 +1139,15 @@ class Library:
             raise ValueError("Ollama model and URL must be text")
         ollama_model = ollama_model.strip() or config.DEFAULT_OLLAMA_MODEL
         ollama_host = self._ollama_host(ollama_host)
+        claude_model = body.get("claude_model", config.claude_model())
+        if not isinstance(claude_model, str):
+            raise ValueError("Claude model must be text")
+        claude_model = claude_model.strip() or config.DEFAULT_CLAUDE_MODEL
         if provider == "claude":
             # Check before saving, so a mistyped key is caught here and not hours later.
             candidate = key.strip() if key else (config.api_key() if key is None else None)
             try:
-                digest_mod.check_claude(candidate or None)
+                digest_mod.check_claude(candidate or None, claude_model)
             except digest_mod.DigestError as err:
                 raise ValueError(f"{err}. Nothing was saved.") from None
         if provider == "ollama":
@@ -961,9 +1156,11 @@ class Library:
             except digest_mod.DigestError as err:
                 raise ValueError(f"{err}. Nothing was saved.") from None
         if key is None:
-            config.update(provider=provider, ollama_model=ollama_model, ollama_host=ollama_host)
+            config.update(provider=provider, ollama_model=ollama_model, ollama_host=ollama_host,
+                          claude_model=claude_model)
         else:
-            config.update(provider=provider, api_key=key, ollama_model=ollama_model, ollama_host=ollama_host)
+            config.update(provider=provider, api_key=key, ollama_model=ollama_model, ollama_host=ollama_host,
+                          claude_model=claude_model)
         return self.settings()
 
     def voice(self) -> dict:
@@ -1070,7 +1267,7 @@ class Library:
 
         try:
             summarizer = digest_mod.make_summarizer(
-                provider, config.ollama_model() if provider == "ollama" else None,
+                provider, config.llm_model(provider),
                 config.api_key(), config.ollama_host())
             store = Store(self.data_dir)
             try:
@@ -1286,7 +1483,7 @@ class Library:
         if not provider:
             raise ValueError("Choose what writes summaries first, under Settings.")
         summarizer = digest_mod.make_summarizer(
-            provider, config.ollama_model() if provider == "ollama" else None,
+            provider, config.llm_model(provider),
             config.api_key(), config.ollama_host())
         try:
             written = self._with_store(lambda store: store.recap_day(day, summarizer))
@@ -1328,6 +1525,8 @@ class Library:
 def make_handler(library: Library):
     # Read once: a page newer than the running server would call addresses it lacks.
     index = _INDEX.read_bytes()
+    login = _LOGIN.read_bytes()
+    assets = {path: (_INDEX.parent / path[1:]).read_bytes() for path in _ASSETS}
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "limitful"
@@ -1362,12 +1561,43 @@ def make_handler(library: Library):
         def do_POST(self) -> None:
             self._safely(self._post)
 
+        def _remote(self) -> bool:
+            """Whether this request came through the phone listener, not from this computer."""
+            return bool(getattr(self.server, "phone", False))
+
+        def _session(self) -> str | None:
+            """The session token: a browser's cookie, or the phone app's Authorization header."""
+            kind, _, token = (self.headers.get("Authorization") or "").partition(" ")
+            if kind.lower() == "bearer" and token.strip():
+                return token.strip()
+            try:
+                found = SimpleCookie(self.headers.get("Cookie") or "").get(phone_mod.COOKIE)
+            except CookieError:
+                return None
+            return found.value if found else None
+
         def _get(self) -> None:
-            if not self._known_host():
+            if not self._remote() and not self._known_host():
                 return self._text(HTTPStatus.FORBIDDEN, "This app only answers on localhost.")
             url = urlparse(self.path)
             path = unquote(url.path)
+            if path in assets:
+                return self._send(HTTPStatus.OK, assets[path], _ASSETS[path])
+            if self._remote():
+                if not phone_mod.session_ok(self._session()):
+                    if path.startswith(("/api/", "/audio/")):
+                        return self._text(HTTPStatus.UNAUTHORIZED, "Sign in first.")
+                    return self._send(HTTPStatus.OK, login, "text/html; charset=utf-8")
+                if path in ("/api/phone", "/api/google/callback"):
+                    return self._text(HTTPStatus.FORBIDDEN, "That can only be done on the computer itself.")
+                if path == "/api/adopt":
+                    # The phone app signs in itself, then opens the Lifelog in a web view,
+                    # which needs the same session as a cookie.
+                    return self._send(HTTPStatus.FOUND, b"", "text/plain", {
+                        "Location": "/", "Set-Cookie": self._cookie(self._session())})
             try:
+                if path == "/api/phone":
+                    return self._json(library.phone())
                 if path == "/":
                     return self._send(HTTPStatus.OK, index, "text/html; charset=utf-8")
                 if path == "/api/days":
@@ -1445,7 +1675,7 @@ def make_handler(library: Library):
         def _post(self) -> None:
             """POST /api/speakers/<id> {"name": ...}, /api/reminders/<id> {"status": ...}
             or /api/conversations/<id> {"title": ...} or {"kind": "talk" | "podcast" | "mixed"}."""
-            if not self._known_host():
+            if not self._remote() and not self._known_host():
                 return self._text(HTTPStatus.FORBIDDEN, "This app only answers on localhost.")
             # JSON and zip content types cannot be sent by another website without
             # our permission, which this server never gives.
@@ -1453,13 +1683,38 @@ def make_handler(library: Library):
             if kind not in ("application/json", "application/zip", "application/octet-stream"):
                 return self._text(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send JSON.")
             path = urlparse(self.path).path
-            expected = {"/api/import": "application/zip", "/api/recordings": "application/octet-stream"}
+            if self._remote():
+                if path == "/api/login":
+                    return self._login()
+                if not phone_mod.session_ok(self._session()):
+                    return self._text(HTTPStatus.UNAUTHORIZED, "Sign in first.")
+                if path == "/api/logout":
+                    phone_mod.sign_out(self._session())
+                    return self._send(HTTPStatus.OK, b"{}", "application/json", {
+                        "Set-Cookie": f"{phone_mod.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
+                if path in ("/api/phone", "/api/google", "/api/autostart"):
+                    return self._text(HTTPStatus.FORBIDDEN, "That can only be done on the computer itself.")
+            if path == "/api/phone":
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(body, dict):
+                        raise ValueError("send a JSON object")
+                    return self._json(library.set_phone(body))
+                except ValueError as err:
+                    return self._text(HTTPStatus.BAD_REQUEST, str(err))
+            expected = {"/api/import": "application/zip", "/api/recordings": "application/octet-stream",
+                        "/api/pages": "application/octet-stream"}
             if kind != expected.get(path, "application/json"):
                 return self._text(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Wrong content type for this address.")
             if path == "/api/import":
                 return self._import()
             if path == "/api/recordings":
                 return self._recording()
+            if path == "/api/pages":
+                return self._pages()
+            if path == "/api/pages/finish":
+                return self._json(library.finish_pages())
             if path == "/api/reminders/dismiss-suggested":
                 # Clear every suggestion at once; kept and finished reminders stay.
                 try:
@@ -1573,6 +1828,8 @@ def make_handler(library: Library):
                     action = body.get("action") if isinstance(body, dict) else None
                     if action == "check":
                         return self._json(library.check_pendant())
+                    if action == "reading":
+                        return self._json(library.phone_reading(body))
                     if action == "usb":
                         return self._json(library.read_usb())
                     if action == "forget":
@@ -1664,7 +1921,7 @@ def make_handler(library: Library):
                     return self._text(HTTPStatus.CONFLICT, str(err))
                 except ValueError as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
-            if path in ("/api/settings", "/api/digest", "/api/ollama/models"):
+            if path in ("/api/settings", "/api/digest", "/api/ollama/models", "/api/claude/models"):
                 try:
                     length = max(0, min(int(self.headers.get("Content-Length") or 0), 8192))
                     body = json.loads(self.rfile.read(length) or b"{}")
@@ -1672,6 +1929,8 @@ def make_handler(library: Library):
                         raise ValueError("send a JSON object")
                     if path == "/api/settings":
                         return self._json(library.save_settings(body))
+                    if path == "/api/claude/models":
+                        return self._json(library.claude_models(body))
                     if path == "/api/ollama/models":
                         # A POST, so that another website cannot make this computer call an address.
                         return self._json(library.ollama_models(body))
@@ -1762,7 +2021,7 @@ def make_handler(library: Library):
                 earlier = library.chat(chat_id) if chat_id is not None else []
                 history = [{"role": m["role"], "content": m["content"]} for m in earlier][-40:]
                 history.append({"role": "user", "content": question})
-                result = ask_mod.answer(library.data_dir, history, config.api_key(),
+                result = ask_mod.answer(library.data_dir, history, config.api_key(), config.claude_model(),
                                         on_step=lambda step: emit({"step": step}),
                                         on_text=lambda text: emit({"text": text}),
                                         provider=provider, ollama_model=config.ollama_model(),
@@ -1811,6 +2070,40 @@ def make_handler(library: Library):
             except NotAudio as err:
                 return self._text(HTTPStatus.BAD_REQUEST, str(err))
             except (ValueError, OSError, sqlite3.Error) as err:
+                return self._text(HTTPStatus.BAD_REQUEST, str(err))
+
+        def _login(self) -> None:
+            """{"passcode": ...} from a device that is not signed in. A right one gets a session cookie."""
+            try:
+                length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
+                body = json.loads(self.rfile.read(length) or b"{}")
+                token = phone_mod.sign_in(body.get("passcode") if isinstance(body, dict) else None)
+            except ValueError:
+                return self._text(HTTPStatus.BAD_REQUEST, "Send the passcode.")
+            except phone_mod.TooManyTries:
+                return self._text(HTTPStatus.TOO_MANY_REQUESTS, "Too many wrong passcodes. Wait five minutes and try again.")
+            if token is None:
+                return self._text(HTTPStatus.UNAUTHORIZED, "That is not the passcode.")
+            # The phone app asks for the token itself: it has no cookie jar to keep it in.
+            reply = {"token": token} if body.get("token") is True else {}
+            self._send(HTTPStatus.OK, json.dumps(reply).encode(), "application/json",
+                       {"Set-Cookie": self._cookie(token)})
+
+        @staticmethod
+        def _cookie(token: str) -> str:
+            return (f"{phone_mod.COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; "
+                    f"Max-Age={phone_mod.SESSION_DAYS * 86400}")
+
+        def _pages(self) -> None:
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if not 0 < length <= _MAX_PAGES_UPLOAD:
+                return self._text(HTTPStatus.BAD_REQUEST, "Send between one page and 8 MB of them.")
+            try:
+                return self._json(library.add_pages(self.rfile.read(length)))
+            except ValueError as err:
                 return self._text(HTTPStatus.BAD_REQUEST, str(err))
 
         def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
@@ -1906,8 +2199,13 @@ def make_server(data_dir: Path, port: int, link_speakers: bool = False,
     library = Library(data_dir, link_speakers)
     library.host = host
     library.allow_names = list(allow_names or [])
-    handler = make_handler(library)
-    server = _TwoAddressServer(port, handler, host) if host else ThreadingHTTPServer(("127.0.0.1", port), handler)
+    library.handler = make_handler(library)
+    if host:
+        server = _TwoAddressServer(port, library.handler, host)
+    else:
+        server = ThreadingHTTPServer(("127.0.0.1", port), library.handler)
+    server.library = library
     library.port = server.server_port
+    library.apply_phone()
     library.set_auto_sync(sync_every)
     return server

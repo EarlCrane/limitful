@@ -19,7 +19,8 @@ from typing import Protocol
 
 from . import config, podcast
 
-CLAUDE_MODEL = "claude-opus-5-5"
+CLAUDE_MODEL = config.DEFAULT_CLAUDE_MODEL
+MAX_CLAUDE_MODELS = 5  # offered in Settings; any other can still be named with --llm-model
 OLLAMA_MODEL = config.DEFAULT_OLLAMA_MODEL
 OLLAMA_HOST = config.DEFAULT_OLLAMA_HOST
 
@@ -437,11 +438,37 @@ def check_claude(api_key: str | None = None, model: str = CLAUDE_MODEL) -> None:
 
     Raises DigestError with a plain explanation if not.
     """
+    _asked(api_key, lambda client: client.models.retrieve(model), f"Anthropic has no model named {model}")
+
+
+def claude_models(api_key: str | None = None) -> list[dict]:
+    """The Claude models to offer: the newest of each line (Opus, Sonnet, Haiku...), newest first.
+
+    Only those these credentials can use that do what Limitful asks of one, and never more
+    than MAX_CLAUDE_MODELS. Each is {"id", "name"}. Costs nothing. Raises DigestError if
+    Anthropic cannot be asked.
+    """
+    def usable(model) -> bool:
+        can = model.capabilities
+        return model.lifecycle == "active" and (
+            can is None or (can.structured_outputs.supported and can.effort.supported))
+
+    newest: dict[str, dict] = {}  # Anthropic lists the most recently released first
+    for m in _asked(api_key, lambda client: list(client.models.list(limit=100))):
+        if usable(m):
+            newest.setdefault(getattr(m, "line", None) or m.id, {"id": m.id, "name": m.display_name or m.id})
+    return list(newest.values())[:MAX_CLAUDE_MODELS]
+
+
+def _asked(api_key: str | None, ask, missing: str | None = None):
+    """What Anthropic answers to `ask(client)`, with failures explained plainly as DigestError."""
     import anthropic
 
     try:
         client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
-        client.models.retrieve(model)
+        return ask(client)
+    except anthropic.NotFoundError:
+        raise DigestError(missing or "Anthropic API error 404") from None
     except anthropic.AuthenticationError:
         raise DigestError("Anthropic did not accept that key" if api_key
                           else "not signed in to Anthropic") from None

@@ -29,6 +29,12 @@ def lookup(tmp_path):
     store.db.execute("INSERT INTO conversations (id, start_ms, end_ms, status, title) "
                      "VALUES (7, ?, ?, 'done', 'Budget talk')", (T0, T0 + 11_000))
     store.db.execute("INSERT INTO sections (conversation_id, start_ms, level, title) VALUES (7, ?, 2, 'Money')", (T0,))
+    store.db.execute("INSERT INTO conversations (id, start_ms, end_ms, status, title) "
+                     "VALUES (8, ?, ?, 'done', 'Joseph rings')", (T0 + 25 * 3600_000, T0 + 25 * 3600_000 + 900))
+    for cid, text, status, line in [(7, "Confirm the hardware budget", "accepted", 1), (7, "Book lunch", "dismissed", 3),
+                                    (8, "Call Joseph back", "suggested", None), (8, "Order the hardware", "done", None)]:
+        store.db.execute("INSERT INTO reminders (conversation_id, text, status, created_ms, utterance_id) "
+                         "VALUES (?, ?, ?, ?, ?)", (cid, text, status, T0, line))
     store.db.commit()
     store.close()
     found = ask.Lookup(tmp_path)
@@ -57,7 +63,7 @@ def test_listing_and_reading_conversations(lookup):
     assert lookup.conversations("2026-11-08", "2026-11-08").splitlines() == [
         "1 conversations:",
         "conversation 7 | 2026-11-08 13:00 to 13:00 | 3 lines | Budget talk | sections: Money"]
-    assert lookup.conversations("2026-11-09") == "No titled conversations in that range."
+    assert lookup.conversations("2026-11-10") == "No titled conversations in that range."
     text = lookup.read(7).splitlines()
     assert text[0] == 'Conversation 7, "Budget talk", 2026-11-08 13:00, 3 lines.'
     assert text[1:] == ["[L1] 13:00 Joseph: We should confirm the hardware budget before Friday",
@@ -65,6 +71,30 @@ def test_listing_and_reading_conversations(lookup):
     assert lookup.read(7, skip=2).splitlines()[0].endswith("Showing lines 3 to 3.")
     assert lookup.read(99) == "There is no conversation 99."
     assert lookup.coverage() == "The Lifelog holds 4 lines from 2026-11-08 to 2026-11-09."
+
+
+def test_reminders_come_with_their_status_and_the_line_they_were_said_in(lookup):
+    assert lookup.reminders().splitlines() == [
+        "3 reminders (dismissed ones left out):",
+        'suggested | 2026-11-09 14:00 | Call Joseph back | conversation 8 "Joseph rings" | line not known',
+        'done | 2026-11-09 14:00 | Order the hardware | conversation 8 "Joseph rings" | line not known',
+        'to do | 2026-11-08 13:00 | Confirm the hardware budget | conversation 7 "Budget talk" | '
+        "said in [L1]: We should confirm the hardware budget before Friday"]
+    assert lookup.reminders(status="dismissed").splitlines()[1].startswith("dismissed | 2026-11-08 13:00 | Book lunch")
+    assert lookup.reminders(status="to do").startswith("1 to do reminders:")
+    assert lookup.reminders(status="accepted").startswith("status must be one of: suggested, to do, done, dismissed")
+
+
+def test_reminders_by_words_and_dates(lookup):
+    # Most words matched first; the line a reminder came from is searched too.
+    found = lookup.reminders("budget friday joseph").splitlines()
+    assert found[0] == "2 reminders (dismissed ones left out) containing any of: budget, friday, joseph:"
+    assert found[1].startswith("to do | 2026-11-08 13:00 | Confirm the hardware budget")
+    assert lookup.reminders("lunch") == "No reminders (dismissed ones left out) containing any of: lunch."
+    assert lookup.reminders(end_date="2026-11-08").startswith("1 reminders")
+    assert lookup.reminders(start_date="2026-11-10") == "No reminders (dismissed ones left out)."
+    assert lookup.reminders(start_date="soon").startswith("Dates must look like")
+    assert lookup.reminders(limit=1).splitlines()[0].startswith("3 reminders (dismissed ones left out). Showing the first 1;")
 
 
 def test_citations_become_places_to_go(lookup):
@@ -225,6 +255,8 @@ def test_ollama_looks_things_up_then_answers_with_citations(lifelog):
     fake = FakeOllama([
         [{"message": {"role": "assistant", "content": "", "thinking": "search first",
                       "tool_calls": [{"function": {"name": "search_lines", "arguments": {"query": "budget"}}},
+                                     {"function": {"name": "list_reminders",
+                                                   "arguments": {"query": "budget", "status": "to do"}}},
                                      {"function": {"name": "read_conversation",
                                                    "arguments": '{"conversation_id": 7}'}}]}, "done": False},
          {"done": True}],
@@ -239,18 +271,20 @@ def test_ollama_looks_things_up_then_answers_with_citations(lifelog):
         fake.close()
     assert result["answer"] == "You agreed to confirm the budget by Friday [L1]."
     assert set(result["lines"]) == {"1"}
-    assert steps == ["Searching for “budget”", "Reading “Budget talk”"]
+    assert steps == ["Searching for “budget”", "Looking at to do reminders about “budget”", "Reading “Budget talk”"]
     assert "".join(w for w in written if w) == result["answer"]
     first, second = fake.sent
     assert first["model"] == "qwen3:8b" and "options" not in first  # the model's own num_ctx is kept
-    assert {t["function"]["name"] for t in first["tools"]} == {"search_lines", "list_conversations", "read_conversation"}
+    assert {t["function"]["name"] for t in first["tools"]} == {
+        "search_lines", "list_conversations", "read_conversation", "list_reminders"}
     assert first["messages"][0]["role"] == "system" and "[L123]" in first["messages"][0]["content"]
     # The model's turn goes back whole, then one result per lookup, in order.
     assert second["messages"][2]["thinking"] == "search first"
     tools = second["messages"][3:]
-    assert [m["role"] for m in tools] == ["tool", "tool"]
+    assert [m["role"] for m in tools] == ["tool", "tool", "tool"]
     assert tools[0]["tool_name"] == "search_lines" and "[L1]" in tools[0]["content"]
-    assert tools[1]["content"].startswith('Conversation 7, "Budget talk"')
+    assert tools[1]["content"].startswith("1 to do reminders containing any of: budget:")
+    assert tools[2]["content"].startswith('Conversation 7, "Budget talk"')
 
 
 def test_ollama_without_a_context_setting_is_asked_for_more(lifelog):
@@ -275,6 +309,7 @@ def test_a_model_without_tools_is_handed_the_search_hits(lifelog):
     assert "tools" not in fake.sent[-1]
     system = fake.sent[-1]["messages"][0]["content"]
     assert "cannot use the tools" in system and "[L1]" in system and "[L4]" in system
+    assert "to do | 2026-11-08 13:00 | Confirm the hardware budget" in system and "Book lunch" not in system
 
 
 def test_fitting_empties_the_oldest_lookups_first():

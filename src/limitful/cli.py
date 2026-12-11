@@ -577,7 +577,7 @@ def _summarizer(args):
     if not provider:
         raise PendantError(_CHOOSE_PROVIDER)
     try:
-        model = args.llm_model or (config.ollama_model() if provider == "ollama" else None)
+        model = args.llm_model or config.llm_model(provider)
         return make_summarizer(provider, model, config.api_key(), config.ollama_host())
     except ValueError as err:
         raise PendantError(str(err)) from None
@@ -589,11 +589,11 @@ async def _cmd_mcp(args) -> int:
     data_dir = Path(args.data_dir).resolve()
     if args.config:
         # The same Python that runs this, by its full path: the app that starts the server has no idea where it lives.
-        print(mcp_server.describe(data_dir, [sys.executable, "-m", "limitful"]))
+        print(mcp_server.describe(data_dir, [sys.executable, "-m", "limitful"], args.allow_changes))
         return 0
     if not (data_dir / "pendant.db").is_file():
         raise PendantError(f"there is no Lifelog in {data_dir} yet")
-    await mcp_server.build(data_dir).run_stdio_async()
+    await mcp_server.build(data_dir, args.allow_changes).run_stdio_async()
     return 0
 
 
@@ -709,7 +709,7 @@ async def _cmd_ask(args) -> int:
     try:
         await asyncio.to_thread(
             ask.answer, args.data_dir, [{"role": "user", "content": args.question}], config.api_key(),
-            (args.llm_model if provider == "claude" else None) or ask.CLAUDE_MODEL,
+            (args.llm_model if provider == "claude" else None) or config.claude_model(),
             lambda step: print(f"  {step}", file=sys.stderr), on_text,
             provider=provider, ollama_model=(args.llm_model if provider == "ollama" else None)
             or config.ollama_model(), ollama_host=config.ollama_host())
@@ -1006,6 +1006,8 @@ def main(argv: list[str] | None = None) -> int:
     data_args(p)
     p.add_argument("--config", action="store_true",
                    help="print what to paste into the app's MCP settings, and stop")
+    p.add_argument("--allow-changes", action="store_true",
+                   help="also let the app set a reminder's status and rename a conversation; without it, it can only read")
     p.set_defaults(func=_cmd_mcp)
 
     p = sub.add_parser("notes", help="write notes for a day's conversations: what each came to, and what is still to do")

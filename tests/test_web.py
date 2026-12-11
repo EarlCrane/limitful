@@ -953,3 +953,49 @@ def test_learning_voices_from_the_page(site, monkeypatch):
         time.sleep(0.05)
     assert job["error"] is None and "no voice was learned" in job["note"]
     assert site("/api/voice/learn", {"Content-Type": "text/plain"}, b'{}')[0] == 415
+
+
+def test_settings_choose_the_claude_model(site, monkeypatch):
+    from limitful import config, digest
+
+    checked = []
+    monkeypatch.setattr(digest, "check_claude", lambda key=None, model=None: checked.append((key, model)))
+    initial = json.loads(site("/api/settings")[2])
+    assert initial["claude_model"] == initial["claude_default"] == config.DEFAULT_CLAUDE_MODEL
+
+    # The model is checked with Anthropic along with the key, then kept.
+    saved = json.loads(site("/api/settings", JSON, b'{"provider": "claude", "claude_model": " claude-haiku-5-5 "}')[2])
+    assert saved["claude_model"] == "claude-haiku-5-5" and checked == [(None, "claude-haiku-5-5")]
+    assert config.claude_model() == config.llm_model("claude") == "claude-haiku-5-5"
+    # Saving something else leaves it alone; an empty name goes back to the default.
+    assert json.loads(site("/api/settings", JSON, b'{"provider": "claude"}')[2])["claude_model"] == "claude-haiku-5-5"
+    assert json.loads(site("/api/settings", JSON, b'{"claude_model": ""}')[2])["claude_model"] == config.DEFAULT_CLAUDE_MODEL
+    assert site("/api/settings", JSON, b'{"claude_model": 7}')[0] == 400
+
+    def unknown(key=None, model=None):
+        raise digest.DigestError(f"Anthropic has no model named {model}")
+
+    monkeypatch.setattr(digest, "check_claude", unknown)
+    status, _h, body = site("/api/settings", JSON, b'{"provider": "claude", "claude_model": "claude-nope"}')
+    assert status == 400 and b"no model named claude-nope" in body and b"Nothing was saved" in body
+    assert config.claude_model() == config.DEFAULT_CLAUDE_MODEL
+
+    # The models Anthropic offers, asked with the key being typed or else the saved one.
+    config.update(api_key="sk-ant-api03-SAVEDSAVED0001")
+    asked = []
+    offered = [{"id": "claude-opus-5-5", "name": "Claude Opus 5.5"}]
+    monkeypatch.setattr(digest, "claude_models", lambda key=None: asked.append(key) or offered)
+    status, _h, body = site("/api/claude/models", JSON, b'{}')
+    assert status == 200 and json.loads(body) == {"models": offered} and b"SAVEDSAVED" not in body
+    site("/api/claude/models", JSON, b'{"api_key": " sk-ant-typed-000002 "}')
+    assert asked == ["sk-ant-api03-SAVEDSAVED0001", "sk-ant-typed-000002"]
+    assert config.api_key() == "sk-ant-api03-SAVEDSAVED0001"  # asking saves nothing
+    assert site("/api/claude/models", JSON, b'{"api_key": 7}')[0] == 400
+    assert site("/api/claude/models")[0] == 404  # not answered to a plain GET
+
+    def refuse(key=None):
+        raise digest.DigestError("Anthropic did not accept that key")
+
+    monkeypatch.setattr(digest, "claude_models", refuse)
+    status, _h, body = site("/api/claude/models", JSON, b'{}')
+    assert status == 400 and b"did not accept that key" in body

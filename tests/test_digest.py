@@ -402,3 +402,38 @@ def test_notes_are_written_for_a_day_and_cite_their_lines(store):
     first_line = store.db.execute("SELECT id FROM utterances ORDER BY start_ms LIMIT 1").fetchone()[0]
     assert [(r["text"], r["status"], r["line"]) for r in first["reminders"]] == [
         ("Send the report by Thursday", "suggested", first_line)]
+
+
+def test_listing_the_claude_models_that_can_do_the_job(monkeypatch):
+    from types import SimpleNamespace as N
+
+    import anthropic
+
+    def model(id, name, lifecycle="active", structured=True, effort=True, known=True, line=None):
+        can = N(structured_outputs=N(supported=structured), effort=N(supported=effort)) if known else None
+        return N(id=id, display_name=name, lifecycle=lifecycle, capabilities=can, line=line)
+
+    seen = {}
+
+    class Client:
+        def __init__(self, api_key=None):
+            seen["key"] = api_key
+            self.models = self
+
+        def list(self, limit):
+            return iter([model("claude-opus-5-5", "Claude Opus 5.5", line="opus"), model("claude-old", "Old", "deprecated"),
+                         model("claude-opus-5", "Claude Opus 5", line="opus"),  # an older one of the same line
+                         model("claude-plain", "Plain", structured=False), model("claude-flat", "Flat", effort=False),
+                         model("claude-new", "", known=False)])
+
+        def retrieve(self, name):
+            raise anthropic.NotFoundError("no", response=N(status_code=404, headers={}, request=None), body=None)
+
+    monkeypatch.setattr(anthropic, "Anthropic", Client)
+    assert digest.claude_models("sk-ant-test-000000") == [
+        {"id": "claude-opus-5-5", "name": "Claude Opus 5.5"}, {"id": "claude-new", "name": "claude-new"}]
+    assert seen["key"] == "sk-ant-test-000000"
+    monkeypatch.setattr(Client, "list", lambda self, limit: iter(model(f"claude-{n}", f"Model {n}") for n in range(9)))
+    assert [m["id"] for m in digest.claude_models()] == [f"claude-{n}" for n in range(digest.MAX_CLAUDE_MODELS)]
+    with pytest.raises(digest.DigestError, match="no model named claude-nope"):
+        digest.check_claude("sk-ant-test-000000", "claude-nope")

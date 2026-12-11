@@ -5,6 +5,8 @@ uv run pytest
 ```
 
 The promo video is rebuilt as described in [assets/promo/README.md](../assets/promo/README.md).
+The screenshots in the guide and on the website, and the link-preview image, are re-shot with
+`node assets/make_shots.mjs`, after the video, since the preview is cut from its poster.
 
 ## Where the code is
 
@@ -24,9 +26,10 @@ All under `src/limitful/`.
 - `speakers.py`: voice fingerprints for speaker labels.
 - `digest.py`: titles, summaries, notes and reminders from a language model.
 - `ask.py`: question answering over the transcripts, with citations.
+- `phone.py`: phone access: the passcode and sessions behind the second listener in `web.py`.
 - `forget.py`: deleting a stretch for good: lines, notes, reminders and the audio.
 - `mcp_server.py`: the same lookups, and a few more, offered to other apps over the Model
-  Context Protocol.
+  Context Protocol, with two tools that act when started with `--allow-changes`.
 - `events.py`: calendar events from a private .ics link, and which one a conversation was.
 - `google_calendar.py`: the same events from Google Calendar, through Google's sign-in.
 - `search.py`: search by meaning: the local model and its index.
@@ -37,6 +40,32 @@ All under `src/limitful/`.
 - `watch.py`: the background loop.
 - `autostart.py`: the macOS login item.
 - `web.py` and `web/index.html`: the Lifelog web app.
+
+## The phone app
+
+`mobile/` is an Expo (React Native) app, apart from the Python package. Its
+logic is plain TypeScript with no device code in it, so it is tested here:
+
+```sh
+cd mobile && npm ci && npm run typecheck && npm test
+```
+
+- `src/pendant/protocol.ts`: the wire format again, ported from `protocol.py`.
+  `mobile/test/vectors.json` holds the two together: `tests/test_mobile_vectors.py`
+  checks it is what the Python code produces, and the app's tests read it.
+- `src/pendant/sync.ts`: one connection's download, ported from `client.py`.
+- `src/engine.ts`: pendant to phone to computer, and when the pendant may delete.
+- `src/ble.ts`, `src/queue.ts`, `src/server.ts`: Bluetooth, the pages kept on
+  the phone (SQLite), and the calls to the computer. These need a device.
+- `src/service.ts`: when to sync, on screen or woken in the background, and
+  the diary of what it did.
+- `src/alerts.ts`: the notification booked ahead after every sync, shown only
+  if no sync comes to move it on.
+- `App.tsx`: the sign-in screen, the Lifelog page in a web view, the status bar.
+
+On the computer, the app uses `/api/login` with `"token": true`, an
+`Authorization: Bearer` header, `/api/adopt` (the token as a cookie for the web
+view), `/api/pages` and `/api/pages/finish`, all in `web.py`.
 
 ## The website
 

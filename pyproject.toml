@@ -23,6 +23,8 @@ dependencies = [
     # Reading a calendar's .ics link, with repeating events written out.
     "icalendar>=7",
     "recurring-ical-events>=3.8",
+    # Draws the QR code a phone scans to open the Lifelog.
+    "segno>=1.6",
 ]
 
 [project.urls]

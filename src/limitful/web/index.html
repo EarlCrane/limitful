@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lifelog</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Lifelog">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#eef2ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1613" media="(prefers-color-scheme: dark)">
 <script>
   // Before anything is drawn, so a chosen theme never flashes the other one.
   try { const t = localStorage.getItem("limitful-theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch { /* follow the computer */ }
@@ -25,7 +31,8 @@
     --gutter: 4.75rem;
     --pad: clamp(1rem, 4vw, 3rem);
     /* On screens wider than the page, everything moves in by this much so it sits centred. */
-    --shift: max(0px, calc((100vw - 84rem) / 2 - var(--pad)));
+    --rail: 0px;  /* the width of the column of places down the left; none on a narrow screen, where they are tabs */
+    --shift: max(0px, calc((100vw - var(--rail) - 84rem) / 2 - var(--pad)));
     color-scheme: light dark;
     /* One colour per speaker in a conversation. */
     --who-0: #1f7a6d; --who-1: #3b6fb6; --who-2: #7a5bb5; --who-3: #b0508f;
@@ -63,8 +70,10 @@
   :root[data-theme="light"] { color-scheme: light; }
   * { box-sizing: border-box; }
   html { scroll-padding-top: 11rem; }
+  @media (min-width: 901px) { :root { --rail: 12.5rem; } }
   body {
     margin: 0;
+    padding-left: var(--rail);
     padding-bottom: var(--player, 0px);
     background: var(--paper);
     color: var(--ink);
@@ -91,11 +100,44 @@
     font-size: clamp(1.6rem, 3.6vw, 2.3rem);
     line-height: 1.1;
     letter-spacing: -0.01em;
-    margin: 0 auto 0 0;
+    margin: 0;
   }
-  #home { display: flex; align-items: center; border-radius: 9px; flex: none; color: var(--ink); }
+  header.plain h1 { margin-right: auto; }
+  /* The places, down the left: where you are is marked, and Settings sits at the foot. */
+  #rail {
+    position: fixed; left: 0; top: 0; bottom: 0; z-index: 4; width: var(--rail);
+    display: flex; flex-direction: column; gap: 0.15rem; padding: 1.2rem 0.8rem 1rem;
+    background: var(--paper); border-right: 1px solid var(--rule);
+  }
+  #home { display: flex; align-items: center; gap: 0.5rem; border-radius: 9px; flex: none; color: var(--ink); margin: 0 0 1.1rem 0.5rem; text-decoration: none; }
   #home svg { display: block; }
+  #home .star { display: none; }
   #home:hover { filter: brightness(1.12); }
+  #rail button {
+    display: flex; align-items: center; gap: 0.65rem; width: 100%; padding: 0.5rem 0.7rem; text-align: left; cursor: pointer;
+    border: 0; border-radius: 10px; background: none; color: var(--muted);
+  }
+  #rail button .icon { margin: 0; }
+  #rail button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+  #rail button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  #rail #settings { margin-top: auto; }
+  #remindCount { margin-left: auto; font-size: 0.72rem; font-weight: 600; line-height: 1.5; padding: 0 0.42rem; border-radius: 999px; background: var(--mark); color: var(--mark-ink); }
+  #remindCount[hidden] { display: none; }
+  /* On a narrow screen the places are a row of tabs above the header. */
+  @media (max-width: 900px) {
+    #rail { position: static; width: auto; flex-direction: row; align-items: stretch; gap: 0; padding: 0 0.5rem; border-right: 0; border-bottom: 1px solid var(--rule); overflow-x: auto; }
+    #home { margin: 0 0.35rem 0 0.3rem; align-self: center; }
+    #home .star { display: block; }
+    #home .wordmark { display: none; }
+    #rail button { width: auto; flex: none; padding: 0.75rem 0.6rem; border-radius: 0; border-bottom: 2px solid transparent; white-space: nowrap; gap: 0.35rem; }
+    #rail button .icon { display: none; }
+    #rail button:hover { background: none; }
+    #rail button[aria-pressed="true"] { background: none; border-bottom-color: var(--accent); }
+    #rail #settings { margin: 0 0 0 auto; }
+    #rail #settings .icon { display: block; }
+    #rail #settings span { display: none; }
+    #remindCount { margin-left: 0; }
+  }
   .wordmark { display: block; color: var(--ink); }
   .step {
     width: 2.25rem; height: 2.25rem;
@@ -106,12 +148,12 @@
   .step:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
   .step:disabled { opacity: 0.35; cursor: default; }
   /* One control for the day: an arrow either side of the date, which opens the calendar. */
-  #when { position: relative; display: inline-flex; align-items: center; border: 1px solid var(--rule); border-radius: 999px; }
+  #when { position: relative; display: inline-flex; align-items: center; border: 1px solid var(--rule); border-radius: 999px; margin-right: auto; }
   #when .step { border: 0; width: 2rem; height: calc(2.25rem - 2px); border-radius: 999px; }
   /* A fixed width, so the arrows stay put while stepping through days. */
   #pick { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 500; color: var(--ink); }
-  #when #pick { border: 0; padding-inline: 0.15rem; min-width: 6.5rem; }
-  header.plain #when #pick { padding-inline: 0.85rem; min-width: 0; }
+  #when #pick { border: 0; padding-inline: 0.3rem; }
+  #pick .icon { margin-right: 0.4rem; }
   #pick:hover, #pick[aria-expanded="true"] { color: var(--accent); }
   #calendar {
     position: absolute; top: calc(100% + 0.5rem); left: 0; z-index: 5; width: 20.5rem; padding: 0.9rem 1rem 1rem;
@@ -147,7 +189,7 @@
     border: 1px solid var(--rule); border-radius: 999px;
     background: transparent; padding: 0.4rem 0.85rem;
   }
-  #findbox { position: relative; display: flex; flex: 1 1 6rem; max-width: 13rem; min-width: 0; }
+  #findbox { position: relative; display: flex; flex: 1 1 6rem; max-width: 18rem; min-width: 0; }
   /* The search box opens quick find; it only shows the words of a full search. */
   #search { flex: 1; width: 100%; min-width: 0; cursor: pointer; text-overflow: ellipsis; caret-color: transparent; }
   #search:placeholder-shown { padding-right: 3rem; }
@@ -157,15 +199,29 @@
     border: 1px solid var(--rule); border-radius: 5px; padding: 0 0.35rem; white-space: nowrap;
   }
   #search:not(:placeholder-shown) + kbd { display: none; }
-  /* Settings is an icon alone, so the row has room for the search box even while paused. */
-  header #settings { padding-inline: 0.65rem; }
-  #settings .icon { margin: 0; }
+  .setup .reach { display: flex; flex-wrap: wrap; align-items: center; gap: 1.2rem; margin: 1rem 0; }
+  .setup .reach .qr { width: 9.5rem; height: 9.5rem; flex: none; border-radius: 8px; }
+  .setup .reach p { flex: 1 1 14rem; margin: 0; }
+  /* On a touch screen there is no keyboard shortcut to show, and small buttons need room for a finger. */
+  @media (pointer: coarse) {
+    #findbox kbd { display: none; }
+    #search:placeholder-shown { padding-right: 0.85rem; }
+    #all, .copy, .card .viewbar button, .acts button { min-height: 2.5rem; padding-inline: 0.9rem; }
+    .card .rename { padding: 0.6rem; margin-left: 0; }
+    .round.tick { width: 2rem; height: 2rem; margin-top: 0; }
+    .side .remove { padding: 0.6rem 0 0.6rem 0.6rem; }
+  }
   #search::placeholder { color: var(--muted); }
 
   /* The day as a strip: one mark for every stretch of speech. */
   /* Off the day view there is no day to chart or step through. */
-  header.plain #strip, header.plain #hours, header.plain #prev, header.plain #next { display: none; }
+  header.plain #strip, header.plain #hours, header.plain #when { display: none; }
   header.plain { padding-bottom: 1rem; }
+  /* Scrolled into a page, the header gives the room back: a smaller name, a low strip and no hour labels. */
+  header.tight { padding-top: 0.55rem; padding-bottom: 0.5rem; }
+  header.tight h1 { font-size: 1.3rem; }
+  header.tight #strip { height: 1.5rem; margin-top: 0.5rem; }
+  header.tight #hours { display: none; }
   /* The day at a glance: how much was said through the day, and the conversations beneath. */
   #strip { position: relative; height: 3.6rem; margin-top: 1rem; cursor: pointer; }
   #strip .tick { position: absolute; top: 0; bottom: 8px; width: 1px; background: var(--rule); }
@@ -206,7 +262,7 @@
   #hours span { position: absolute; top: 0.3rem; white-space: nowrap; }
 
   /* Content runs the width of the header above it; lines of text keep their own measure. */
-  main { padding: 1.5rem var(--pad) 9rem; max-width: calc(100vw - 2 * var(--shift)); margin-left: var(--shift); }
+  main { padding: 1.5rem var(--pad) 9rem; max-width: calc(100vw - var(--rail) - 2 * var(--shift)); margin-left: var(--shift); }
   .line {
     display: grid; grid-template-columns: var(--gutter) minmax(0, 1fr);
     align-items: baseline;
@@ -527,16 +583,19 @@
   .welcome .meter.wide { width: 100%; height: 6px; margin-top: 0.7rem; }
   .welcome fieldset { border: 0; margin: 0; padding: 0; }
   @media (max-width: 560px) { .welcome .pairing { grid-template-columns: 1fr; justify-items: center; } .welcome h2 { font-size: 1.8rem; } }
+  details.try { display: inline; }
+  details.try summary { display: inline; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  details.try[open] summary { display: block; margin-top: 0.4rem; }
+  details.try p { margin: 0.3rem 0 0; color: var(--muted); }
   #status.failed { border-left-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
-  .acts button, #remind, #who, #settings, #ask, .pill {
+  .acts button, .pill {
     border: 1px solid var(--rule); border-radius: 999px; background: transparent;
     padding: 0.2rem 0.7rem; cursor: pointer; font-size: 0.85rem;
   }
   .acts button { padding: 0.12rem 0.6rem; font-size: 0.8rem; }
   .acts button.away:hover { border-color: var(--bad); color: var(--bad); }
-  .acts button:not(.away):hover, #remind:hover, #settings:hover, .pill:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-  #remind, #who, #settings, #ask, .pill { padding: 0.4rem 0.85rem; font-size: inherit; }
-  #ask:hover, #who:hover { border-color: var(--accent); color: var(--accent); }
+  .acts button:not(.away):hover, .pill:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  .pill { padding: 0.4rem 0.85rem; font-size: inherit; }
   #paused {
     border: 0; border-radius: 999px; padding: 0.4rem 0.85rem; cursor: pointer; font-weight: 600;
     background: var(--mark); color: var(--mark-ink);
@@ -552,7 +611,6 @@
   .setup details.more :is(ol, ul) { margin: 0.7rem 0; padding-left: 1.3rem; color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
   .setup details.more .row { margin-top: 0.6rem; }
   .pill.danger:hover:not(:disabled) { border-color: var(--bad); color: var(--bad); }
-  #ask[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   /* Chats down the left, the conversation centred in the space beside them. */
   .chat { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 3rem; align-items: start; }
   .thread { grid-column: 2; grid-row: 1; min-width: 0; width: 100%; max-width: 46rem; margin: 0 auto; }
@@ -646,7 +704,6 @@
   .pill:disabled { opacity: 0.5; cursor: default; }
   .pill.main { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   .pill.main:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--paper); }
-  #settings[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   .setup { max-width: 38rem; }
   .settings { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 3.5rem; align-items: start; }
   .sections { position: sticky; top: calc(var(--head, 5rem) + 1rem); display: grid; gap: 0.2rem; }
@@ -728,22 +785,25 @@
   button .icon { margin-right: 0.4rem; vertical-align: -0.2em; }
   .setup h2 .icon { color: var(--accent); }
   .device {
-    display: grid; grid-template-columns: auto 1fr; gap: 1.6rem; align-items: center;
+    display: grid; grid-template-columns: auto 1fr; gap: 1.1rem 1.6rem; align-items: center;
     margin: 0 0 0.4rem; padding: 1.2rem 1.4rem; border: 1px solid var(--rule); border-radius: 16px;
     background: color-mix(in srgb, var(--accent) 5%, transparent);
   }
+  .device > .row, .device > .note, .device > .wired, .device > .hold { grid-column: 1 / -1; margin: 0; }
+  .wired[hidden] { display: none; }
   .wired { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 1.4rem; margin: 0.8rem 0 0; padding-top: 0.8rem; border-top: 1px solid var(--rule); font-size: 0.9rem; color: var(--muted); }
   .wired .icon { align-self: center; color: var(--accent); margin: 0 -0.9rem 0 0; }
   .wired > span:first-of-type { color: var(--accent); font-weight: 600; }
   .wired small { margin-right: 0.4rem; }
   .wired b { color: var(--ink); font-weight: 600; }
-  .readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.1rem; }
-  .reading { display: flex; align-items: center; gap: 0.6rem; color: var(--accent); }
+  .readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+  .reading { display: flex; align-items: flex-start; gap: 0.6rem; color: var(--accent); }
   .reading b { display: block; color: var(--ink); font-family: var(--voice); font-size: 1.45rem; font-weight: 400; line-height: 1.1; white-space: nowrap; }
   .reading small { display: block; color: var(--muted); font-size: 0.78rem; line-height: 1.3; }
   .meter { height: 4px; margin-top: 0.3rem; border-radius: 2px; background: var(--rule); overflow: hidden; }
   .meter i { display: block; height: 100%; background: var(--accent); }
-  .device .note { margin: 0.7rem 0 0; }
+  .device > .note { color: var(--muted); font-size: 0.9rem; }
+  .device > .note.failed { color: var(--bad); }
   @media (max-width: 620px) {
     .device { grid-template-columns: 1fr; justify-items: start; }
     .readings { grid-template-columns: 1fr; }
@@ -753,7 +813,6 @@
   .setup .row.light input { flex: 0 1 16rem; accent-color: var(--accent); }
   .setup .row.light output { min-width: 3rem; color: var(--ink); font-variant-numeric: tabular-nums; }
   .setup .small, .settings > div > .small { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
-  #remind[aria-pressed="true"], #who[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   /* People: everyone who has been named, and where each was heard. */
   .folk { max-width: 52rem; }
   .folk .lede { margin: 0 0 0.3rem; font-family: var(--voice); font-size: 1.45rem; line-height: 1.3; }
@@ -800,7 +859,7 @@
   .empty p + p { color: var(--muted); font-family: var(--chrome); font-size: 0.95rem; }
 
   #player {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
+    position: fixed; left: var(--rail); right: 0; bottom: 0; z-index: 3;
     display: flex; flex-direction: column; gap: 0.45rem;
     padding: 0.65rem calc(var(--pad) + var(--shift)) max(0.75rem, env(safe-area-inset-bottom));
     background: var(--ink); color: var(--paper);
@@ -818,27 +877,75 @@
   #player :focus-visible { outline-color: var(--on-player); }
   #player[hidden] { display: none; }
   #toggle {
-    border: 0; border-radius: 999px; padding: 0.4rem 1rem; cursor: pointer;
-    background: var(--mark); color: var(--mark-ink); font-weight: 600;
-    min-width: 5.2rem;
+    border: 0; border-radius: 999px; padding: 0; cursor: pointer;
+    background: var(--mark); color: var(--mark-ink);
+    width: 2.5rem; height: 2.5rem; flex: none; display: grid; place-items: center;
   }
-  #now { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--voice); font-size: 1.05rem; }
+  #toggle svg { fill: currentColor; display: block; }
+  #toggle .play, #toggle.paused .pause { display: none; }
+  #toggle.paused .play { display: inline; }
+  #now { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--voice); font-size: 1.05rem; }
+  #now { width: calc(100% - 2.4rem); }
+  #shut {
+    position: absolute; top: 0.3rem; right: calc(var(--pad) + var(--shift) - 0.5rem);
+    width: 2.2rem; height: 2.2rem; padding: 0; border: 0; border-radius: 999px; background: none;
+    color: inherit; opacity: 0.7; cursor: pointer; display: grid; place-items: center;
+  }
+  #shut:hover { opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent); }
+  #now:hover { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 0.2em; }
   #now time { font-family: var(--chrome); font-size: 0.82rem; opacity: 0.75; margin-right: 0.6rem; font-variant-numeric: tabular-nums; }
 
+  .skip svg { display: none; }
+
+  /* On a phone the player is a card floating over the page, in the page's own shade:
+     the line being said, a slim bar to scrub, and the three controls in the middle. */
   @media (max-width: 620px) {
-    #player { padding-left: 1rem; padding-right: 1rem; }
-    #transport {
-      display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
-      grid-template-areas: "at seek total" "back toggle ahead";
-      gap: 0.35rem 0.7rem;
+    #player {
+      left: 0.6rem; right: 0.6rem; bottom: max(0.6rem, env(safe-area-inset-bottom));
+      padding: 0.9rem 1rem 0.65rem; gap: 0.35rem;
+      border-radius: 22px; border: 1px solid var(--rule);
+      background: color-mix(in srgb, var(--ink) 7%, var(--paper)); color: var(--ink);
+      box-shadow: 0 12px 32px rgb(0 0 0 / 0.3), 0 2px 6px rgb(0 0 0 / 0.18);
+      --on-player: var(--accent);
     }
-    #at { grid-area: at; }
-    #total { grid-area: total; }
-    #seek { grid-area: seek; width: 100%; min-width: 0; min-height: 44px; }
-    #back { grid-area: back; justify-self: end; }
-    #toggle { grid-area: toggle; justify-self: center; }
-    #ahead { grid-area: ahead; justify-self: start; }
-    #toggle, .skip { min-height: 44px; min-width: 64px; }
+    #now { font-size: 1.1rem; }
+    #shut { top: 0.35rem; right: 0.35rem; width: 44px; height: 44px; color: var(--muted); opacity: 1; }
+    #now time { display: block; margin: 0 0 0.1rem; font-size: 0.74rem; letter-spacing: 0.04em; color: var(--accent); opacity: 1; }
+    #transport {
+      display: grid; grid-template-columns: 1fr auto auto auto 1fr; align-items: center;
+      grid-template-areas: "seek seek seek seek seek" "at back toggle ahead total";
+      gap: 0 0.5rem;
+    }
+    #at { grid-area: at; text-align: left; align-self: start; }
+    #total { grid-area: total; text-align: right; align-self: start; }
+    #at, #total { font-size: 0.76rem; color: var(--muted); opacity: 1; }
+    #back { grid-area: back; }
+    #toggle { grid-area: toggle; width: 56px; height: 56px; margin: 0.15rem 0.5rem 0; box-shadow: 0 4px 14px color-mix(in srgb, var(--mark) 35%, transparent); }
+    #toggle svg { width: 26px; height: 26px; }
+    #toggle:active, .skip:active { transform: scale(0.94); }
+    #ahead { grid-area: ahead; }
+    .skip { width: 48px; height: 48px; padding: 0; border: 0; display: grid; place-items: center; color: var(--ink); }
+    .skip span { display: none; }
+    .skip svg { display: block; }
+
+    #seek {
+      grid-area: seek; width: 100%; min-width: 0; height: 30px; background: transparent;
+      -webkit-appearance: none; appearance: none;
+      /* The filled part stops under the middle of the thumb, wherever the thumb is. */
+      --done: calc(8px + (100% - 16px) * var(--played, 0));
+      --track: color-mix(in srgb, var(--ink) 16%, transparent);
+    }
+    #seek::-webkit-slider-runnable-track {
+      height: 5px; border-radius: 3px;
+      background: linear-gradient(to right, var(--accent) var(--done), var(--track) var(--done));
+    }
+    #seek::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5.5px; border-radius: 50%;
+      background: var(--accent); border: 0; box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+    }
+    #seek::-moz-range-track { height: 5px; border-radius: 3px; background: var(--track); }
+    #seek::-moz-range-progress { height: 5px; border-radius: 3px; background: var(--accent); }
+    #seek::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
   }
 
   @media (max-width: 560px) {
@@ -912,9 +1019,16 @@
 <body>
 <!-- The wordmark from assets/make_logo.py, drawn once and reused. -->
 <svg width="0" height="0" style="position: absolute" aria-hidden="true"><defs><g id="wordmark"><g transform="translate(65.6 70.0)" fill="var(--star)"><path d="M -3.74 0 L -9.22 -48.38 A 9.22 9.22 0 0 1 9.22 -48.38 L 3.74 0 Z" transform="rotate(0)"/><path d="M -3.74 0 L -9.22 -48.38 A 9.22 9.22 0 0 1 9.22 -48.38 L 3.74 0 Z" transform="rotate(60)"/><path d="M -3.74 0 L -9.22 -48.38 A 9.22 9.22 0 0 1 9.22 -48.38 L 3.74 0 Z" transform="rotate(120)"/><path d="M -3.74 0 L -9.22 -48.38 A 9.22 9.22 0 0 1 9.22 -48.38 L 3.74 0 Z" transform="rotate(180)"/><path d="M -3.74 0 L -9.22 -48.38 A 9.22 9.22 0 0 1 9.22 -48.38 L 3.74 0 Z" transform="rotate(240)"/><path d="M -3.74 0 L -9.22 -48.38 A 9.22 9.22 0 0 1 9.22 -48.38 L 3.74 0 Z" transform="rotate(300)"/><circle r="6.05"/></g><path d="M155.1 118V22H173.7V118ZM168.7 118V101.4H217.6V118Z M229.1 118V52H247.1V118ZM238.1 41.5Q233.8 41.5 230.9 38.5Q228 35.6 228 31.2Q228 26.9 230.9 23.9Q233.8 21 238.1 21Q242.6 21 245.4 23.9Q248.2 26.9 248.2 31.2Q248.2 35.6 245.4 38.5Q242.6 41.5 238.1 41.5Z M262.9 118V52H280.9V118ZM305.9 118V79.1Q305.9 73.3 302.4 70.1Q298.8 66.9 293.5 66.9Q289.9 66.9 287 68.3Q284.2 69.8 282.5 72.5Q280.9 75.2 280.9 79.1L273.9 75.7Q273.9 68 277.2 62.4Q280.6 56.9 286.3 53.8Q292.1 50.7 299.2 50.7Q306.2 50.7 311.8 53.7Q317.3 56.8 320.6 62.4Q323.9 67.9 323.9 75.6V118ZM349 118V79.1Q349 73.3 345.4 70.1Q341.8 66.9 336.5 66.9Q333 66.9 330.1 68.3Q327.2 69.8 325.6 72.5Q323.9 75.2 323.9 79.1L313.6 76.7Q314.1 68.7 317.8 62.9Q321.5 57.1 327.6 53.9Q333.6 50.7 341 50.7Q348.3 50.7 354.2 53.8Q360 56.9 363.5 62.6Q366.9 68.3 366.9 76.3V118Z M381.4 118V52H399.3V118ZM390.4 41.5Q386 41.5 383.2 38.5Q380.3 35.6 380.3 31.2Q380.3 26.9 383.2 23.9Q386 21 390.4 21Q394.8 21 397.6 23.9Q400.4 26.9 400.4 31.2Q400.4 35.6 397.6 38.5Q394.8 41.5 390.4 41.5Z M424.9 118V24.7H442.8V118ZM409.5 67.7V52H458.2V67.7Z M477 118V44.9Q477 37.1 480.5 31Q484 24.9 490.2 21.4Q496.5 17.8 504.9 17.8Q511.3 17.8 516 20Q520.6 22.1 524.4 26L513 37.4Q511.5 35.9 509.7 35.1Q507.9 34.3 505.2 34.3Q500.4 34.3 497.7 36.9Q495 39.6 495 44.5V118ZM461.9 67.7V52H514.5V67.7Z M553.7 119.4Q545 119.4 538.2 115.7Q531.5 112 527.7 105.4Q523.9 98.9 523.9 90.3V52H541.8V89.9Q541.8 94 543.2 96.9Q544.6 99.8 547.3 101.4Q550 102.9 553.7 102.9Q559.3 102.9 562.4 99.5Q565.5 96.1 565.5 89.9V52H583.5V90.3Q583.5 99 579.7 105.5Q575.9 112.1 569.2 115.8Q562.5 119.4 553.7 119.4Z M597.6 118V19.3H615.6V118Z" fill="currentColor"/></g></defs></svg>
+<nav id="rail" aria-label="Places">
+  <a id="home" href="#" aria-label="Limitful: go to the latest day" title="Limitful (*limits apply)"><svg class="star" viewBox="4 8 124 124" width="28" height="28" aria-hidden="true"><use href="#wordmark"/></svg><svg class="wordmark" viewBox="4 8 624 124" height="27" aria-hidden="true"><use href="#wordmark"/></svg></a>
+  <button id="life" aria-pressed="false"><span>Lifelog</span></button>
+  <button id="ask" aria-pressed="false"><span>Ask</span></button>
+  <button id="who" aria-pressed="false"><span>People</span></button>
+  <button id="remind" aria-pressed="false"><span id="remindLabel">Reminders</span><span id="remindCount" hidden></span></button>
+  <button id="settings" aria-pressed="false" title="Settings"><span>Settings</span></button>
+</nav>
 <header>
   <div class="bar">
-    <a id="home" href="#" aria-label="Limitful: go to the latest day" title="Limitful (*limits apply)"><svg class="star" viewBox="4 8 124 124" width="34" height="34" aria-hidden="true"><use href="#wordmark"/></svg></a>
     <h1 id="title">Lifelog</h1>
     <div id="when">
       <button class="step" id="prev" aria-label="Previous day with recordings">‹</button>
@@ -923,10 +1037,6 @@
       <div id="calendar" role="dialog" aria-label="Calendar" hidden></div>
     </div>
     <button id="paused" hidden title="Audio is not being kept. Click to open Settings."><span>Paused</span></button>
-    <button id="ask" aria-pressed="false"><span>Ask</span></button>
-    <button id="who" aria-pressed="false"><span>People</span></button>
-    <button id="remind" aria-pressed="false"><span id="remindLabel">Reminders</span></button>
-    <button id="settings" aria-pressed="false" aria-label="Settings" title="Settings"></button>
     <input type="file" id="file" accept=".zip,application/zip" hidden>
     <input type="file" id="memos" accept="audio/*,.m4a,.mp3,.wav,.aac,.caf,.flac,.ogg,.opus,.qta" multiple hidden>
     <span id="findbox"><input type="text" id="search" readonly placeholder="Search" aria-label="Search what was said" aria-haspopup="dialog" title="Go to a day, or find what was said. Also ⌘K, Ctrl+K or /."><kbd id="shortcut" aria-hidden="true">⌘K</kbd></span>
@@ -939,11 +1049,12 @@
 </header>
 <main id="main"></main>
 <div id="player" hidden>
-  <div id="now"></div>
+  <button id="now" type="button" title="Show this line in its conversation"></button>
+  <button id="shut" type="button" aria-label="Close the player" title="Close the player"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   <div id="transport">
-    <button id="toggle">Pause</button>
-    <button class="skip" id="back" aria-label="Back 10 seconds">−10 s</button>
-    <button class="skip" id="ahead" aria-label="Forward 10 seconds">+10 s</button>
+    <button id="toggle" aria-label="Pause" title="Pause"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="play" d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/><path class="pause" d="M6.5 5h3.2a.8.8 0 0 1 .8.8v12.4a.8.8 0 0 1-.8.8H6.5a.8.8 0 0 1-.8-.8V5.8a.8.8 0 0 1 .8-.8zm7.8 0h3.2a.8.8 0 0 1 .8.8v12.4a.8.8 0 0 1-.8.8h-3.2a.8.8 0 0 1-.8-.8V5.8a.8.8 0 0 1 .8-.8z"/></svg></button>
+    <button class="skip" id="back" aria-label="Back 10 seconds"><span>−10 s</span><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.6 12.6a7.4 7.4 0 1 0 2.3-5.9"/><path d="M4.3 4.4v3.3h3.3"/><text x="12" y="15.1" text-anchor="middle" font-size="6.8" font-weight="700" fill="currentColor" stroke="none">10</text></svg></button>
+    <button class="skip" id="ahead" aria-label="Forward 10 seconds"><span>+10 s</span><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="translate(24 0) scale(-1 1)"><path d="M4.6 12.6a7.4 7.4 0 1 0 2.3-5.9"/><path d="M4.3 4.4v3.3h3.3"/></g><text x="12" y="15.1" text-anchor="middle" font-size="6.8" font-weight="700" fill="currentColor" stroke="none">10</text></svg></button>
     <span id="at">0:00</span>
     <input type="range" id="seek" min="0" max="0" step="0.1" value="0" aria-label="Position in this conversation">
     <span id="total">0:00</span>
@@ -966,7 +1077,6 @@ const $ = (id) => document.getElementById(id);
 const main = $("main"), strip = $("strip"), audio = $("audio");
 const QUIET_MS = 120000;
 // The Limitless service ends on this day; advice about its app and exports stops applying then.
-const LIMITLESS_ENDED = Date.now() >= new Date(2026, 11, 1).getTime();
 const clock = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" });
 const clockSec = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
 const longDay = new Intl.DateTimeFormat([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -1042,6 +1152,7 @@ const ICONS = {
   pause: "M9 5v14 M15 5v14",
   play: "M8 5v14l11-7Z",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  phone: "M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M11 18h2",
   unlink: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1 M4 4l16 16",
 };
 const SVG = "http://www.w3.org/2000/svg";
@@ -1068,8 +1179,16 @@ function star(size) {
 /* A heading or button label with its icon in front. */
 const withIcon = (name, text, size) => [icon(name, size), el("span", { textContent: text })];
 
+// On a phone the session can end (signed out from the computer, or a month gone by): show the sign-in page again.
+function signedOut(res) {
+  if (res.status !== 401) return false;
+  location.reload();
+  return true;
+}
+
 async function get(url) {
   const res = await fetch(url);
+  if (signedOut(res)) return new Promise(() => {});
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
@@ -1094,6 +1213,7 @@ async function post(url, body) {
   const res = await fetch(url, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
+  if (signedOut(res)) return new Promise(() => {});
   if (!res.ok) throw new Error(await res.text());
   return res.json();
 }
@@ -1220,11 +1340,9 @@ async function showWelcome(step = "start", fromSettings = false) {
       const item = (lead, rest) => el("li", {}, el("b", { textContent: lead }), " ", rest);
       page("before", "Before you connect",
         el("ol", { className: "prep" },
-          ...(LIMITLESS_ENDED ? [] : [item("Let the Limitless app sync one last time.", "Pairing the usual way resets the pendant, and that erases any audio it has not handed over yet. Skip this if you no longer use the app, or if you have the pendant's USB cable: with it you can pair and keep the audio.")]),
-          ...(LIMITLESS_ENDED ? [] : [item("Ask Limitless for your data export.", "The service ends on December 1, 2026 and its copy of your history goes with it. You can import the export here whenever it arrives.")]),
           item("Turn off Bluetooth on your phone.", "The pendant talks to one device at a time, and the phone usually gets there first. Quitting the Limitless app also works.")),
         el("p", { className: "small", textContent: "Your computer may ask whether this program can use Bluetooth. Allow it." }),
-        el("div", { className: "row" }, button("I've done these", () => steps.connect(), "main"), button("Back", () => steps.start())));
+        el("div", { className: "row" }, button("I've done this", () => steps.connect(), "main"), button("Back", () => steps.start())));
     },
 
     async connect() {
@@ -1472,7 +1590,7 @@ async function showWelcome(step = "start", fromSettings = false) {
         }
       });
       page("", "Import your Limitless history",
-        el("p", { className: "lede", textContent: (LIMITLESS_ENDED ? "A data export from Limitless is a .zip file." : "Request a data export from Limitless before the service ends on December 1, 2026. It arrives as a .zip file.") + " Choose it here to bring in your conversations, transcripts, audio and reminders." }),
+        el("p", { className: "lede", textContent: "A data export from Limitless is a .zip file. Choose it here to bring in your conversations, transcripts, audio and reminders." }),
         el("p", { className: "small", textContent: "The file stays on this computer. You can import more exports later under Settings, and connect a pendant from there too." }),
         status, file,
         el("div", { className: "row" }, choose, button("Back", () => steps.start())));
@@ -1485,6 +1603,7 @@ async function showWelcome(step = "start", fromSettings = false) {
    in: Google's own sign-in, and a private .ics link. Links, tokens and secrets are never sent
    back to the page. Fills itself in once loaded. */
 let calendarNow = null;
+let phoneNow = null;  // phone access, once Settings has asked
 function calendarPanel(changed) {
   const node = el("div", { className: "panel" });
   const read = (c) => `${c.events.toLocaleString()} event${c.events === 1 ? "" : "s"} since your Lifelog began${c.checked ? `, read ${shortDay.format(new Date(c.checked))}, ${clock.format(new Date(c.checked))}` : ""}. It is read again at each sync.`;
@@ -1700,6 +1819,84 @@ function recordingsPanel() {
 }
 
 /* A switch for starting at login and syncing without a terminal. Fills itself in once loaded. */
+/* Settings, Phone: let another device open the Lifelog, behind a passcode. Only this computer can change it. */
+// A QR code from rows of "1" and "0". Always dark on white, with the blank border scanners need.
+function qrCode(rows, label) {
+  const n = rows.length, edge = 4;
+  let d = "";
+  rows.forEach((row, y) => { for (let x = 0; x < n; x++) if (row[x] === "1") d += `M${x + edge} ${y + edge}h1v1h-1z`; });
+  const svg = svgEl("svg", { viewBox: `0 0 ${n + 2 * edge} ${n + 2 * edge}`, role: "img", "aria-label": label, class: "qr", "shape-rendering": "crispEdges" });
+  svg.append(svgEl("rect", { width: "100%", height: "100%", fill: "#fff" }), svgEl("path", { d, fill: "#000" }));
+  return svg;
+}
+
+function phonePanel(onChange) {
+  const box = el("div", {});
+  const tell = el("p", { className: "note", role: "status" });
+  const draw = (p) => {
+    onChange(p);
+    const code = el("input", { type: "password", id: "phoneCode", autocomplete: "new-password", minLength: p.min_passcode });
+    const save = el("button", { className: "pill", textContent: p.has_passcode ? "Change passcode" : "Save passcode" });
+    const act = async (button, body, said) => {
+      button.disabled = true;
+      tell.classList.remove("failed");
+      try { const next = await post("/api/phone", body); draw(next); tell.textContent = said(next); }
+      catch (err) { button.disabled = false; tell.textContent = sentence(err.message); tell.classList.add("failed"); }
+    };
+    save.addEventListener("click", () => act(save, { passcode: code.value },
+      () => p.has_passcode ? "Passcode changed. Every device has to sign in again." : "Passcode saved. Now switch phone access on."));
+    const toggle = el("input", { type: "checkbox", checked: p.on, disabled: !p.has_passcode });
+    toggle.addEventListener("change", () => act(toggle, { on: toggle.checked },
+      (next) => next.error ? next.error : next.on ? "Phone access is on." : "Phone access is off. Nothing outside this computer can reach the Lifelog."));
+    const parts = [
+      el("div", { className: "key", style: "margin-left: 0" },
+        el("label", { htmlFor: "phoneCode", textContent: p.has_passcode ? "New passcode" : "Passcode" }), code,
+        el("small", { textContent: `At least ${p.min_passcode} characters. You type it once on each device.` })),
+      el("div", { className: "row" }, save),
+      el("label", { className: "switch" }, toggle, el("span", {},
+        el("b", { textContent: "Let other devices open the Lifelog" }),
+        el("small", { textContent: p.has_passcode
+          ? "Anyone on your network who knows the passcode can read, search, ask and delete, as you can here. Only this computer can change this page."
+          : "Choose a passcode first." }))),
+    ];
+    if (p.on && p.error) parts.push(el("p", { className: "note failed", textContent: p.error }));
+    if (p.on && !p.error) {
+      const out = el("button", { className: "pill", textContent: "Sign out every device" });
+      out.addEventListener("click", () => act(out, { sign_out: true }, () => "Every device is signed out."));
+      parts.push(
+        // One code: the Tailscale address when there is one, since it works at home and away alike.
+        ...(p.away ? [
+          el("div", { className: "reach" },
+            qrCode(p.away_qr, `QR code for ${p.away}`),
+            el("p", {}, "On your phone, with Tailscale on, point the camera at this code, or open ", el("b", { textContent: p.away }),
+              ". It works on any network, at home and away, and Tailscale encrypts it. To keep it like an app, use Add to Home Screen in the browser's share or main menu.")),
+          el("p", { className: "note" }, "Without Tailscale on the phone, on the same Wi-Fi as this computer, open ",
+            p.address ? el("b", { textContent: p.address }) : `this computer's address, port ${p.port}`, " instead."),
+        ] : [
+          el("div", { className: "reach" },
+            ...(p.qr ? [qrCode(p.qr, `QR code for ${p.address}`)] : []),
+            el("p", {}, p.qr ? "On your phone, on the same Wi-Fi, point the camera at this code, or open " : "On your phone, on the same Wi-Fi, open ",
+              p.address ? el("b", { textContent: p.address }) : `this computer's address, port ${p.port}`,
+              ". To keep it like an app, use Add to Home Screen in the browser's share or main menu.")),
+        ]),
+        el("p", { className: "note", textContent: "If the phone shows nothing: check it is on the same Wi-Fi as this computer and not on mobile data, that this computer's firewall lets Python accept incoming connections, and that no other VPN is on at either end." }),
+        el("p", { className: "note", textContent: `${p.signed_in === 1 ? "1 device is" : `${p.signed_in} devices are`} signed in. A device stays signed in for 30 days.` }),
+        el("div", { className: "row" }, out));
+    }
+    parts.push(el("p", { className: "note", textContent: "The connection is not encrypted. Use it on a network you trust, such as your home Wi-Fi: on shared Wi-Fi, others could read what is sent, the passcode included. The computer must be on and running Limitful." }));
+    box.replaceChildren(...parts, tell);
+  };
+  get("/api/phone").then(draw).catch(() => {
+    // Refused: this page is itself open through phone access.
+    const out = el("button", { className: "pill", textContent: "Sign out of this device" });
+    out.addEventListener("click", async () => { out.disabled = true; try { await post("/api/logout", {}); } finally { location.reload(); } });
+    box.replaceChildren(
+      el("p", { textContent: "You are reading the Lifelog from another device. Phone access is switched on and off on the computer that runs Limitful." }),
+      el("div", { className: "row" }, out));
+  });
+  return box;
+}
+
 function autostartSwitch() {
   const box = el("input", { type: "checkbox", disabled: true });
   const about = el("small", { textContent: "Checking…" });
@@ -1763,7 +1960,9 @@ function reminderActs(r, after, source) {
 async function countReminders() {
   try {
     const waiting = (await get("/api/reminders")).filter((r) => r.status === "suggested").length;
-    $("remindLabel").textContent = waiting ? `Reminders (${waiting})` : "Reminders";
+    $("remindCount").textContent = waiting;
+    $("remindCount").hidden = !waiting;
+    $("remind").setAttribute("aria-label", waiting ? `Reminders, ${waiting} suggested` : "Reminders");
   } catch { /* leave the label as it is */ }
 }
 
@@ -2065,12 +2264,10 @@ const shortDay = new Intl.DateTimeFormat([], { day: "numeric", month: "short", y
 const monthName = new Intl.DateTimeFormat([], { month: "long", year: "numeric" });
 const weekdayName = new Intl.DateTimeFormat([], { weekday: "narrow" });
 let calendarMonth = null;  // first day of the month on show
-// The date control names the day on show: weekday first, the year only when it is not this one.
-const pickDay = new Intl.DateTimeFormat([], { weekday: "short", day: "numeric", month: "short" });
-const pickDayYear = new Intl.DateTimeFormat([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+// The date control steps a day either way and opens the calendar; the day itself is the page's name.
 function showPicked() {
   const date = day ? new Date(dayStart(day)) : null;
-  $("pick").textContent = !date ? "Calendar" : (date.getFullYear() === new Date().getFullYear() ? pickDay : pickDayYear).format(date);
+  $("pick").replaceChildren(...withIcon("day", "Calendar", 16));
   $("pick").setAttribute("aria-label", date ? `${longDay.format(date)}. Open the calendar` : "Open the calendar");
 }
 function closeCalendar() {
@@ -2311,8 +2508,9 @@ function pickTools(count, toggleAll, stray, podcastToggle = null) {
 }
 
 function renderDay() {
-  // The date is in the control beside it.
-  $("title").textContent = "Lifelog";
+  // The day is the page's name; the rail says this is the Lifelog.
+  const titled = new Date(dayStart(day));
+  $("title").textContent = (titled.getFullYear() === new Date().getFullYear() ? thisYearDay : longDay).format(titled);
   document.title = `Lifelog, ${day}`;
   showPicked();
   const known = days.map((d) => d.day);
@@ -2597,8 +2795,21 @@ const viewChosen = new Map();  // conversation key -> the side it was last put o
 const viewOf = (g) => hasNotes(g) ? (viewChosen.get(g.key) || viewWanted) : "transcript";
 let refreshTalk = () => {};  // set by the day view: shows the summary of the conversation being read
 let talkTick = 0;
+/* The header shrinks once the page is scrolled and grows back only at the very top. The two
+   are far enough apart that the change in its own height cannot flip it back again. */
+const pinned = matchMedia("(min-width: 621px)");  // narrower than this the header scrolls away instead
+function fitHeader() {
+  const header = document.querySelector("header");
+  const tight = header.classList.contains("tight");
+  const want = pinned.matches && (tight ? scrollY > 8 : scrollY > 150);
+  if (want === tight) return;
+  const before = header.offsetHeight;
+  header.classList.toggle("tight", want);
+  // Where the browser does not hold the page still as the header shrinks, do it by hand.
+  if (want && !CSS.supports("overflow-anchor", "auto")) scrollBy(0, header.offsetHeight - before);
+}
 window.addEventListener("scroll", () => {
-  if (!talkTick) talkTick = requestAnimationFrame(() => { talkTick = 0; refreshTalk(); });
+  if (!talkTick) talkTick = requestAnimationFrame(() => { talkTick = 0; fitHeader(); refreshTalk(); });
 }, { passive: true });
 
 function card(g, longest = 0) {
@@ -3191,11 +3402,35 @@ function cue(path, time, start) {
   // Otherwise the file is still loading, and the listener already waiting takes the newest request.
 }
 
+/* What a phone's lock screen, Control Centre and headphones show while a conversation plays,
+   and what their buttons do. Without it they show a blank tile and scrub one file, not the conversation. */
+const media = "mediaSession" in navigator && window.MediaMetadata ? navigator.mediaSession : null;
+
+function announce(u, g) {
+  if (!media) return;
+  const began = new Date(g ? g.start : u.start);
+  media.metadata = new MediaMetadata({
+    title: g?.title || `Recording at ${clock.format(began)}`,
+    artist: `${thisYearDay.format(began)}, ${clock.format(began)}`,
+    album: "Lifelog",
+    artwork: [192, 512].map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png" })),
+  });
+}
+
+if (media) {
+  const on = (action, does) => { try { media.setActionHandler(action, does); } catch { /* this browser has no such button */ } };
+  on("play", () => { if (track) audio.play().catch(() => {}); });  // not once the player was closed
+  on("pause", () => audio.pause());
+  on("seekbackward", (e) => { if (track) jumpTo(position() - (e.seekOffset || 10)); });
+  on("seekforward", (e) => { if (track) jumpTo(position() + (e.seekOffset || 10)); });
+  on("seekto", (e) => { if (track && Number.isFinite(e.seekTime)) jumpTo(e.seekTime); });
+}
+
 function play(u) {
   if (!u.audio) return;  // imported line with no recording
   playing = u;
   const g = groups.find((x) => x.own.some((v) => v.id === u.id));
-  if (!track || track.key !== (g ? g.key : `u${u.id}`)) track = buildTrack(u);
+  if (!track || track.key !== (g ? g.key : `u${u.id}`)) { track = buildTrack(u); announce(u, g); }
   track.at = Math.max(0, track.pieces.findIndex((p) => p.audio === u.audio));
   cue(u.audio, u.offset / 1000, true);
   markPlaying();
@@ -3228,8 +3463,18 @@ function advance() {
   }
   // Only carry on into the next line while the day being played is still the one on screen.
   const next = track.day === day ? lines.find((u) => u.audio && u.start > track.last.start) : null;
-  if (next) play(next); else { playing = null; track = null; markPlaying(); }
+  if (next) play(next); else { playing = null; track = null; markPlaying(); if (media) media.metadata = null; }
 }
+
+/* Put the player away: stop, and forget what was playing. */
+function shutPlayer() {
+  audio.pause();
+  playing = null;
+  track = null;
+  markPlaying();
+  if (media) media.metadata = null;
+}
+$("shut").addEventListener("click", shutPlayer);
 
 /* The amber line on the strip showing where playback is in the day. */
 function movePlayhead() {
@@ -3242,7 +3487,9 @@ function movePlayhead() {
 
 // Follow the rendered height as the player wraps, resizes or becomes hidden.
 function measurePlayer() {
-  document.body.style.setProperty("--player", `${$("player").offsetHeight}px`);
+  // From its top edge to the bottom of the window: on a phone it floats a little above the edge.
+  const bar = $("player");
+  document.body.style.setProperty("--player", `${bar.hidden ? 0 : Math.round(innerHeight - bar.getBoundingClientRect().top)}px`);
 }
 new ResizeObserver(measurePlayer).observe($("player"));
 
@@ -3264,6 +3511,11 @@ const stamp = (seconds) => {
   return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 };
 
+// How far along the bar is, for the filled part of it on a phone.
+function showPlayed() {
+  seek.style.setProperty("--played", Number(seek.max) > 0 ? Math.min(1, seek.value / seek.max) : 0);
+}
+
 function showPosition() {
   if (!track) return;
   seek.max = track.total;
@@ -3271,8 +3523,14 @@ function showPosition() {
   if (scrubbing) return;  // the reader's hand wins over the playhead
   const at = position();
   seek.value = at;
+  showPlayed();
   $("at").textContent = stamp(at);
   seek.setAttribute("aria-valuetext", `${stamp(at)} of ${stamp(track.total)}`);
+  // The lock screen's own scrubber covers the conversation too, not the one file being played.
+  if (media?.setPositionState && track.total > 0) {
+    try { media.setPositionState({ duration: track.total, position: Math.min(at, track.total), playbackRate: audio.playbackRate || 1 }); }
+    catch { /* a position the browser will not take; its own guess stands */ }
+  }
 }
 
 audio.addEventListener("timeupdate", () => {
@@ -3289,15 +3547,28 @@ audio.addEventListener("timeupdate", () => {
   showPosition();
 });
 audio.addEventListener("seeked", showPosition);
+// The line in the player bar goes to that line: on this day if it is showing, or by opening its day.
+$("now").addEventListener("click", () => {
+  if (!playing) return;
+  const key = dayKey(new Date(playing.start));
+  if (onDay(day) && $(`u${playing.id}`)) reveal(playing.id, true);
+  else openDay(key, playing.id);
+});
 audio.addEventListener("ended", () => { if (track) advance(); });
-audio.addEventListener("play", () => { $("toggle").textContent = "Pause"; });
-audio.addEventListener("pause", () => { $("toggle").textContent = "Play"; });
+const showToggle = () => {
+  const does = audio.paused ? "Play" : "Pause";
+  $("toggle").classList.toggle("paused", audio.paused);
+  $("toggle").title = does;
+  $("toggle").setAttribute("aria-label", does);
+};
+audio.addEventListener("play", showToggle);
+audio.addEventListener("pause", showToggle);
 audio.addEventListener("error", () => {
   if (!playing) return;
   $("now").textContent = "This recording could not be played. Chrome and Firefox play these files; older Safari does not.";
 });
 $("toggle").addEventListener("click", () => audio.paused ? audio.play().catch(() => {}) : audio.pause());
-seek.addEventListener("input", () => { scrubbing = true; $("at").textContent = stamp(seek.value); });
+seek.addEventListener("input", () => { scrubbing = true; showPlayed(); $("at").textContent = stamp(seek.value); });
 seek.addEventListener("change", () => { scrubbing = false; jumpTo(Number(seek.value)); });
 $("back").addEventListener("click", () => jumpTo(position() - 10));
 $("ahead").addEventListener("click", () => jumpTo(position() + 10));
@@ -3325,7 +3596,13 @@ const sentence = (text) => {
   const s = String(text || "").replace(/`/g, "").trim();
   return s ? `${s[0].toUpperCase()}${s.slice(1)}${/[.!?…]$/.test(s) ? "" : "."}` : "";
 };
-const withAdvice = (error, advice) => `${error}${/[.!?]$/.test(error) ? "" : "."}${advice ? ` ${advice}` : ""}`;
+/* What went wrong, short, with what to try folded away under it. Without advice the reason is shown whole. */
+function failure(error, advice, lead = "") {
+  const text = String(error || "");
+  if (!advice) return [`${lead}${text}${/[.!?]$/.test(text) ? "" : "."}`];
+  const first = text.match(/^.*?[.!?](?=\s|$)/)?.[0] || `${text}.`;
+  return [`${lead}${first} `, el("details", { className: "try" }, el("summary", { textContent: "What to try" }), el("p", { textContent: advice }))];
+}
 
 /* Importing a Limitless export, and the slower speaker recognition that follows it. */
 let sayTimer = null, toldError = null;
@@ -3333,7 +3610,7 @@ function say(text, failed) {
   clearTimeout(sayTimer);
   const box = $("status");
   box.hidden = !text;
-  box.textContent = text || "";
+  box.replaceChildren(...(Array.isArray(text) ? text : [text || ""]));
   box.classList.toggle("failed", Boolean(failed));
 }
 
@@ -3381,14 +3658,14 @@ async function watchJob() {
     watching = null;
     toldError = job.error;
     if (transcribeNext && !job.error) return transcribeAdded();  // recordings were added while this ran
-    if (job.error) say(withAdvice(job.error, job.advice), true); else sayDone(job.note || "Finished.");
+    if (job.error) say(failure(job.error, job.advice), true); else sayDone(job.note || "Finished.");
     if (showNext && !job.error) { day = showNext; showNext = null; }
     if (configuring) showSettings();
     try { days = await get("/api/days"); } catch { /* keep what we had */ }
     if (!searching && !reminding && !peopling && !configuring && !asking && !welcoming) openDay(day);
   } else if (job.error && job.error !== toldError) {
     toldError = job.error;  // an old failure is shown once, not on every visit to Settings
-    say(withAdvice(job.error, job.advice), true);
+    say(failure(job.error, job.advice), true);
   }
 }
 
@@ -3570,7 +3847,36 @@ async function showSettings() {
     ? "Kept on this computer in ~/.config/limitful/config.json and sent only to Anthropic."
     : "Optional. Leave it empty to use your sign-in from the Anthropic command-line tool (ant auth login). A key is kept on this computer in ~/.config/limitful/config.json and sent only to Anthropic." });
   const forget = el("button", { className: "pill", textContent: "Remove saved key", hidden: !now.has_key });
-  const keyBox = el("div", { className: "key" }, el("label", { htmlFor: "key", textContent: "Anthropic API key" }), key, keyHelp);
+  // The model is picked from what Anthropic offers these credentials. If Anthropic cannot
+  // be asked, the list gives way to a box to type the name in.
+  const claudePick = el("select", { id: "claudeModel" }, el("option", { value: now.claude_model, textContent: now.claude_model }));
+  const claudeType = el("input", { type: "text", value: now.claude_model, autocomplete: "off", spellcheck: false, hidden: true, ariaLabel: "Claude model" });
+  const claudeModel = { get value() { return claudePick.hidden ? claudeType.value : claudePick.value; } };
+  const claudeHelp = el("small", { textContent: "Looking for the models Anthropic offers…" });
+  let claudeAsked = null;
+  const listClaudeModels = async () => {
+    const typedKey = key.value.trim(), wanted = claudeModel.value.trim() || now.claude_model;
+    if (claudeAsked === typedKey) return;
+    claudeAsked = typedKey;
+    let models = null, why = "";
+    try { models = (await post("/api/claude/models", typedKey ? { api_key: typedKey } : {})).models; } catch (err) { why = sentence(err.message); }
+    if (claudeAsked !== typedKey) return;  // the key changed while this one was being asked
+    const typed = !models || !models.length;
+    claudePick.hidden = typed; claudeType.hidden = !typed; claudeType.value = wanted;
+    if (typed) {
+      claudeHelp.textContent = `${why || "Anthropic listed no models."} Until it can be asked, type a model name, such as ${now.claude_default}.`;
+      return;
+    }
+    const have = models.some((m) => m.id === wanted);
+    claudePick.replaceChildren(
+      ...(have ? [] : [el("option", { value: wanted, textContent: wanted })]),
+      ...models.map((m) => el("option", { value: m.id, textContent: m.name })));
+    claudePick.value = wanted;
+    claudeHelp.textContent = "Writes summaries, notes and recaps, and answers Ask. Larger models write better and cost more.";
+  };
+  key.addEventListener("change", listClaudeModels);
+  const keyBox = el("div", { className: "key" }, el("label", { htmlFor: "key", textContent: "Anthropic API key" }), key, keyHelp,
+    el("label", { htmlFor: "claudeModel", textContent: "Claude model" }), claudePick, claudeType, claudeHelp);
   // The model is picked from what the Ollama server has. If the server cannot be asked,
   // the list gives way to a box to type the name in.
   const ollamaPick = el("select", { id: "ollamaModel" }, el("option", { value: now.ollama_model, textContent: now.ollama_model }));
@@ -3616,13 +3922,14 @@ async function showSettings() {
   const options = el("fieldset", {},
     el("legend", { className: "unseen", textContent: "What writes summaries" }),
     choice("", "Off", "Conversations recorded from the pendant keep their opening words as a title."),
-    choice("claude", "Claude", `Best results, using ${now.claude_model}. The text of each conversation is sent to Anthropic, and usage is billed to your Anthropic account.`),
+    choice("claude", "Claude", `Best results. The text of each conversation is sent to Anthropic, and usage is billed to your Anthropic account.`),
     keyBox,
     choice("ollama", "Ollama", `Sends conversation text to ${now.ollama_host} to run ${now.ollama_model}. With localhost, it stays on this computer.`),
     ollamaBox);
   const showProviderSettings = () => {
     keyBox.hidden = picked() !== "claude";
     ollamaBox.hidden = picked() !== "ollama";
+    if (!keyBox.hidden) listClaudeModels();  // Anthropic is asked only once Claude is chosen
     if (!ollamaBox.hidden) listOllamaModels();  // asked only once Ollama is chosen
   };
   options.addEventListener("change", showProviderSettings);
@@ -3635,7 +3942,7 @@ async function showSettings() {
     catch (err) { tell(`Could not save. ${sentence(err.message)}`, true); save.disabled = false; }
   };
   save.addEventListener("click", () => {
-    const body = { provider: picked(), ollama_model: ollamaModel.value, ollama_host: ollamaHost.value };
+    const body = { provider: picked(), claude_model: claudeModel.value, ollama_model: ollamaModel.value, ollama_host: ollamaHost.value };
     if (key.value.trim()) body.api_key = key.value.trim();
     send(body, "Settings saved.");
   });
@@ -3685,7 +3992,7 @@ async function showSettings() {
 
   // A drawing of the pendant, front on: the clip over the top, the arc of microphone
   // holes, the side button, and the light, which follows the brightness slider.
-  const { node: drawing, glow, halo } = pendantDrawing();
+  const { node: drawing, glow, halo } = pendantDrawing(84);
 
   // Battery: an outline that fills to the level, turning amber then red as it runs down.
   const cell = svgEl("rect", { x: 3.5, y: 8.5, width: 0, height: 7, rx: 1.2, stroke: "none" });
@@ -3707,12 +4014,31 @@ async function showSettings() {
   const describe = (p) => {
     about.classList.remove("busy", "failed");
     const known = p.checked && !p.error;
-    power.value.textContent = known && p.battery != null ? `${p.battery}%` : "–";
-    cell.setAttribute("width", known && p.battery != null ? Math.max(1, 14 * p.battery / 100) : 0);
-    cell.setAttribute("fill", !known || p.battery == null ? "none" : p.battery < 15 ? "var(--bad)" : p.battery < 30 ? "var(--mark)" : "var(--accent)");
-    waiting.value.textContent = !known ? "–" : p.minutes_waiting < 1 ? "nothing" : lengthOf(p.minutes_waiting * 60000);
-    room.value.textContent = known ? `${Math.round(p.hours_free)} h` : "–";
-    used.style.width = known && p.total_pages ? `${Math.max(1, 100 * (1 - p.free_pages / p.total_pages))}%` : "0";
+    // With the phone app syncing it, this computer cannot reach the pendant: show what the app
+    // last reported, say so, and put away what cannot work.
+    const away = Boolean(p.on_phone) && !known;
+    const seen = known ? p : away ? p.phone_reading : null;
+    power.value.textContent = seen && seen.battery != null ? `${seen.battery}%` : "–";
+    cell.setAttribute("width", seen && seen.battery != null ? Math.max(1, 14 * seen.battery / 100) : 0);
+    cell.setAttribute("fill", !seen || seen.battery == null ? "none" : seen.battery < 15 ? "var(--bad)" : seen.battery < 30 ? "var(--mark)" : "var(--accent)");
+    waiting.value.textContent = !seen ? "–" : seen.minutes_waiting < 1 ? "nothing" : lengthOf(seen.minutes_waiting * 60000);
+    room.value.textContent = seen ? `${Math.round(seen.hours_free)} h` : "–";
+    meter.hidden = !seen;
+    used.style.width = seen && seen.total_pages ? `${Math.max(1, 100 * (1 - seen.free_pages / seen.total_pages))}%` : "0";
+    for (const control of [sync, check]) control.style.display = away ? "none" : "";
+    light.disabled = away;
+    if (away) {
+      const at = (ms) => new Date(ms).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+      about.classList.remove("failed");
+      about.textContent = `The phone app has the pendant. It last handed recordings over ${at(p.on_phone)}. `
+        + (seen ? `Battery and space are as the app found them ${at(seen.at)}. ` : "Battery and space show here after the app's next sync. ")
+        + "Sync now is in the phone app: tap the bar at the bottom. The light cannot be changed from here. To use the pendant with this computer again, pair it here (Pairing, below).";
+      return;
+    }
+    if (p.refused && !known && !p.error) {
+      about.textContent = "The pendant refused this computer: it was unpaired, or is paired with something else. This computer has stopped trying by itself. Sync now, Check pendant or pairing try again.";
+      return;
+    }
     const ago = (ms) => {
       const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
       return m < 1 ? "just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`;
@@ -3738,7 +4064,7 @@ async function showSettings() {
     const notHeard = /didn't hear|not in range/.test(p.error);
     if (!dropped && !notHeard) {  // not paired, Bluetooth off and the like: say what it is
       about.classList.add("failed");
-      about.textContent = `Could not reach it (${ago(p.checked)}): ${withAdvice(p.error, p.advice)}`;
+      about.replaceChildren(...failure(p.error, p.advice, `Could not reach it (${ago(p.checked)}): `));
       return;
     }
     about.classList.toggle("failed", long);
@@ -3778,8 +4104,7 @@ async function showSettings() {
     about.textContent = "Busy with the pendant…";
     showBusy();
     if (!busyTimer) busyTimer = setInterval(showBusy, 1500);
-    watchJob();
-  };
+    watchJob();  };
   const check = el("button", { className: "pill busy-off" }, ...withIcon("refresh", "Check pendant", 16));
   const sync = el("button", { className: "pill main busy-off" }, ...withIcon("sync", "Sync now", 16));
   // Pause: kept by the app, since the pendant cannot be told to stop recording.
@@ -3940,12 +4265,11 @@ async function showSettings() {
     el("p", { textContent: "Sync pulls new audio off the pendant, frees it there, then transcribes and summarises it. The pendant must be near this computer and not connected to a phone." }),
     el("div", { className: "device" },
       drawing,
-      el("div", {},
-        el("div", { className: "readings" }, power.node, waiting.node, room.node),
-        el("div", { className: "row" }, sync, check, pause),
-        about,
-        wired)),
-    hold,
+      el("div", { className: "readings" }, power.node, waiting.node, room.node),
+      el("div", { className: "row" }, sync, check, pause),
+      hold,
+      about,
+      wired),
     el("div", { className: "row light" }, el("label", { htmlFor: "light", textContent: "Light" }), icon("dim", 18), light, icon("bright", 20), lightValue),
     lightNote,
     autostartSwitch(),
@@ -3987,6 +4311,10 @@ async function showSettings() {
       el("h2", {}, ...withIcon("link", "Integrations", 22)),
       el("p", { textContent: "Connect a calendar and each conversation shows the meeting it was: the event it overlaps, and who was invited. Transcription, summaries and Ask are told the event and who was invited, so names come out right; if you chose Deepgram or Claude, that goes to them with the conversation. Calendars are only read, and only the events since your Lifelog began are copied here. All-day events are left out." }),
       calendarPanel(() => restate())),
+    phone: el("section", { className: "setup" },
+      el("h2", {}, ...withIcon("phone", "Phone", 22)),
+      el("p", { textContent: "Read, search and ask from your phone, while this computer keeps doing the syncing and transcribing. Off until you switch it on." }),
+      phonePanel((p) => { phoneNow = p; restate(); })),
     import: el("section", { className: "setup" },
     el("h2", {}, ...withIcon("import", "Import from Limitless", 22)),
     el("p", { textContent: "Bring in a data export: conversations, transcripts, audio and reminders. Importing the same export twice adds nothing." }),
@@ -4007,6 +4335,7 @@ async function showSettings() {
     ["voice", "chats", "Voices", () => voice.voices.length ? voice.voices.map((v) => v.name).join(", ") : "Not set up"],
     ["appearance", "bright", "Appearance", () => ({ light: "Light", dark: "Dark" })[theme()] || "Matches this computer"],
     ["integrations", "link", "Integrations", () => calendarNow?.google.connected ? "Google Calendar" : calendarNow?.connected ? "Calendar connected" : "Calendar"],
+    ["phone", "phone", "Phone", () => phoneNow?.on ? "On" : phoneNow ? "Off" : "Open it on your phone"],
     ["import", "import", "Import", () => upkeep.retime.recordings ? `${count(upkeep.retime.recordings)} recordings to re-time` : "A Limitless export, or audio files"],
   ];
   const tabs = el("nav", { className: "sections", ariaLabel: "Settings sections" });
@@ -4033,7 +4362,7 @@ async function showSettings() {
   showDgKey();
   watchJob();
 }
-$("settings").addEventListener("click", () => configuring ? openDay(day) : showSettings());
+$("settings").addEventListener("click", () => { if (!configuring) showSettings(); });
 
 /* Ask: questions about what was said, answered from the transcripts with links to the lines. */
 const shortWhen = new Intl.DateTimeFormat([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -4106,9 +4435,9 @@ function showAsk(question) {
     let host = "";
     try { host = new URL(s.ollama_host).hostname; } catch (err) { host = s.ollama_host || ""; }
     const here = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(host);
-    fine.textContent = s.provider === "claude" ? "Your questions and the transcript lines Claude reads are sent to Anthropic."
+    fine.textContent = s.provider === "claude" ? "Your questions and the transcript lines and reminders Claude reads are sent to Anthropic."
       : s.provider === "ollama" ? (here ? `Answered by ${s.ollama_model} through Ollama on this computer; your questions and transcripts stay here.`
-        : `Your questions and the transcript lines ${s.ollama_model} reads are sent to Ollama at ${host}.`)
+        : `Your questions and the transcript lines and reminders ${s.ollama_model} reads are sent to Ollama at ${host}.`)
       : "Choose Claude or Ollama under Settings, Summaries to use Ask.";
   }).catch(() => {});
 
@@ -4256,18 +4585,21 @@ function showAsk(question) {
   else if (typeof question === "string" && question) { field.value = question; grow(); }
   field.focus();
 }
-$("ask").addEventListener("click", () => asking ? openDay(day) : showAsk());
+$("ask").addEventListener("click", () => { if (!asking) showAsk(); });
 
 for (const id of ["ask", "remind", "settings"]) $(id).prepend(icon(id === "remind" ? "reminders" : id, 16));
 $("who").prepend(icon("people", 16));
-$("who").addEventListener("click", () => peopling ? openDay(day) : showPeople());
+$("life").prepend(icon("day", 16));
+$("who").addEventListener("click", () => { if (!peopling) showPeople(); });
+// Lifelog goes back to the day that was on show.
+$("life").addEventListener("click", () => openDay(day || (days.length ? days[days.length - 1].day : dayKey(new Date()))));
 $("paused").prepend(icon("pause", 16));
 $("paused").addEventListener("click", () => { settingsPane = "pendant"; showSettings(); });
 /* Show on every page when audio is not being kept: it is easy to forget. */
 async function showPaused() {
   try { $("paused").hidden = (await get("/api/pendant")).paused_since == null; } catch { /* leave it as it is */ }
 }
-$("remind").addEventListener("click", () => reminding ? openDay(day) : showReminders());
+$("remind").addEventListener("click", () => { if (!reminding) showReminders(); });
 $("home").addEventListener("click", (e) => {
   e.preventDefault();
   openDay(days.length ? days[days.length - 1].day : dayKey(new Date()));
@@ -4509,7 +4841,14 @@ setInterval(async () => {
    and Forward step through them. While the page is following the address (first load,
    Back, Forward, a link) the entry already exists and is only corrected. */
 let arriving = true;
+/* The rail marks the place on show. Asked once the view that is opening has said which it is. */
+function markPlace() {
+  const on = { life: !welcoming && !searching && !reminding && !peopling && !configuring && !asking,
+    ask: asking, who: peopling, remind: reminding, settings: configuring };
+  for (const [id, here] of Object.entries(on)) $(id).setAttribute("aria-pressed", String(Boolean(here)));
+}
 function visit(hash) {
+  queueMicrotask(markPlace);
   if (location.hash === hash) return;
   if (arriving) history.replaceState(null, "", hash);
   else history.pushState(null, "", hash);

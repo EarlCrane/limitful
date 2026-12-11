@@ -59,8 +59,10 @@ carries on through the conversation, with a timeline to jump around in. The
 title stays in view as you scroll, and the whole thing can be copied as
 Markdown.
 
-**Getting around.** The arrows either side of the date in the header step
-through the days with recordings. The date itself opens a calendar, each day shaded
+**Getting around.** The places are listed down the left: Lifelog, Ask, People
+and Reminders, with Settings at the foot. On a narrow screen they are tabs
+along the top. On a day, the arrows beside its date step
+through the days with recordings, and Calendar between them opens a calendar, each day shaded
 by how much was said, with its recap shown as you point at it. The search box
 opens quick find (below); its "Search everything" row lists every hit across
 all days, each with the words marked, the line before and
@@ -113,7 +115,9 @@ what writes them, under Settings, Summaries:
 
 - **Claude**: paste an Anthropic API key, or leave the field empty to use the
   `ANTHROPIC_API_KEY` environment variable or an `ant auth login` sign-in.
-  The text of each conversation is sent to Anthropic; audio is not.
+  The text of each conversation is sent to Anthropic; audio is not. Settings
+  lets you pick which of the latest Claude models writes them and answers Ask; smaller models
+  cost less.
 - **Ollama**: a model served by Ollama (`llama3.1` at
   `http://localhost:11434` by default). Settings lets you pick from the models
   that server has and enter another server URL; it checks that the server is running and has the model before
@@ -149,13 +153,15 @@ off when it is done.
 The conversations in these pictures are made up.
 
 The Ask page answers questions such as "what did the dentist say about the
-crown?" by searching and reading your transcripts. Answers cite the lines they
+crown?" by searching and reading your transcripts. It also looks through your
+reminders, with what you did with each, for questions such as "what did I
+promise Elena?" or "what is still on my to-do list?". Answers cite the lines they
 rest on, and each citation opens that line. Chats are saved. From the command
 line: `uv run limitful ask "..."`.
 
 Ask uses the model chosen under Settings, Summaries, Claude or Ollama. Your
 questions, the earlier messages of that chat and whatever the model reads to
-answer (search hits, conversation titles, whole conversations) go to that
+answer (search hits, conversation titles, whole conversations, reminders) go to that
 model: to Anthropic for Claude, or to the Ollama server named in Settings,
 which may be this computer or another machine on your network. With Ollama,
 pick a model that supports tool calling (such as gpt-oss, qwen3 or llama3.1);
@@ -165,8 +171,9 @@ answers once. A model with a long context length set in its Modelfile
 
 ## Bringing your Limitless history
 
-Request a data export from Limitless before December 1, 2026, then import the
-zip from Settings, Import, or with:
+Limitless shut down on December 1, 2026 and deleted its copy of your history.
+If you requested a data export before then, import the zip from Settings,
+Import, or with:
 
 ```sh
 uv run limitful import data-export.zip
@@ -342,6 +349,100 @@ Once the index exists:
 
 How well it works was measured: see [Experiments](experiments.md#search-by-meaning).
 
+## On your phone
+
+The Lifelog page works on a phone screen, and a phone on your network can open
+it once you allow that. The computer keeps doing the work: it syncs the
+pendant, transcribes and stores everything, and has to be on and running
+Limitful. The phone only reads and plays.
+
+1. On the computer, open Settings, Phone. Choose a passcode of at least eight
+   characters and save it.
+2. Switch on **Let other devices open the Lifelog**. The page shows an address
+   such as `http://192.168.1.20:4748`.
+3. On the phone, on the same Wi-Fi, point the camera at the QR code on that
+   page, or type the address, and enter the passcode.
+4. To keep it like an app, use Add to Home Screen in the browser's share menu
+   (Safari) or main menu (Chrome).
+
+What to know before switching it on:
+
+- **It is off by default.** Until you switch it on, nothing outside the
+  computer can reach the Lifelog. Switching it off closes the door again at
+  once.
+- **A signed-in device can do what you can do at the computer**: read, search,
+  play, ask, rename, delete. It cannot change phone access, start-at-login or
+  the Google sign-in; those stay on the computer.
+- **The connection is not encrypted.** On your home Wi-Fi that means other
+  devices on it could, with effort, read what passes, the passcode included.
+  Do not switch it on while on shared or public Wi-Fi.
+- A device stays signed in for 30 days. Changing the passcode, or **Sign out
+  every device**, ends every session. Five wrong passcodes in five minutes
+  stop all sign-ins for five minutes.
+- The address uses the port one above the Lifelog's own (4748 for the usual
+  4747). If your computer's address on the network changes, so does the
+  address to open.
+
+If the phone shows nothing, or keeps loading:
+
+- The phone must be on the same Wi-Fi as the computer, not on mobile data.
+  Guest networks, and some routers' "client isolation", keep devices apart.
+- The computer's firewall must let Python accept incoming connections. On
+  macOS, System Settings, Network, Firewall, Options: allow the `python` entry,
+  or answer Allow when macOS asks as you switch phone access on.
+- A VPN on the computer can make Settings show an address the phone cannot
+  reach. Turn it off, or use the computer's Wi-Fi address from its network
+  settings with the same port.
+- From the computer itself, `http://localhost:4748` should show the sign-in
+  page. If it does not, phone access is not running.
+
+Away from home, a private network such as Tailscale reaches the computer
+without opening anything to the internet, and encrypts the connection. With
+Tailscale on the computer, the QR code in Settings, Phone is for its Tailscale
+address, which works at home too; the Wi-Fi address is written under it. Do not forward the port on your router.
+
+### The phone app (experimental)
+
+`mobile/` holds an app for iPhone and Android that does one thing the page
+cannot: it copies recordings off the pendant over Bluetooth while you are away
+from the computer, and passes them on when the computer is in reach. The
+computer still transcribes and keeps everything, and the app shows the same
+Lifelog page. **It has been run on one iPhone with one real pendant, and not
+on Android**, and it is not in the app stores: you build it yourself (see
+[mobile/README.md](../mobile/README.md)).
+
+- **The pendant talks to one device.** While it remembers the computer it
+  refuses the phone. Make it forget first, with the USB cable: Settings,
+  Pendant, Pairing, **Forget the old computer** (see
+  [Moving a pendant](pendant.md#moving-a-pendant-to-another-computer-without-erasing-it)).
+  Then open the app near the pendant and accept the pairing request. From then
+  on the phone does the syncing and the computer cannot.
+  Once the phone has handed recordings over, the computer stops trying by
+  itself until it reaches the pendant again.
+- **Sign in** with the address and passcode from Settings, Phone, as above.
+- **When the pendant deletes a recording.** By default only once the computer
+  has it, so away from the computer the audio is on the pendant and the phone
+  both. The app's **Free up the pendant away from the computer** switch
+  deletes it from the pendant as soon as the phone has it; until you are back,
+  the phone then holds the only copy.
+- The bar at the bottom says what the pendant is doing and how much audio is
+  waiting on the phone. Tap it for battery, space left and **Sync now**.
+- **Tell me when syncing stops** sends a notification if nothing has come from
+  the pendant for four hours, or it has under four hours of room left. One
+  that would come between 10 at night and 8 in the morning waits until 8:30.
+- **Syncing with the app off screen (iPhone).** The app keeps its connection
+  to the pendant and asks the phone to wake it when the pendant comes back in
+  reach or its battery level moves; it then syncs, at most every five
+  minutes. The phone has been seen to start the app this way, but how often
+  it syncs over a day with the phone locked has not been measured. Swiping
+  the app away in the app switcher stops it until you open it again. Tap the
+  bar and read **Lately** to see when it last synced and why.
+- **Sync as you talk (experimental)** adds a third reason to wake: the pendant
+  tells the phone whenever it hears something. It still records to its own
+  storage. What this costs the pendant's battery has not been measured.
+- A newly installed app starts signed out, even if an earlier install was
+  signed in.
+
 ## Using it from other apps (MCP)
 
 Limitful can serve the Lifelog to an assistant over the Model Context
@@ -375,10 +476,24 @@ The assistant gets eight tools, and every one only reads:
 | `limitful_list_reminders` | Reminders, open or otherwise |
 | `limitful_list_people` | The people you have named |
 
-Nothing is changed through it: no reminder is kept or dismissed, nothing is
-renamed or deleted. But whatever a tool returns goes to the app that asked and
+Whatever a tool returns goes to the app that asked and
 on to the model that app uses, so connect only apps you would hand your
 transcripts to. A hosted assistant sees every line it reads.
+
+**Letting it act.** As set up above, nothing is changed through it. To let
+the assistant keep, finish or dismiss a reminder and rename a conversation,
+add `--allow-changes`:
+
+```
+uv run limitful mcp --config --allow-changes
+```
+
+That adds two tools, `limitful_set_reminder` and
+`limitful_rename_conversation`. Each change can be put back, from the
+assistant or on the Lifelog page, and nothing can be deleted this way. The
+assistant is told to change things only when you ask. A transcript is still
+text a model reads, so keep the app's own confirmation for these two tools
+switched on if it has one.
 
 ## The pendant, from the app
 
@@ -478,6 +593,7 @@ that your computer holds the only copy, so back up the data folder.
 | `--provider`, `--llm-model` | `digest`, `notes`, `watch`, `ask` | Use another summary writer or model for this run |
 | `--redo` | `notes` | Write notes again for conversations that have them |
 | `--data-dir` | `mcp` | Serve another Lifelog than the default |
+| `--allow-changes` | `mcp` | Let the app set reminders and rename conversations too |
 | `--interval`, `--no-transcribe` | `watch` | Seconds between attempts; download only |
 | `--port` | `serve`, `autostart` | Port for the Lifelog |
 

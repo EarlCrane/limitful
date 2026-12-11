@@ -8,13 +8,13 @@ Bluetooth, transcribes them on your computer, and gives you a Lifelog to read,
 search, listen to and ask questions of. No Limitless account or server is
 involved.
 
-Limitless ends its service on December 1, 2026 and deletes the data it holds.
-This project keeps the hardware working after that, and keeps the history you
-export before then usable.
+Limitless ended its service on December 1, 2026 and deleted the data it held.
+This project keeps the hardware working, and keeps the history you exported
+before then usable.
 
 https://github.com/user-attachments/assets/4c651f8a-7ab8-4a4d-a4d8-974244b0b999
 
-<p align="center">A 79-second tour (with captions and music; the conversations in it are made up). <a href="assets/promo/limitful-promo.mp4">Download the video</a>.</p>
+<p align="center">An 80-second tour (with captions and music; the conversations in it are made up). <a href="assets/promo/limitful-promo.mp4">Download the video</a>.</p>
 
 ## What it does
 
@@ -29,7 +29,8 @@ https://github.com/user-attachments/assets/4c651f8a-7ab8-4a4d-a4d8-974244b0b999
 - **Imports your Limitless export**: transcripts, audio and reminders.
 - **Takes other recordings**: drop any audio file on the page, or let it bring in the Voice Memos your Mac syncs from your iPhone.
 - **Knows your calendar**: connect Google Calendar, or any calendar by its private link. Each conversation shows the meeting it was, and names come out spelled as the calendar spells them.
-- **Works with other apps**: an MCP server lets an assistant such as Claude search and read your Lifelog.
+- **Works with other apps**: an MCP server lets an assistant such as Claude search and read your Lifelog, and, if you allow it, tick off reminders and rename conversations.
+- **On your phone**: open the Lifelog from a phone on your network, behind a passcode. Off until you switch it on. An experimental [phone app](docs/guide.md#the-phone-app-experimental) can also sync the pendant while you are out.
 - **Pendant controls**: battery, storage, light, pause, pair and unpair.
 
 ## Install
@@ -50,7 +51,7 @@ import a Limitless export. Before you start:
 - Turn off Bluetooth on your phone or quit the Limitless app. The pendant only
   shows up when nothing else is connected to it.
 - **Pairing by the button resets the pendant and clears the audio stored on
-  it**, so let the Limitless app sync first. With a USB cable you can
+  it**. With a USB cable you can
   [pair without erasing](docs/pendant.md#moving-a-pendant-to-another-computer-without-erasing-it).
 
 No pendant? Look around with made-up conversations:
@@ -90,6 +91,9 @@ and the `score-speakers` experiment sends the audio of the imported conversation
 Connecting a calendar downloads its events from Google, or from the address of the link you paste;
 nothing from your Lifelog is sent there. If you have also chosen Claude or Deepgram, the name of the event
 a conversation overlaps and the names of the people invited go to that service along with the conversation.
+
+Phone access, off until you switch it on in Settings, lets devices on your network that know your passcode
+open the Lifelog. That connection is not encrypted; see [On your phone](docs/guide.md#on-your-phone).
 
 API keys, the calendar link and the Google sign-in are kept in `~/.config/limitful/config.json`, readable only by you.
 Models are downloaded on first use from Hugging Face and GitHub.

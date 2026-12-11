@@ -14,6 +14,11 @@ def test_settings_round_trip_and_environment_override(monkeypatch):
     assert (config.ollama_model(), config.ollama_host()) == ("qwen2.5:7b", "http://ollama.local:11434")
     config.update(ollama_model=None, ollama_host=None)
     assert (config.ollama_model(), config.ollama_host()) == ("llama3.1", "http://localhost:11434")
+    assert config.claude_model() == config.llm_model("claude") == config.DEFAULT_CLAUDE_MODEL
+    config.update(claude_model=" claude-haiku-5-5 ")
+    assert (config.claude_model(), config.llm_model("ollama")) == ("claude-haiku-5-5", "llama3.1")
+    config.update(claude_model=None)
+    assert config.claude_model() == config.DEFAULT_CLAUDE_MODEL
     config.update(provider=None)
     assert (config.provider(), config.api_key()) == (None, "key-1")
     monkeypatch.setenv("LIMITFUL_LLM", "ollama")

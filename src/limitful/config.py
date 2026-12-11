@@ -16,6 +16,7 @@ from typing import Any
 PROVIDERS = ("claude", "ollama")
 TRANSCRIBERS = ("local", "deepgram")  # local Whisper, or a hosted service with speaker labels
 DEFAULT_OLLAMA_MODEL = "llama3.1"
+DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
 DEFAULT_OLLAMA_HOST = "http://localhost:11434"
 
 
@@ -50,13 +51,13 @@ _updating = threading.Lock()
 
 def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _KEEP,
            transcriber: Any = _KEEP, deepgram_api_key: Any = _KEEP,
-           ollama_model: Any = _KEEP, ollama_host: Any = _KEEP,
+           ollama_model: Any = _KEEP, ollama_host: Any = _KEEP, claude_model: Any = _KEEP,
            voice_memos: Any = _KEEP, voice_memos_since: Any = _KEEP, calendar: Any = _KEEP,
            google_calendar: Any = _KEEP) -> dict:
     """Change the given settings and return the result. `None` clears a setting."""
     with _updating:  # two requests saving at once must not undo each other
         settings = _update(provider, api_key, led_brightness, transcriber, deepgram_api_key,
-                           ollama_model, ollama_host)
+                           ollama_model, ollama_host, claude_model)
         if google_calendar is not _KEEP:
             if google_calendar:
                 settings["google_calendar"] = dict(google_calendar)
@@ -78,7 +79,7 @@ def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _K
 
 
 def _update(provider: Any, api_key: Any, led_brightness: Any, transcriber: Any, deepgram_api_key: Any,
-            ollama_model: Any, ollama_host: Any) -> dict:
+            ollama_model: Any, ollama_host: Any, claude_model: Any) -> dict:
     settings = load()
     if provider is not _KEEP:
         if provider is not None and provider not in PROVIDERS:
@@ -106,6 +107,12 @@ def _update(provider: Any, api_key: Any, led_brightness: Any, transcriber: Any, 
             settings["ollama_model"] = model
         else:
             settings.pop("ollama_model", None)
+    if claude_model is not _KEEP:
+        model = (claude_model or "").strip()
+        if model:
+            settings["claude_model"] = model
+        else:
+            settings.pop("claude_model", None)
     if ollama_host is not _KEEP:
         host = (ollama_host or "").strip().rstrip("/")
         if host:
@@ -130,6 +137,15 @@ def api_key() -> str | None:
 
 def ollama_model() -> str:
     return load().get("ollama_model") or DEFAULT_OLLAMA_MODEL
+
+
+def claude_model() -> str:
+    return load().get("claude_model") or DEFAULT_CLAUDE_MODEL
+
+
+def llm_model(provider: str | None) -> str:
+    """The model chosen for a provider."""
+    return ollama_model() if provider == "ollama" else claude_model()
 
 
 def ollama_host() -> str:

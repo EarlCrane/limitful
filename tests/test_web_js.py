@@ -18,7 +18,7 @@ PAGE = Path(__file__).parents[1] / "src" / "limitful" / "web" / "index.html"
 BROWSER = {
     "alert", "atob", "btoa", "cancelAnimationFrame", "clearInterval", "clearTimeout", "confirm",
     "decodeURIComponent", "encodeURIComponent", "fetch", "getComputedStyle", "isFinite", "isNaN",
-    "matchMedia", "parseFloat", "parseInt", "queueMicrotask", "requestAnimationFrame",
+    "matchMedia", "parseFloat", "parseInt", "queueMicrotask", "requestAnimationFrame", "scrollBy",
     "setInterval", "setTimeout", "structuredClone",
     # Constructors and conversions, called without `new`.
     "Array", "BigInt", "Boolean", "Date", "Error", "Number", "Object", "String", "Symbol",

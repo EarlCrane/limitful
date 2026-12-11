@@ -3,6 +3,8 @@
 //
 //   node assets/promo/make_promo.mjs           the full walk-through, limitful-promo.mp4
 //   node assets/promo/make_promo.mjs --short   the 46-second launch cut, limitful-launch.mp4
+//   node assets/promo/make_promo.mjs --news    a half-minute on what a contributor added, limitful-news.mp4
+//   node assets/promo/make_promo.mjs --phone   the Lifelog on a phone and the phone app, limitful-phone.mp4
 //
 // Both have music under them (launch-music.ogg); the launch cut's opening cards are timed to its beat.
 // Needs node 22+, uv, ffmpeg and Google Chrome. Everything on screen is made up:
@@ -29,6 +31,8 @@ const port = Number(process.env.PROMO_PORT || 4811);
 const chromePort = Number(process.env.PROMO_CHROME_PORT || 9344);
 const chrome = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const SHORT = process.argv.includes("--short");
+const NEWS = process.argv.includes("--news");
+const PHONE = process.argv.includes("--phone");
 const WIDTH = 1280, HEIGHT = 720, SCALE = 1.5;  // filmed at 1920 x 1080; any narrower and the app's header wraps
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // The launch cut plays 1.25 times faster than it is filmed, over music at 117.5 beats a minute.
@@ -53,7 +57,7 @@ const stop = () => { for (const child of children) { try { child.kill(); } catch
 process.on("exit", stop);
 process.on("SIGINT", () => process.exit(1));
 
-const server = spawn("uv", ["run", "python", join(here, "pretend_server.py"), join(work, "data"), String(port), ...(SHORT ? ["ready"] : [])], {
+const server = spawn("uv", ["run", "python", join(here, "pretend_server.py"), join(work, "data"), String(port), ...(NEWS ? ["news"] : PHONE ? ["phone"] : SHORT ? ["ready"] : [])], {
   cwd: repo, env: { ...process.env, LIMITFUL_CONFIG: join(work, "config.json") }, stdio: ["ignore", "inherit", "inherit"],
 });
 children.push(server);
@@ -105,7 +109,7 @@ const logo = readFileSync(join(repo, "assets/wordmark-dark.svg"), "utf8").replac
 const overlay = `
 (() => {
   const build = () => {
-    if (window.__promo) return;
+    if (window.__promo || window.top !== window) return;  // not in the page shown inside the drawn phone
     document.documentElement.classList.toggle("promo-launch", __SHORT__);
     const style = document.createElement("style");
     style.textContent = \`
@@ -213,7 +217,7 @@ const lastCard = `<div>${lockup}<h1>Keep the pendant. Keep your recordings.</h1>
 // The opening cards, the same in both cuts: one line each, big.
 // The first one names Limitless with its own mark and shows the pendant, so nobody has to work out what this is about.
 const inline = (file, type) => `data:${type};base64,${readFileSync(join(here, file)).toString("base64")}`;
-const hook1 = `<div class="hook"><h1><span class="theirs"><img src="${inline("limitless-mark.svg", "image/svg+xml")}" alt="">Limitless</span><br>shuts down on<br>December 1.</h1>
+const hook1 = `<div class="hook"><h1><span class="theirs"><img src="${inline("limitless-mark.svg", "image/svg+xml")}" alt="">Limitless</span><br>shut down on<br>December 1.</h1>
   <img class="promo-pendant" src="${inline("limitless-pendant.webp", "image/webp")}" alt="The Limitless Pendant"></div>`;
 const hook2 = `<div><h1 class="gold">Your pendant doesn’t have to.</h1></div>`;
 // What this is, said once before the app appears.
@@ -225,6 +229,95 @@ const mineCard = `<div><h1>It runs on your computer.</h1><p>No account. No subsc
 const launchLast = `<div>${lockup}<h1>Keep the pendant. Keep your recordings.</h1>
   <p>Free and open source.</p><p class="where">github.com/andreibondarev/limitful</p>
   <small>The conversations in this video are made up and the voices are synthetic. Not affiliated with Limitless or Meta.</small></div>`;
+
+// The cut about what is new: who it is from, then thanks.
+const newsFirst = `<div><p class="intro">New in Limitful</p><h1>Four changes from @EarlCrane</h1>
+  <small>The conversations in this video are made up.</small></div>`;
+// The cut about the phone. A phone is drawn beside the words, and the real page runs inside it at a phone's width.
+const phoneFirst = `<div><p class="intro">New in Limitful</p><h1>Your Lifelog, in your pocket.</h1>
+  <small>The conversations in this video are made up.</small></div>`;
+const alsoCard = `<div><p class="intro">Also new</p>
+  <h1 style="font-size:46px;line-height:1.5">Ask knows your reminders.<br>Choose your Claude model.<br>Assistants can act for you, over MCP.</h1></div>`;
+const phoneLast = `<div>${lockup}<h1>Keep the pendant. Keep your recordings.</h1>
+  <p>Free and open source.</p><p class="where">github.com/andreibondarev/limitful</p>
+  <small>The conversations in this video are made up. The phone app is experimental and you build it yourself. Not affiliated with Limitless or Meta.</small></div>`;
+// The app's own bar and pendant sheet are native, so they cannot be filmed here: they are drawn to match mobile/App.tsx.
+const phoneStage = `
+(() => {
+  const style = document.createElement("style");
+  style.textContent = \`
+    #promo-stage { position: fixed; inset: 0; z-index: 100000; background: #13201a; opacity: 0; transition: opacity 0.4s; pointer-events: none;
+      font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; }
+    #promo-stage.on { opacity: 1; }
+    #promo-stage .pp-handset { position: absolute; left: 150px; top: 24px; width: 316px; height: 672px; border-radius: 48px; background: #05080a;
+      box-shadow: 0 30px 80px rgba(0,0,0,0.5), inset 0 0 0 2px #2a3530; }
+    #promo-stage .pp-screen { position: absolute; left: 10px; top: 10px; width: 390px; height: 859px; transform: scale(0.7590); transform-origin: 0 0;
+      border-radius: 50px; overflow: clip; background: #eef2ef; display: flex; flex-direction: column; }
+    #promo-stage .pp-top { height: 44px; flex: none; background: #eef2ef; display: flex; align-items: center; justify-content: center; }
+    #promo-stage .pp-top i { width: 104px; height: 28px; border-radius: 16px; background: #05080a; }
+    #promo-stage iframe { flex: 1; width: 390px; border: 0; background: #eef2ef; }
+    #promo-stage .pp-strip { flex: none; min-height: 56px; padding: 8px 16px 14px; display: flex; align-items: center; gap: 10px; background: #fff;
+      border-top: 1px solid #d5ddd8; }
+    #promo-stage .pp-strip .pp-dot { width: 10px; height: 10px; margin: 0 5px; border-radius: 50%; background: #0b6b58; }
+    #promo-stage .pp-strip .pp-dot.pp-busy { width: 16px; height: 16px; margin: 0 2px; background: none; border: 2.5px solid #0b6b58; border-right-color: transparent;
+      animation: promo-spin 0.8s linear infinite; }
+    @keyframes promo-spin { to { transform: rotate(360deg); } }
+    #promo-stage .pp-strip b { display: block; font: 500 15px/1.3 system-ui, sans-serif; color: #13201a; }
+    #promo-stage .pp-strip small { display: block; font: 400 13px/1.3 system-ui, sans-serif; color: #5e6e66; }
+    #promo-stage .pp-shade { position: absolute; inset: 0; background: rgba(0,0,0,0.4); opacity: 0; transition: opacity 0.35s; }
+    #promo-stage .pp-sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 18px 18px 0 0; padding: 20px 20px 30px;
+      transform: translateY(100%); transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); font: 400 16px/1.45 system-ui, sans-serif; color: #13201a; }
+    #promo-stage .pp-screen.pp-open .pp-shade { opacity: 1; }
+    #promo-stage .pp-screen.pp-open .pp-sheet { transform: none; }
+    #promo-stage .pp-sheet h3 { margin: 0 0 8px; font: 700 22px/1.2 system-ui, sans-serif; }
+    #promo-stage .pp-sheet p { margin: 0; color: #5e6e66; }
+    #promo-stage .pp-sheet p.pp-ink { color: #13201a; }
+    #promo-stage .pp-sheet .pp-go { margin: 14px 0; height: 48px; border-radius: 10px; background: #0b6b58; color: #fff; display: grid; place-items: center; font-weight: 600; font-size: 17px; }
+    #promo-stage .pp-sheet .pp-part { border-top: 1px solid #d5ddd8; padding-top: 12px; margin-top: 12px; display: flex; align-items: center; gap: 14px; }
+    #promo-stage .pp-sheet .pp-part > div { flex: 1; }
+    #promo-stage .pp-sheet .pp-part b { display: block; font-weight: 600; }
+    #promo-stage .pp-sheet .pp-part small { display: block; font-size: 14px; line-height: 1.4; color: #5e6e66; }
+    #promo-stage .pp-sheet .pp-sw { flex: none; width: 51px; height: 31px; border-radius: 16px; background: #0b6b58; position: relative; }
+    #promo-stage .pp-sheet .pp-sw::after { content: ""; position: absolute; right: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; }
+    #promo-stage .pp-words { position: absolute; left: 560px; right: 70px; top: 50%; transform: translateY(-50%); color: #eef2ef; transition: opacity 0.3s; }
+    #promo-stage .pp-words.pp-out { opacity: 0; }
+    #promo-stage .pp-words h1 { margin: 0 0 22px; font: 600 58px/1.08 "Avenir Next", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.03em; text-wrap: balance; }
+    #promo-stage .pp-words p { margin: 0; font: 400 26px/1.45 "Avenir Next", "Segoe UI", system-ui, sans-serif; color: #a9b8b0; text-wrap: pretty; }
+    #promo-stage .pp-words p em { font-style: normal; color: #f4c63a; }
+  \`;
+  document.head.append(style);
+  const stage = document.createElement("div");
+  stage.id = "promo-stage";
+  stage.innerHTML = '<div class="pp-handset"><div class="pp-screen"><div class="pp-top"><i></i></div><iframe title="The Lifelog on a phone"></iframe>'
+    + '<div class="pp-strip"><span class="pp-dot"></span><div><b></b><small></small></div></div><div class="pp-shade"></div>'
+    + '<div class="pp-sheet"><h3>Pendant</h3><p class="pp-ink">Pendant synced just now</p><p>Battery 81%</p><p>Room for 38.2 more hours</p>'
+    + '<div class="pp-go">Sync now</div>'
+    + '<div class="pp-part"><div><b>Tell me when syncing stops</b><small>A notification if nothing has come from the pendant for four hours, or it is nearly full. Never at night.</small></div><i class="pp-sw"></i></div>'
+    + '</div></div></div><div class="pp-words pp-out"><h1></h1><p></p></div>';
+  document.body.append(stage);
+  const q = (sel) => stage.querySelector(sel);
+  window.__phone = {
+    frame: q("iframe"),
+    doc: () => q("iframe").contentDocument,
+    open(url) { q("iframe").src = url; stage.classList.add("on"); },
+    say(head, body) {
+      const words = q(".pp-words");
+      words.classList.add("pp-out");
+      setTimeout(() => { q(".pp-words h1").textContent = head; q(".pp-words p").innerHTML = body; words.classList.remove("pp-out"); }, 300);
+    },
+    strip(busy, line, small) {
+      q(".pp-strip .pp-dot").classList.toggle("pp-busy", busy);
+      q(".pp-strip b").textContent = line;
+      q(".pp-strip small").textContent = small || "";
+      q(".pp-strip small").style.display = small ? "" : "none";
+    },
+    sheet(open) { q(".pp-screen").classList.toggle("pp-open", open); },
+  };
+  return true;
+})()`;
+const newsLast = `<div>${lockup}<h1>Thank you, @EarlCrane.</h1>
+  <p>Limitful is free and open source, and your changes are welcome too.</p><p class="where">github.com/andreibondarev/limitful</p>
+  <small>The conversations in this video are made up. Not affiliated with Limitless or Meta.</small></div>`;
 
 // --- directing: captions, pointing, clicking, typing --------------------------------
 const promo = (call) => run(`window.__promo.${call}`);
@@ -264,11 +357,14 @@ const scene = (name) => console.log(`${((Date.now() - began) / 1000).toFixed(1).
 await send("Page.enable");
 await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: SCALE, mobile: false });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
-await send("Page.addScriptToEvaluateOnNewDocument", { source: overlay.replace("__SHORT__", String(SHORT)).replace(JSON.stringify("__FIRST_CARD__"), JSON.stringify(hook1)) });
+await send("Page.addScriptToEvaluateOnNewDocument", { source: overlay.replace("__SHORT__", String(SHORT)).replace(JSON.stringify("__FIRST_CARD__"), JSON.stringify(NEWS ? newsFirst : PHONE ? phoneFirst : hook1)) });
 const yesterday = new Date(Date.now() - 86400000);
 const dayKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, "0")}-${String(yesterday.getDate()).padStart(2, "0")}`;
-await send("Page.navigate", { url: `http://127.0.0.1:${port}/${SHORT ? "#" + dayKey : ""}` });
-await until(SHORT ? "window.__promo && document.querySelector('.recap .headline')" : "window.__promo && document.querySelector('.welcome .way')");
+await send("Page.navigate", { url: `http://127.0.0.1:${port}/${NEWS ? "#settings/pendant" : SHORT || PHONE ? "#" + dayKey : ""}` });
+await until(NEWS ? "window.__promo && document.querySelector('.device')"
+  : PHONE ? "window.__promo && document.querySelector('.recap .headline')"
+  : SHORT ? "window.__promo && document.querySelector('.recap .headline')" : "window.__promo && document.querySelector('.welcome .way')");
+if (NEWS || PHONE) await run("document.getElementById('promo-card').classList.add('closing'); true");
 await document_fonts();
 async function document_fonts() { await run("document.fonts.ready.then(() => true)"); }
 
@@ -288,26 +384,165 @@ const opening = async () => {
   await sleep(5 * BEAT);
 };
 
+// The open conversation's switch from its notes to its transcript.
+const transcriptSide = "[...document.querySelectorAll('details.card[open] .viewbar button')].find((b) => b.textContent === 'Transcript')";
+
 // A caption belongs to the view it describes: it is taken down before the click that
 // leaves that view, and the next one goes up once the new view is showing.
-if (!SHORT) {
+if (NEWS) {
+scene("who it is from");
+await sleep(3400);
+
+scene("sync progress");
+await card(null);
+await click(button("Check pendant"));
+await until("[...document.querySelectorAll('.reading b')].some((b) => / h/.test(b.textContent))");
+await sleep(700);
+await click(button("Sync now"));
+await caption("A sync shows how it is going: how much, how fast, and how long is left");
+await until("document.getElementById('status').textContent.includes('pages')");
+await sleep(5200);
+await until("document.getElementById('status').textContent.includes('disconnected partway')", 30000);
+await caption("If the pendant drops off partway, what arrived is kept and the rest comes next time");
+await sleep(3400);
+
+scene("clear all suggestions");
+await caption(null);
+await click("document.getElementById('remind')");
+await until(button("Clear all suggestions"));
+await caption("Clear every suggested reminder at once; your to-do list is not touched");
+await sleep(900);
+await click(button("Clear all suggestions"), 1500);
+await click(button("Clear 4", { exact: true }));
+await until("!document.querySelector('.idea')");
+await sleep(1700);
+
+scene("ollama in settings");
+await caption(null);
+await run("location.hash = 'settings/summaries'; true");
+const ollama = "document.querySelector('input[name=provider][value=ollama]')";
+await until(ollama);
+await click(`${ollama}.closest('label')`);
+await caption("Use your own Ollama server, and choose which of its models writes");
+await until("document.querySelectorAll('#ollamaModel option').length > 1");
+await sleep(900);
+const at = await moveTo("document.getElementById('ollamaModel')");
+await promo(`ring(${at.x}, ${at.y})`);
+await run("ollamaModel.value = 'qwen3:14b'; ollamaModel.dispatchEvent(new Event('change', { bubbles: true })); true");
+await sleep(1100);
+await click(button("Save", { exact: true }));
+await until("document.getElementById('summariesNote')?.textContent.includes('saved')");
+await sleep(1100);
+
+scene("ask with ollama");
+await caption(null);
+await click("document.getElementById('ask')");
+await until("document.querySelector('.composer textarea')");
+await caption("And Ask answers with Ollama too, without leaving your computer");
+await click("document.querySelector('.composer textarea')");
+await type("What does Elena need before a pilot, and when does she decide?", 26);
+await sleep(250);
+await click("document.querySelector('.composer button[type=submit]')");
+await until("document.querySelectorAll('.answer a.cite').length >= 4 && document.querySelector('.working')?.hidden !== false", 30000);
+await sleep(2600);
+
+scene("thanks");
+await caption(null);
+await card(newsLast, "closing");
+await sleep(4200);
+} else if (PHONE) {
+scene("what it is about");
+await sleep(3000);
+
+scene("the new layout");
+await card(null);
+await caption("A new layout: every place is one click away");
+await sleep(1500);
+await click("document.getElementById('remind')", 900);
+await click("document.getElementById('ask')", 900);
+
+scene("phone access");
+await caption(null);
+await run("location.hash = 'settings/phone'; true");
+const access = "[...document.querySelectorAll('label.switch')].find((l) => l.offsetParent && l.textContent.includes('Let other devices'))";
+await until(access);
+await sleep(500);
+await caption("Switch on phone access, and point your phone's camera at the code");
+await click(`${access}.querySelector('input')`);
+await until("document.querySelector('.reach .qr')");
+await run("window.scrollBy({ top: 150, behavior: 'smooth' }); true");
+await sleep(2600);
+await caption("With Tailscale, the same code works at home and anywhere else");
+await sleep(3000);
+
+scene("the Lifelog on a phone");
+await caption(null);
+await run(phoneStage);
+const inPhone = (expression) => `(() => { const d = __phone.doc(); return ${expression}; })()`;
+await run(`__phone.strip(false, "Pendant synced just now", ""); __phone.open("/#${dayKey}"); __promo.hideCursor(); true`);
+await until(inPhone("d && d.querySelector('.recap .headline')"));
+await run(`__phone.say("The whole Lifelog, at phone size.", "Read, search and ask from the sofa, the train, or anywhere <em>Tailscale</em> reaches."); true`);
+await sleep(2800);
+const phoneTalk = "[...d.querySelectorAll('details.card summary')].find((s) => s.textContent.includes('Coffee with Elena'))";
+const bringUp = inPhone(`d.defaultView.scrollBy({ top: ${phoneTalk}.getBoundingClientRect().top - 12, behavior: "smooth" }), true`);
+await run(bringUp);
+await sleep(900);
+await run(inPhone(`${phoneTalk}.querySelector('h2').click(), true`));
+await until(inPhone(`${phoneTalk}.parentElement.open`));
+await sleep(600);
+await run(bringUp);
+await sleep(1500);
+await run(inPhone("[...d.querySelectorAll('details.card[open] .viewbar button')].find((b) => b.textContent === 'Transcript')?.click(), true"));
+await until(inPhone("d.querySelector('details.card[open] .say[role=button]')"));
+await run(`__phone.say("Listen back, wherever you are.", "Tap any line to hear it. The player rides along, and the lock screen gets its controls."); true`);
+await sleep(700);
+await run(inPhone("d.querySelector('details.card[open] .say[role=button]').click(), true"));
+await until(inPhone("!d.getElementById('player').hidden"));
+await sleep(3600);
+
+scene("the phone app");
+await run(inPhone("d.defaultView.audio.pause(), true"));
+await run(`__phone.say("And an app that syncs the pendant itself.", "It copies recordings off the pendant over Bluetooth wherever you are, even with the phone locked, and hands them to your computer. <em>Experimental.</em>"); true`);
+await run(`__phone.strip(true, "Looking for the pendant", ""); true`);
+await sleep(1500);
+for (const percent of [12, 31, 48, 67, 84, 96]) {
+  await run(`__phone.strip(true, "Copying from the pendant: ${percent}%", "${Math.round((100 - percent) * 0.4) + 1} min of audio on its way to the computer"); true`);
+  await sleep(520);
+}
+await run(`__phone.strip(false, "Pendant synced just now", ""); true`);
+await sleep(1700);
+
+scene("the pendant sheet");
+await run(`__phone.say("Battery and space, from your pocket.", "And a notification if syncing ever stops."); __phone.sheet(true); true`);
+await sleep(4000);
+
+scene("also new");
+await run(`__phone.say("", ""); true`);
+await sleep(350);
+await card(alsoCard, "closing");
+await sleep(4200);
+
+scene("closing card");
+await card(phoneLast, "closing");
+await sleep(4200);
+} else if (!SHORT) {
 scene("hook");
 await opening();
 
 scene("setup guide");
 await caption("The first time you open it, a setup guide gets you going", "side");
 await card(null);
-await sleep(2300);
+await sleep(1800);
 await click(button("Connect my pendant"));
-await caption("It says what to do before pairing, so no recording is lost", "side");
-await sleep(2300);
-await click(button("I've done these"));
+await caption("It says what to do before pairing", "side");
+await sleep(1700);
+await click(button("I've done this"));
 await caption("It finds your pendant over Bluetooth…", "side");
 await until(button("Pair it", { exact: true }));
 await sleep(700);
 await click(button("Pair it", { exact: true }));
 await caption("Pair by cable and keep what is on it, or with its button", "side");
-await sleep(2400);
+await sleep(2000);
 await click(button("Reset the pendant"));
 await caption("…one press-and-hold, and it is paired", "side");
 await sleep(900);
@@ -319,13 +554,13 @@ await caption("The first sync brings the audio in and turns it into text on your
 await sleep(700);
 await click(button("Sync now"));
 await until(button("Continue", { exact: true }), 30000);
-await sleep(1100);
+await sleep(800);
 await click(button("Continue", { exact: true }));
 await caption("Summaries are optional, and stay off until you choose", "side");
-await sleep(2000);
+await sleep(1600);
 await click(button("Skip", { exact: true }));
 await caption("After that it can start at login and keep syncing by itself", "side");
-await sleep(2100);
+await sleep(1700);
 await caption(null);
 await click(button("Open your Lifelog"));
 
@@ -335,12 +570,16 @@ await sleep(400);
 await click("document.getElementById('prev')");
 await until("document.querySelector('.recap .headline')");
 await caption("Your Lifelog: every day opens with a recap");
-await sleep(2900);
+await sleep(2400);
 const talk = "[...document.querySelectorAll('details.card summary')].find((s) => s.textContent.includes('Coffee with Elena'))";
 await click(`${talk}.querySelector('h2')`);
-await caption("Each conversation gets a title, a summary and its full transcript");
+await caption("Each conversation gets a title, notes, and the meeting it was on your calendar");
 await run(`window.scrollBy({ top: ${talk}.getBoundingClientRect().top - 190, behavior: "smooth" })`);
-await sleep(3000);
+await sleep(2600);
+await caption(null);
+await click(transcriptSide);
+await caption("…and its full transcript, with who said what");
+await sleep(1800);
 
 scene("search");
 await caption(null);
@@ -362,8 +601,17 @@ scene("reminders");
 await click("document.getElementById('remind')");
 await until("document.querySelector('.idea')");
 await caption("Reminders are picked out of what people said they would do");
-await sleep(1700);
-await click("document.querySelector('.idea .round.yes')", 1500);
+await sleep(1400);
+await click("document.querySelector('.idea .round.yes')", 1300);
+
+scene("people");
+await caption(null);
+await click("document.getElementById('who')");
+await until("document.querySelector('main details summary')");
+await caption("People: everyone you have named, and where each was heard");
+await sleep(600);
+await click(`[...document.querySelectorAll('main details summary')].find((s) => s.textContent.includes('Elena'))`);
+await sleep(1900);
 
 scene("settings");
 await caption(null);
@@ -372,11 +620,11 @@ await until("document.querySelector('.sections')");
 await caption("Check, sync and control the pendant from the app");
 await click(button("Check pendant"));
 await until("[...document.querySelectorAll('.reading b')].some((b) => b.textContent === 'nothing')");
-await sleep(1500);
+await sleep(1000);
 await caption(null);
 await click("document.querySelector('.sections button[data-pane=transcription]')");
 await caption("Private by default: audio stays on your computer unless you choose otherwise");
-await sleep(2800);
+await sleep(1800);
 
 scene("ask");
 // Ask needs Claude chosen. This is the scratch settings file; the answer comes from pretend_server.py.
@@ -391,18 +639,18 @@ await sleep(250);
 await click("document.querySelector('.composer button[type=submit]')");
 await until("document.querySelectorAll('.answer a.cite').length >= 4 && document.querySelector('.working')?.hidden !== false", 30000);
 await caption("Answers link to the lines they are based on");
-await sleep(2300);
+await sleep(1900);
 await caption(null);
 await click("document.querySelector('.answer a.cite')");
 await until("!document.getElementById('player').hidden && document.querySelector('.say.found, .say.on, .line.found, .line.on')");
 await caption("…and every link plays the moment it was said", "lift");
-await sleep(3300);
+await sleep(2900);
 if (await run("audio.paused")) console.warn("warning: playback had stopped by the end of the last scene; record again");
 
 scene("closing card");
 await caption(null);
 await card(lastCard, "closing");
-await sleep(4600);
+await sleep(4200);
 } else {
 scene("hook");
 await opening();
@@ -426,9 +674,12 @@ await caption("Every day, recapped");
 await sleep(2700);
 const talk = "[...document.querySelectorAll('details.card summary')].find((s) => s.textContent.includes('Coffee with Elena'))";
 await click(`${talk}.querySelector('h2')`);
-await caption("Every conversation, transcribed on your computer");
+await caption("Every conversation, with notes…");
 await run(`window.scrollBy({ top: ${talk}.getBoundingClientRect().top - 190, behavior: "smooth" })`);
-await sleep(2900);
+await sleep(1700);
+await click(transcriptSide);
+await caption("…transcribed on your computer");
+await sleep(1900);
 
 scene("search");
 await caption(null);
@@ -488,7 +739,7 @@ const length = (Date.now() - began) / 1000;
 await sleep(400);
 
 // --- the poster: the recap page with a play mark over it ----------------------------
-if (!SHORT) {
+if (!SHORT && !NEWS && !PHONE) {
 await run("audio.pause(); document.getElementById('player').hidden = true; __promo.hideCursor(); window.scrollTo(0, 0); true");
 await card(null);
 await sleep(700);
@@ -519,7 +770,7 @@ frames.forEach((frame, n) => {
 });
 list.push(`file '${frames[frames.length - 1].file}'`);
 writeFileSync(join(work, "frames.txt"), list.join("\n") + "\n");
-const out = join(here, SHORT ? "limitful-launch.mp4" : "limitful-promo.mp4");
+const out = join(here, NEWS ? "limitful-news.mp4" : PHONE ? "limitful-phone.mp4" : SHORT ? "limitful-launch.mp4" : "limitful-promo.mp4");
 // Music under both: the start of a CC0 track, levelled, fading out under the last card.
 const music = process.env.PROMO_SILENT ? null : join(here, "launch-music.ogg");
 const levelled = `loudnorm=I=-18:TP=-2:LRA=11,afade=t=in:d=0.25,afade=t=out:st=${Math.max(0, total - 2.2).toFixed(2)}:d=2.2`;
