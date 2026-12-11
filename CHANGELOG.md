@@ -77,6 +77,9 @@ To get them, pull and run `uv sync`. What is planned is in the
   on when it is in reach. You build it yourself, and it has been run on one
   iPhone with one pendant so far. See
   [The phone app](docs/guide.md#the-phone-app-experimental). ([@andreibondarev])
+- `limitful export` can write copies of every recording for another transcript
+  system: `--format wav` (or `mp3`, `ogg`), `--out DIR`, and `--since`/`--until`
+  to pick the days. The app's own audio is left as it is. ([@EarlCrane])
 
 ## 2026-12-10
 

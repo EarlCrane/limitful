@@ -1,0 +1,112 @@
+"""Portable export: copies of the recordings for another transcript system."""
+
+import wave
+from datetime import datetime
+
+from limitful.cli import main
+from limitful.convert import write_recording
+from limitful.protocol import FlashPage
+from limitful.recordings import add_recording, to_ogg
+from limitful.store import Store
+
+from test_web import _spoken_file
+from wire import flash_page, opus_frame
+
+
+def _page(index, ts, frames, session=7):
+    return FlashPage(index=index, session=session, seq=0, data=flash_page(ts, frames))
+
+
+def _real_ogg(folder, seconds=2):
+    """A decodable Ogg Opus recording, as the export would have written one."""
+    target = folder / "memo.ogg"
+    to_ogg(_spoken_file(folder, "20261114 093012.m4a", seconds=seconds), target)
+    return target
+
+
+def _two_days(tmp_path):
+    data = tmp_path / "data"
+    store = Store(data)
+    day1 = int(datetime(2026, 11, 13, 9, 0).timestamp() * 1000)
+    day2 = int(datetime(2026, 11, 14, 9, 30).timestamp() * 1000)
+    frames = [opus_frame(i) for i in range(50)]  # a second of audio, one page each
+    store.add_page(_page(1, day1, frames))
+    store.add_page(_page(2, day2, frames))
+    store.commit()
+    store.close()
+    return data
+
+
+def test_a_wav_copy_is_plain_pcm_the_transcript_systems_take(tmp_path):
+    target = tmp_path / "memo.wav"
+    write_recording(_real_ogg(tmp_path), target, "wav")
+    with wave.open(str(target)) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 48000)
+        assert w.getnframes() > 48000  # a two-second recording, not a stub
+
+
+def test_an_mp3_copy_is_an_mp3(tmp_path):
+    import av
+
+    target = tmp_path / "memo.mp3"
+    write_recording(_real_ogg(tmp_path), target, "mp3")
+    with av.open(str(target)) as f:
+        assert f.format.name == "mp3"
+
+
+def test_an_ogg_copy_is_the_file_itself(tmp_path):
+    ogg = _real_ogg(tmp_path)
+    target = tmp_path / "copy.ogg"
+    write_recording(ogg, target, "ogg")
+    assert target.read_bytes() == ogg.read_bytes()
+
+
+def test_copies_mode_writes_every_recording_under_its_own_day(tmp_path, capsys):
+    data = _two_days(tmp_path)
+    out = tmp_path / "out"
+    assert main(["export", "--data-dir", str(data), "--format", "ogg", "--out", str(out)]) == 0
+    got = sorted(p.relative_to(out).as_posix() for p in out.rglob("*.ogg"))
+    assert got == ["2026-11-13/09-00-00_1.ogg", "2026-11-14/09-30-00_2.ogg"]
+    assert "Wrote 2 OGG file(s)" in capsys.readouterr().out
+
+
+def test_copies_mode_filters_by_day(tmp_path):
+    data = _two_days(tmp_path)
+    later = tmp_path / "later"
+    assert main(["export", "--data-dir", str(data), "--format", "ogg", "--out", str(later),
+                 "--since", "2026-11-14"]) == 0
+    assert [p.name for p in later.rglob("*.ogg")] == ["09-30-00_2.ogg"]
+
+    through = tmp_path / "through"
+    assert main(["export", "--data-dir", str(data), "--format", "ogg", "--out", str(through),
+                 "--until", "2026-11-13"]) == 0
+    assert [p.name for p in through.rglob("*.ogg")] == ["09-00-00_1.ogg"]
+
+
+def test_copies_mode_writes_wav_of_a_recording_added_from_a_file(tmp_path, capsys):
+    data = tmp_path / "data"
+    store = Store(data)
+    source = _spoken_file(tmp_path, "20261114 093012.m4a", seconds=2)
+    add_recording(store, source, source.name)
+    store.close()
+
+    out = tmp_path / "out"
+    assert main(["export", "--data-dir", str(data), "--format", "wav", "--out", str(out)]) == 0
+    (wav,) = out.rglob("*.wav")
+    assert wav.parent.name == "2026-11-14"
+    with wave.open(str(wav)) as w:
+        assert w.getframerate() == 48000 and w.getnframes() > 48000
+    assert "Wrote 1 WAV file(s)" in capsys.readouterr().out
+
+
+def test_a_bad_day_is_refused(tmp_path):
+    data = tmp_path / "data"
+    Store(data).close()
+    assert main(["export", "--data-dir", str(data), "--since", "the day before"]) == 1
+
+
+def test_nothing_to_copy_says_so(tmp_path, capsys):
+    data = tmp_path / "data"
+    Store(data).close()
+    assert main(["export", "--data-dir", str(data), "--format", "wav"]) == 1
+    assert "No audio files to copy yet" in capsys.readouterr().err

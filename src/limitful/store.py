@@ -479,6 +479,20 @@ class Store:
         self.db.commit()
         return segments
 
+    def exported_segments(self, since_ms: int | None = None,
+                          until_ms: int | None = None) -> list[tuple[str, int, int]]:
+        """(path, start_ms, duration_ms) of every recording file, oldest first,
+        optionally only those beginning within [since_ms, until_ms)."""
+        sql = "SELECT path, start_ms, duration_ms FROM segments"
+        args: list = []
+        if since_ms is not None:
+            sql += " WHERE start_ms >= ?"
+            args.append(since_ms)
+        if until_ms is not None:
+            sql += " AND start_ms < ?" if since_ms is not None else " WHERE start_ms < ?"
+            args.append(until_ms)
+        return self.db.execute(sql + " ORDER BY start_ms", args).fetchall()
+
     def forget_transcriptions(self) -> None:
         """Mark recordings from the pendant as not transcribed, so the next run redoes them.
 
