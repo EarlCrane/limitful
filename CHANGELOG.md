@@ -18,6 +18,9 @@ To get them, pull and run `uv sync`. What is planned is in the
   search box is gone. ([@andreibondarev])
 - Settings, Phone shows a QR code for the address, so the phone's camera can
   open it without typing. ([@andreibondarev])
+- While a conversation plays, the phone's lock screen and Control Centre show
+  its title, date and the Limitful icon, and their play, pause, skip and
+  scrub controls work on the whole conversation. ([@andreibondarev])
 
 ## 2026-12-10
 

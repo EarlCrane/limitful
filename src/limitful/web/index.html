@@ -3132,11 +3132,35 @@ function cue(path, time, start) {
   // Otherwise the file is still loading, and the listener already waiting takes the newest request.
 }
 
+/* What a phone's lock screen, Control Centre and headphones show while a conversation plays,
+   and what their buttons do. Without it they show a blank tile and scrub one file, not the conversation. */
+const media = "mediaSession" in navigator && window.MediaMetadata ? navigator.mediaSession : null;
+
+function announce(u, g) {
+  if (!media) return;
+  const began = new Date(g ? g.start : u.start);
+  media.metadata = new MediaMetadata({
+    title: g?.title || `Recording at ${clock.format(began)}`,
+    artist: `${thisYearDay.format(began)}, ${clock.format(began)}`,
+    album: "Lifelog",
+    artwork: [192, 512].map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png" })),
+  });
+}
+
+if (media) {
+  const on = (action, does) => { try { media.setActionHandler(action, does); } catch { /* this browser has no such button */ } };
+  on("play", () => audio.play().catch(() => {}));
+  on("pause", () => audio.pause());
+  on("seekbackward", (e) => { if (track) jumpTo(position() - (e.seekOffset || 10)); });
+  on("seekforward", (e) => { if (track) jumpTo(position() + (e.seekOffset || 10)); });
+  on("seekto", (e) => { if (track && Number.isFinite(e.seekTime)) jumpTo(e.seekTime); });
+}
+
 function play(u) {
   if (!u.audio) return;  // imported line with no recording
   playing = u;
   const g = groups.find((x) => x.own.some((v) => v.id === u.id));
-  if (!track || track.key !== (g ? g.key : `u${u.id}`)) track = buildTrack(u);
+  if (!track || track.key !== (g ? g.key : `u${u.id}`)) { track = buildTrack(u); announce(u, g); }
   track.at = Math.max(0, track.pieces.findIndex((p) => p.audio === u.audio));
   cue(u.audio, u.offset / 1000, true);
   markPlaying();
@@ -3169,7 +3193,7 @@ function advance() {
   }
   // Only carry on into the next line while the day being played is still the one on screen.
   const next = track.day === day ? lines.find((u) => u.audio && u.start > track.last.start) : null;
-  if (next) play(next); else { playing = null; track = null; markPlaying(); }
+  if (next) play(next); else { playing = null; track = null; markPlaying(); if (media) media.metadata = null; }
 }
 
 /* The amber line on the strip showing where playback is in the day. */
@@ -3214,6 +3238,11 @@ function showPosition() {
   seek.value = at;
   $("at").textContent = stamp(at);
   seek.setAttribute("aria-valuetext", `${stamp(at)} of ${stamp(track.total)}`);
+  // The lock screen's own scrubber covers the conversation too, not the one file being played.
+  if (media?.setPositionState && track.total > 0) {
+    try { media.setPositionState({ duration: track.total, position: Math.min(at, track.total), playbackRate: audio.playbackRate || 1 }); }
+    catch { /* a position the browser will not take; its own guess stands */ }
+  }
 }
 
 audio.addEventListener("timeupdate", () => {
