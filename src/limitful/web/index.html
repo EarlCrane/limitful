@@ -811,10 +811,13 @@
   #player :focus-visible { outline-color: var(--on-player); }
   #player[hidden] { display: none; }
   #toggle {
-    border: 0; border-radius: 999px; padding: 0.4rem 1rem; cursor: pointer;
-    background: var(--mark); color: var(--mark-ink); font-weight: 600;
-    min-width: 5.2rem;
+    border: 0; border-radius: 999px; padding: 0; cursor: pointer;
+    background: var(--mark); color: var(--mark-ink);
+    width: 2.5rem; height: 2.5rem; flex: none; display: grid; place-items: center;
   }
+  #toggle svg { fill: currentColor; display: block; }
+  #toggle .play, #toggle.paused .pause { display: none; }
+  #toggle.paused .play { display: inline; }
   #now { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--voice); font-size: 1.05rem; }
   #now time { font-family: var(--chrome); font-size: 0.82rem; opacity: 0.75; margin-right: 0.6rem; font-variant-numeric: tabular-nums; }
 
@@ -831,7 +834,8 @@
     #back { grid-area: back; justify-self: end; }
     #toggle { grid-area: toggle; justify-self: center; }
     #ahead { grid-area: ahead; justify-self: start; }
-    #toggle, .skip { min-height: 44px; min-width: 64px; }
+    .skip { min-height: 44px; min-width: 64px; }
+    #toggle { width: 44px; height: 44px; }
   }
 
   @media (max-width: 560px) {
@@ -934,7 +938,7 @@
 <div id="player" hidden>
   <div id="now"></div>
   <div id="transport">
-    <button id="toggle">Pause</button>
+    <button id="toggle" aria-label="Pause" title="Pause"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path class="play" d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8A.8.8 0 0 0 8 5.2z"/><path class="pause" d="M6.5 5h3.2a.8.8 0 0 1 .8.8v12.4a.8.8 0 0 1-.8.8H6.5a.8.8 0 0 1-.8-.8V5.8a.8.8 0 0 1 .8-.8zm7.8 0h3.2a.8.8 0 0 1 .8.8v12.4a.8.8 0 0 1-.8.8h-3.2a.8.8 0 0 1-.8-.8V5.8a.8.8 0 0 1 .8-.8z"/></svg></button>
     <button class="skip" id="back" aria-label="Back 10 seconds">−10 s</button>
     <button class="skip" id="ahead" aria-label="Forward 10 seconds">+10 s</button>
     <span id="at">0:00</span>
@@ -3208,8 +3212,14 @@ audio.addEventListener("timeupdate", () => {
 });
 audio.addEventListener("seeked", showPosition);
 audio.addEventListener("ended", () => { if (track) advance(); });
-audio.addEventListener("play", () => { $("toggle").textContent = "Pause"; });
-audio.addEventListener("pause", () => { $("toggle").textContent = "Play"; });
+const showToggle = () => {
+  const does = audio.paused ? "Play" : "Pause";
+  $("toggle").classList.toggle("paused", audio.paused);
+  $("toggle").title = does;
+  $("toggle").setAttribute("aria-label", does);
+};
+audio.addEventListener("play", showToggle);
+audio.addEventListener("pause", showToggle);
 audio.addEventListener("error", () => {
   if (!playing) return;
   $("now").textContent = "This recording could not be played. Chrome and Firefox play these files; older Safari does not.";
