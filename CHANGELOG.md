@@ -32,8 +32,10 @@ To get them, pull and run `uv sync`. What is planned is in the
   its title, date and the Limitful icon, and their play, pause, skip and
   scrub controls work on the whole conversation. ([@andreibondarev])
 - Once the phone app hands recordings over, the computer stops trying to sync
-  the pendant by itself, and Settings says the phone has it. Sync now and
-  Check pendant still try from the computer. ([@andreibondarev])
+  the pendant by itself. Settings says the phone has it and puts away Sync
+  now, Check pendant and the light, which only work from a paired computer.
+  Pair the pendant with the computer again to get them back.
+  ([@andreibondarev])
 - The computer also stops trying by itself once the pendant refuses it, as it
   does after being unpaired, so it no longer keeps asking to pair.
   ([@andreibondarev])

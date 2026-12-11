@@ -3725,9 +3725,13 @@ async function showSettings() {
     room.value.textContent = known ? `${Math.round(p.hours_free)} h` : "–";
     meter.hidden = !known;
     used.style.width = known && p.total_pages ? `${Math.max(1, 100 * (1 - p.free_pages / p.total_pages))}%` : "0";
-    if (p.on_phone && !known) {
+    // With the phone app syncing it, this computer cannot reach the pendant: say so, and put away what cannot work.
+    const away = Boolean(p.on_phone) && !known;
+    for (const control of [sync, check]) control.style.display = away ? "none" : "";
+    light.disabled = away;
+    if (away) {
       about.classList.remove("failed");
-      about.textContent = `The phone app is syncing the pendant; it last handed recordings over ${new Date(p.on_phone).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}. This computer has stopped trying by itself. Sync now or Check pendant still try from here.`;
+      about.textContent = `The phone app has the pendant. It last handed recordings over ${new Date(p.on_phone).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}. Its battery, space and Sync now are in the phone app: tap the bar at the bottom. The light cannot be changed from here. To use the pendant with this computer again, pair it here (Pairing, below).`;
       return;
     }
     if (p.refused && !known && !p.error) {
