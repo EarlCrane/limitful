@@ -62,9 +62,18 @@ def test_it_is_off_until_a_passcode_is_chosen_and_it_is_switched_on(sites):
     assert status == 400 and b"passcode first" in body
     assert call(local, "/api/phone", JSON, b'{"passcode": "short"}')[0] == 400
     open_up(local)
-    assert json.loads(call(local, "/api/phone")[2])["port"]
+    state = json.loads(call(local, "/api/phone")[2])
+    assert state["port"]
+    if state["address"]:  # a machine with no network has no address to show
+        assert state["address"].endswith(f":{state['port']}")
+        assert len(state["qr"]) >= 21 and all(len(row) == len(state["qr"]) and set(row) <= {"0", "1"} for row in state["qr"])
     saved = config.load()["phone"]
     assert "correct horse" not in json.dumps(saved)  # only a salted hash is kept
+
+
+def test_the_qr_code_says_the_address():
+    rows = phone.qr("http://192.168.1.20:4748")
+    assert len(rows) == 25 and rows[0].startswith("1111111") and rows[1].startswith("1000001")  # a finder corner
 
 
 def test_another_device_sees_only_the_sign_in_page_until_it_signs_in(sites):

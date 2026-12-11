@@ -163,6 +163,9 @@
     border: 1px solid var(--rule); border-radius: 5px; padding: 0 0.35rem; white-space: nowrap;
   }
   #search:not(:placeholder-shown) + kbd { display: none; }
+  .setup .reach { display: flex; flex-wrap: wrap; align-items: center; gap: 1.2rem; margin: 1rem 0; }
+  .setup .reach .qr { width: 9.5rem; height: 9.5rem; flex: none; border-radius: 8px; }
+  .setup .reach p { flex: 1 1 14rem; margin: 0; }
   /* On a touch screen there is no keyboard shortcut to show, and small buttons need room for a finger. */
   @media (pointer: coarse) {
     #findbox kbd { display: none; }
@@ -1709,6 +1712,16 @@ function recordingsPanel() {
 
 /* A switch for starting at login and syncing without a terminal. Fills itself in once loaded. */
 /* Settings, Phone: let another device open the Lifelog, behind a passcode. Only this computer can change it. */
+// A QR code from rows of "1" and "0". Always dark on white, with the blank border scanners need.
+function qrCode(rows, label) {
+  const n = rows.length, edge = 4;
+  let d = "";
+  rows.forEach((row, y) => { for (let x = 0; x < n; x++) if (row[x] === "1") d += `M${x + edge} ${y + edge}h1v1h-1z`; });
+  const svg = svgEl("svg", { viewBox: `0 0 ${n + 2 * edge} ${n + 2 * edge}`, role: "img", "aria-label": label, class: "qr", "shape-rendering": "crispEdges" });
+  svg.append(svgEl("rect", { width: "100%", height: "100%", fill: "#fff" }), svgEl("path", { d, fill: "#000" }));
+  return svg;
+}
+
 function phonePanel(onChange) {
   const box = el("div", {});
   const tell = el("p", { className: "note", role: "status" });
@@ -1743,9 +1756,12 @@ function phonePanel(onChange) {
       const out = el("button", { className: "pill", textContent: "Sign out every device" });
       out.addEventListener("click", () => act(out, { sign_out: true }, () => "Every device is signed out."));
       parts.push(
-        el("p", {}, "On your phone, on the same Wi-Fi, open ",
-          p.address ? el("b", { textContent: p.address }) : `this computer's address, port ${p.port}`,
-          ". To keep it like an app, use Add to Home Screen in the browser's share or main menu."),
+        el("div", { className: "reach" },
+          ...(p.qr ? [qrCode(p.qr, `QR code for ${p.address}`)] : []),
+          el("p", {}, p.qr ? "On your phone, on the same Wi-Fi, point the camera at this code, or open " : "On your phone, on the same Wi-Fi, open ",
+            p.address ? el("b", { textContent: p.address }) : `this computer's address, port ${p.port}`,
+            ". To keep it like an app, use Add to Home Screen in the browser's share or main menu.")),
+        el("p", { className: "note", textContent: "If the phone shows nothing: check it is on the same Wi-Fi as this computer and not on mobile data, that this computer's firewall lets Python accept incoming connections, and that no VPN is on at either end." }),
         el("p", { className: "note", textContent: `${p.signed_in === 1 ? "1 device is" : `${p.signed_in} devices are`} signed in. A device stays signed in for 30 days.` }),
         el("div", { className: "row" }, out));
     }

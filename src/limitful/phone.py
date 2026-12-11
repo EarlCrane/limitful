@@ -130,6 +130,13 @@ def session_ok(token: str | None) -> bool:
     return any(hmac.compare_digest(s["hash"], wanted) for s in _live(_saved().get("sessions")))
 
 
+def qr(text: str) -> list[str]:
+    """A QR code for `text`, as rows of "1" (dark) and "0", without the quiet border."""
+    import segno
+
+    return ["".join("1" if dark else "0" for dark in row) for row in segno.make(text, error="m", micro=False).matrix]
+
+
 def address() -> str | None:
     """This computer's address on the local network, as best it can be told."""
     probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

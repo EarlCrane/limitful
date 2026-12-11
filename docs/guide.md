@@ -358,7 +358,8 @@ Limitful. The phone only reads and plays.
    characters and save it.
 2. Switch on **Let other devices open the Lifelog**. The page shows an address
    such as `http://192.168.1.20:4748`.
-3. On the phone, on the same Wi-Fi, open that address and enter the passcode.
+3. On the phone, on the same Wi-Fi, point the camera at the QR code on that
+   page, or type the address, and enter the passcode.
 4. To keep it like an app, use Add to Home Screen in the browser's share menu
    (Safari) or main menu (Chrome).
 
@@ -379,6 +380,19 @@ What to know before switching it on:
 - The address uses the port one above the Lifelog's own (4748 for the usual
   4747). If your computer's address on the network changes, so does the
   address to open.
+
+If the phone shows nothing, or keeps loading:
+
+- The phone must be on the same Wi-Fi as the computer, not on mobile data.
+  Guest networks, and some routers' "client isolation", keep devices apart.
+- The computer's firewall must let Python accept incoming connections. On
+  macOS, System Settings, Network, Firewall, Options: allow the `python` entry,
+  or answer Allow when macOS asks as you switch phone access on.
+- A VPN on the computer can make Settings show an address the phone cannot
+  reach. Turn it off, or use the computer's Wi-Fi address from its network
+  settings with the same port.
+- From the computer itself, `http://localhost:4748` should show the sign-in
+  page. If it does not, phone access is not running.
 
 Away from home, a private network such as Tailscale reaches the same address
 without opening anything to the internet, and encrypts the connection. Do not

@@ -16,6 +16,8 @@ To get them, pull and run `uv sync`. What is planned is in the
   trust. See [On your phone](docs/guide.md#on-your-phone). ([@andreibondarev])
 - On touch screens, small buttons are larger and the keyboard hint in the
   search box is gone. ([@andreibondarev])
+- Settings, Phone shows a QR code for the address, so the phone's camera can
+  open it without typing. ([@andreibondarev])
 
 ## 2026-12-10
 

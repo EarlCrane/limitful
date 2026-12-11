@@ -150,10 +150,12 @@ class Library:
     def phone(self) -> dict:
         """Where phone access stands, for Settings."""
         host, server = phone_mod.address(), self._phone_server
+        address = f"http://{host}:{server.server_port}" if host and server else None
         return {
             "on": phone_mod.enabled(), "has_passcode": phone_mod.has_passcode(),
             "signed_in": phone_mod.signed_in(), "min_passcode": phone_mod.MIN_PASSCODE,
-            "address": f"http://{host}:{server.server_port}" if host and server else None,
+            "address": address,
+            "qr": phone_mod.qr(address) if address else None,  # the address, for the phone's camera
             "port": server.server_port if server else None,
             "error": self._phone_error,
         }
