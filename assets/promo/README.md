@@ -10,6 +10,11 @@ pendant being checked and the app's best moments, with no setup guide, over the
 same music. A short exchange between two people is played aloud in it. Make it again with
 `node assets/promo/make_promo.mjs --short`.
 
+`limitful-news.mp4` is a 40-second cut about what one contributor added: sync progress, a sync
+that carries on after the pendant drops off, clearing suggested reminders, and Ollama in Settings
+and Ask. Make it again with `node assets/promo/make_promo.mjs --news`; for another round of
+changes, rewrite its cards and scenes.
+
 Everything in it is made up. The conversations are the ones `limitful demo`
 writes, two days at a trade show spent meeting possible customers, and `pretend_server.py` stands in for the pendant, the speech model
 download and Ask, and gives one conversation notes and a calendar event, so making the video touches no real pendant, sends nothing to

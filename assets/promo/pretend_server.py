@@ -8,6 +8,8 @@ are all replaced with stand-ins, and the conversations are the ones
     python pretend_server.py <empty data folder> <port> [ready]
 
 With `ready`, the conversations are there from the start and the setup guide never opens.
+With `news`, for the cut about what is new, they are there too, the pendant has audio waiting,
+a sync shows its progress and ends with the pendant dropping off, and a pretend Ollama has models.
 """
 
 from __future__ import annotations
@@ -23,7 +25,9 @@ from pathlib import Path
 
 from limitful import ask, autostart, client, demo, digest, speech_model, transcribe, usb, watch
 from limitful.events import Event
+from limitful.protocol import PAGE_SECONDS
 from limitful.store import Store
+from limitful.transfer import TransferProgress
 from limitful.web import make_server
 
 DATA_DIR = Path(sys.argv[1]).resolve()
@@ -167,10 +171,51 @@ digest.make_summarizer = lambda *args, **kwargs: None
 demo.present = lambda data_dir: False  # the video says the conversations are made up on its own cards
 ask.answer = answer
 
-if sys.argv[3:] == ["ready"]:
+# --- what is new: a sync that shows how it is going and is cut short, and a pretend Ollama ---
+
+NEWS_PAGES, NEWS_ARRIVE, NEWS_PAGE_BYTES, NEWS_SECONDS = 5200, 3900, 1480, 7.0
+
+
+async def read_state_waiting(timeout: float = 8.0) -> dict:
+    await asyncio.sleep(1.0)
+    return {"battery": 81, "pages": NEWS_PAGES, "free_pages": 90032, "total_pages": 95232,
+            "minutes_waiting": NEWS_PAGES * PAGE_SECONDS / 60, "hours_free": 36.1}
+
+
+async def run_cycle_news(store, ack, get_transcriber, get_embedder, summarizer, on_stage=lambda stage: None,
+                         on_transfer=lambda progress: None, **kwargs):
+    """The numbers a real download reports, at a made-up steady rate; the link drops three quarters in."""
+    on_stage("Downloading from the pendant")
+    per_s = 31.0  # pages a second, about what Bluetooth manages
+    began = time.time()
+    while (elapsed := time.time() - began) < NEWS_SECONDS:
+        done = int(NEWS_ARRIVE * elapsed / NEWS_SECONDS)
+        on_transfer(TransferProgress(done, NEWS_PAGES, done * NEWS_PAGE_BYTES, done / per_s,
+                                     per_s * NEWS_PAGE_BYTES if done else None, per_s if done else None))
+        await asyncio.sleep(0.2)
+    return watch.CycleResult(found=True, pages_new=NEWS_ARRIVE, audio_files=3, lines=212, cut_short=True)
+
+
+def more_suggestions() -> None:
+    """Two more of the made-up reminders go back to being suggestions, so there are four to clear."""
+    store = Store(DATA_DIR)
+    try:
+        store.db.execute("UPDATE reminders SET status = 'suggested' WHERE status = 'done' OR text LIKE '%Hiro%'")
+        store.db.commit()
+    finally:
+        store.close()
+
+
+mode = sys.argv[3] if sys.argv[3:] else ""
+if mode in ("ready", "news"):
     demo.build(DATA_DIR)
     add_stand_in_audio()
     state.update(paired=True, model_ready=True)
+if mode == "news":
+    more_suggestions()
+    client.read_state = read_state_waiting
+    watch.run_cycle = run_cycle_news
+    digest.ollama_models = lambda host=None: ["gemma3:12b", "llama3.1:latest", "qwen3:14b"]
 
 server = make_server(DATA_DIR, PORT)
 print(f"pretend Lifelog on http://127.0.0.1:{PORT}", flush=True)

@@ -7,6 +7,11 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-11
 
+- A new layout. The places (Lifelog, Ask, People, Reminders and Settings) are
+  listed down the left, or as tabs on a narrow screen, and the top of the page
+  holds the day, its calendar and search. ([@andreibondarev])
+- The player's play and pause are icons, and the line it shows opens that line
+  in its conversation. ([@andreibondarev])
 - Open the Lifelog on your phone. Settings has a **Phone** section: choose a
   passcode, switch it on, and open the address it shows from a phone on the
   same Wi-Fi. Use Add to Home Screen to keep it like an app. It is off until
