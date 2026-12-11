@@ -6,7 +6,7 @@ import argparse
 import asyncio
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 import zipfile
 import time
 from pathlib import Path
@@ -273,9 +273,66 @@ async def _cmd_sync(args) -> int:
 async def _cmd_export(args) -> int:
     store = Store(args.data_dir)
     try:
+        if args.format or args.out or args.since or args.until:
+            return _export_copies(store, args)
         _print_segments(store.export_audio())
     finally:
         store.close()
+    return 0
+
+
+def _export_day(text: str, flag: str, through: bool = False) -> int:
+    """The ms at the start of a day — or, with `through`, the ms after its last."""
+    try:
+        day = datetime.strptime(text, "%Y-%m-%d")
+    except ValueError:
+        raise PendantError(f"{flag} takes a date such as 2026-11-01") from None
+    if through:
+        day += timedelta(days=1)
+    return int(day.timestamp() * 1000)
+
+
+def _export_copies(store: Store, args) -> int:
+    """Write copies of every recording, in a format another transcript system takes.
+
+    The app's own audio is left as it is: this reads the recording files and
+    writes them elsewhere, under their own `<date>/<time>_<page>` names.
+    """
+    from .convert import write_recording
+
+    fmt = args.format or "wav"
+    out = args.out or store.data_dir / "export"
+    since = _export_day(args.since, "--since") if args.since else None
+    until = _export_day(args.until, "--until", through=True) if args.until else None
+    store.export_audio()  # everything downloaded becomes a recording file first
+    written = failed = missing = 0
+    total_ms = 0
+    for path, _start, duration_ms in store.exported_segments(since, until):
+        source = store.data_dir / path
+        if not source.exists():
+            missing += 1
+            continue
+        parts = Path(path).parts
+        rel = Path(*parts[1:]) if parts and parts[0] == "audio" else Path(path)
+        target = out / rel.with_suffix(f".{fmt}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            write_recording(source, target, fmt)
+        except ValueError as err:
+            failed += 1
+            print(f"  skipped {path}: {err}", file=sys.stderr)
+            continue
+        written += 1
+        total_ms += duration_ms
+    if not written:
+        print("No recordings to copy for those days." if since or until else "No audio files to copy yet.",
+              file=sys.stderr)
+        return 1
+    print(f"Wrote {written} {fmt.upper()} file(s), {total_ms / 3_600_000:.1f} h of audio, to {out}.")
+    if failed:
+        print(f"{failed} recording(s) could not be written, said above.", file=sys.stderr)
+    if missing:
+        print(f"{missing} recording(s) had no audio file on disk and were skipped.", file=sys.stderr)
     return 0
 
 
@@ -935,8 +992,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-export", action="store_true", help="skip writing audio files")
     p.set_defaults(func=_cmd_sync)
 
-    p = sub.add_parser("export", help="write downloaded pages as Ogg Opus files")
+    p = sub.add_parser("export",
+                       help="write downloaded pages as Ogg Opus files, or copies for another transcript system")
     data_args(p)
+    p.add_argument("--format", choices=("wav", "mp3", "ogg"),
+                   help="copies mode (any of --out, --since, --until): write every recording in this format, "
+                        "default wav")
+    p.add_argument("--out", type=Path, metavar="DIR",
+                   help="copies mode: where the copies go (default: <data dir>/export)")
+    p.add_argument("--since", metavar="YYYY-MM-DD", help="copies mode: only recordings from this day on")
+    p.add_argument("--until", metavar="YYYY-MM-DD", help="copies mode: only recordings through this day")
     p.set_defaults(func=_cmd_export)
 
     p = sub.add_parser("transcribe", help="turn downloaded audio into text (locally, unless Deepgram is chosen)")
