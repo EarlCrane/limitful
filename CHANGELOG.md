@@ -34,6 +34,9 @@ To get them, pull and run `uv sync`. What is planned is in the
 - Once the phone app hands recordings over, the computer stops trying to sync
   the pendant by itself, and Settings says the phone has it. Sync now and
   Check pendant still try from the computer. ([@andreibondarev])
+- The computer also stops trying by itself once the pendant refuses it, as it
+  does after being unpaired, so it no longer keeps asking to pair.
+  ([@andreibondarev])
 - A sync that fails says so in one line, with what to try folded under it.
   ([@andreibondarev])
 - Experimental: a phone app, in `mobile/`, that copies recordings off the

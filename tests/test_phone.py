@@ -220,3 +220,26 @@ def test_once_the_phone_hands_over_pages_syncing_by_itself_leaves_the_pendant_al
     library._pendant_is_ours()  # what a sync or a check that gets through does
     library._sync_job(quiet=True)
     assert tried == [True, False, True]
+
+
+def test_a_pendant_that_refuses_this_computer_is_not_tried_again_by_itself(tmp_path):
+    from limitful.web import Library
+
+    library = Library(tmp_path)
+    tried = []
+
+    def refuse(quiet=False):
+        tried.append(quiet)
+        raise RuntimeError("the pendant kept dropping the connection. Check it is nearby")
+
+    library._pendant_sync = refuse
+    library._voice_memos_step = lambda: None
+    library.refresh_calendar = lambda every_s=0: {}
+    library._sync_job(quiet=True)
+    assert library.pendant()["refused"] and "dropping" in library.job["error"]
+    library._sync_job(quiet=True)
+    assert tried == [True]  # by itself: not tried again
+    library._sync_job()
+    assert tried == [True, False]  # asked for: tried
+    library._pendant_is_ours()
+    assert not library.pendant()["refused"]

@@ -287,6 +287,16 @@ class Library:
 
     def _pendant_is_ours(self) -> None:
         self._phone_mark().unlink(missing_ok=True)
+        self._refused_mark().unlink(missing_ok=True)
+
+    # The same for a pendant that refuses this computer: it was unpaired, or paired elsewhere.
+    # Each further try by itself would only fail again, and can make the computer ask to pair.
+
+    def _refused_mark(self) -> Path:
+        return self.data_dir / "pendant-refused"
+
+    def pendant_refused(self) -> bool:
+        return self._refused_mark().exists()
 
     def pendant_on_phone(self) -> int | None:
         """When the phone app last handed over pages (ms), if it is the one syncing the pendant."""
@@ -663,7 +673,7 @@ class Library:
         """What was last learned about the pendant, without touching the radio."""
         return dict(self._pendant, brightness=config.load().get("led_brightness"),
                     advice=pendant_advice(self._pendant.get("error")),
-                    on_phone=self.pendant_on_phone(),
+                    on_phone=self.pendant_on_phone(), refused=self.pendant_refused(),
                     paused_since=self._with_store(lambda store: store.paused_since()))
 
     def read_usb(self) -> dict:
@@ -834,9 +844,14 @@ class Library:
         try:
             try:
                 # Syncing by itself leaves the pendant alone while the phone app has it.
-                if not memos_only and not (quiet and self.pendant_on_phone()):
+                if not memos_only and not (quiet and (self.pendant_on_phone() or self.pendant_refused())):
                     self._pendant_sync(quiet)
             except Exception as err:  # shown in the page, and kept in the log
+                if any(sign in str(err).lower() for sign in ("dropping the connection", "not paired")):
+                    try:
+                        self._refused_mark().touch()
+                    except OSError:
+                        pass
                 self.job["error"] = f"Sync stopped: {err}"
                 print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  sync stopped: {err!r}", flush=True)
                 self.job["note"] = None

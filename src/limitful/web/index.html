@@ -3730,6 +3730,10 @@ async function showSettings() {
       about.textContent = `The phone app is syncing the pendant; it last handed recordings over ${new Date(p.on_phone).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}. This computer has stopped trying by itself. Sync now or Check pendant still try from here.`;
       return;
     }
+    if (p.refused && !known && !p.error) {
+      about.textContent = "The pendant refused this computer: it was unpaired, or is paired with something else. This computer has stopped trying by itself. Sync now, Check pendant or pairing try again.";
+      return;
+    }
     if (!p.checked) { about.textContent = "Not checked yet. Checking takes a few seconds over Bluetooth."; return; }
     const ago = Math.max(0, Math.round((Date.now() - p.checked) / 60000));
     const when = ago < 1 ? "just now" : `${ago} min ago`;
