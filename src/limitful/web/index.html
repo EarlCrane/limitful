@@ -721,22 +721,25 @@
   button .icon { margin-right: 0.4rem; vertical-align: -0.2em; }
   .setup h2 .icon { color: var(--accent); }
   .device {
-    display: grid; grid-template-columns: auto 1fr; gap: 1.6rem; align-items: center;
+    display: grid; grid-template-columns: auto 1fr; gap: 1.1rem 1.6rem; align-items: center;
     margin: 0 0 0.4rem; padding: 1.2rem 1.4rem; border: 1px solid var(--rule); border-radius: 16px;
     background: color-mix(in srgb, var(--accent) 5%, transparent);
   }
+  .device > .row, .device > .note, .device > .wired, .device > .hold { grid-column: 1 / -1; margin: 0; }
+  .wired[hidden] { display: none; }
   .wired { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 1.4rem; margin: 0.8rem 0 0; padding-top: 0.8rem; border-top: 1px solid var(--rule); font-size: 0.9rem; color: var(--muted); }
   .wired .icon { align-self: center; color: var(--accent); margin: 0 -0.9rem 0 0; }
   .wired > span:first-of-type { color: var(--accent); font-weight: 600; }
   .wired small { margin-right: 0.4rem; }
   .wired b { color: var(--ink); font-weight: 600; }
-  .readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.1rem; }
-  .reading { display: flex; align-items: center; gap: 0.6rem; color: var(--accent); }
+  .readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+  .reading { display: flex; align-items: flex-start; gap: 0.6rem; color: var(--accent); }
   .reading b { display: block; color: var(--ink); font-family: var(--voice); font-size: 1.45rem; font-weight: 400; line-height: 1.1; white-space: nowrap; }
   .reading small { display: block; color: var(--muted); font-size: 0.78rem; line-height: 1.3; }
   .meter { height: 4px; margin-top: 0.3rem; border-radius: 2px; background: var(--rule); overflow: hidden; }
   .meter i { display: block; height: 100%; background: var(--accent); }
-  .device .note { margin: 0.7rem 0 0; }
+  .device > .note { color: var(--muted); font-size: 0.9rem; }
+  .device > .note.failed { color: var(--bad); }
   @media (max-width: 620px) {
     .device { grid-template-columns: 1fr; justify-items: start; }
     .readings { grid-template-columns: 1fr; }
@@ -3579,7 +3582,7 @@ async function showSettings() {
 
   // A drawing of the pendant, front on: the clip over the top, the arc of microphone
   // holes, the side button, and the light, which follows the brightness slider.
-  const { node: drawing, glow, halo } = pendantDrawing();
+  const { node: drawing, glow, halo } = pendantDrawing(84);
 
   // Battery: an outline that fills to the level, turning amber then red as it runs down.
   const cell = svgEl("rect", { x: 3.5, y: 8.5, width: 0, height: 7, rx: 1.2, stroke: "none" });
@@ -3606,6 +3609,7 @@ async function showSettings() {
     cell.setAttribute("fill", !known || p.battery == null ? "none" : p.battery < 15 ? "var(--bad)" : p.battery < 30 ? "var(--mark)" : "var(--accent)");
     waiting.value.textContent = !known ? "–" : p.minutes_waiting < 1 ? "nothing" : lengthOf(p.minutes_waiting * 60000);
     room.value.textContent = known ? `${Math.round(p.hours_free)} h` : "–";
+    meter.hidden = !known;
     used.style.width = known && p.total_pages ? `${Math.max(1, 100 * (1 - p.free_pages / p.total_pages))}%` : "0";
     if (!p.checked) { about.textContent = "Not checked yet. Checking takes a few seconds over Bluetooth."; return; }
     const ago = Math.max(0, Math.round((Date.now() - p.checked) / 60000));
@@ -3763,12 +3767,11 @@ async function showSettings() {
     el("p", { textContent: "Sync pulls new audio off the pendant, frees it there, then transcribes and summarises it. The pendant must be near this computer and not connected to a phone." }),
     el("div", { className: "device" },
       drawing,
-      el("div", {},
-        el("div", { className: "readings" }, power.node, waiting.node, room.node),
-        el("div", { className: "row" }, sync, check, pause),
-        about,
-        wired)),
-    hold,
+      el("div", { className: "readings" }, power.node, waiting.node, room.node),
+      el("div", { className: "row" }, sync, check, pause),
+      hold,
+      about,
+      wired),
     el("div", { className: "row light" }, el("label", { htmlFor: "light", textContent: "Light" }), icon("dim", 18), light, icon("bright", 20), lightValue),
     lightNote,
     autostartSwitch(),
