@@ -217,6 +217,11 @@
   /* Off the day view there is no day to chart or step through. */
   header.plain #strip, header.plain #hours, header.plain #when { display: none; }
   header.plain { padding-bottom: 1rem; }
+  /* Scrolled into a page, the header gives the room back: a smaller name, a low strip and no hour labels. */
+  header.tight { padding-top: 0.55rem; padding-bottom: 0.5rem; }
+  header.tight h1 { font-size: 1.3rem; }
+  header.tight #strip { height: 1.5rem; margin-top: 0.5rem; }
+  header.tight #hours { display: none; }
   /* The day at a glance: how much was said through the day, and the conversations beneath. */
   #strip { position: relative; height: 3.6rem; margin-top: 1rem; cursor: pointer; }
   #strip .tick { position: absolute; top: 0; bottom: 8px; width: 1px; background: var(--rule); }
@@ -2695,8 +2700,21 @@ const viewChosen = new Map();  // conversation key -> the side it was last put o
 const viewOf = (g) => hasNotes(g) ? (viewChosen.get(g.key) || viewWanted) : "transcript";
 let refreshTalk = () => {};  // set by the day view: shows the summary of the conversation being read
 let talkTick = 0;
+/* The header shrinks once the page is scrolled and grows back only at the very top. The two
+   are far enough apart that the change in its own height cannot flip it back again. */
+const pinned = matchMedia("(min-width: 621px)");  // narrower than this the header scrolls away instead
+function fitHeader() {
+  const header = document.querySelector("header");
+  const tight = header.classList.contains("tight");
+  const want = pinned.matches && (tight ? scrollY > 8 : scrollY > 150);
+  if (want === tight) return;
+  const before = header.offsetHeight;
+  header.classList.toggle("tight", want);
+  // Where the browser does not hold the page still as the header shrinks, do it by hand.
+  if (want && !CSS.supports("overflow-anchor", "auto")) scrollBy(0, header.offsetHeight - before);
+}
 window.addEventListener("scroll", () => {
-  if (!talkTick) talkTick = requestAnimationFrame(() => { talkTick = 0; refreshTalk(); });
+  if (!talkTick) talkTick = requestAnimationFrame(() => { talkTick = 0; fitHeader(); refreshTalk(); });
 }, { passive: true });
 
 function card(g, longest = 0) {

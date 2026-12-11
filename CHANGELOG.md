@@ -13,7 +13,8 @@ To get them, pull and run `uv sync`. What is planned is in the
   ([@andreibondarev])
 - A new layout. The places (Lifelog, Ask, People, Reminders and Settings) are
   listed down the left, or as tabs on a narrow screen, and the top of the page
-  holds the day, its calendar and search. ([@andreibondarev])
+  holds the day, its calendar and search. Once you scroll, the top shrinks to
+  leave more room for reading. ([@andreibondarev])
 - The player's play and pause are icons, and the line it shows opens that line
   in its conversation. ([@andreibondarev])
 - Open the Lifelog on your phone. Settings has a **Phone** section: choose a
