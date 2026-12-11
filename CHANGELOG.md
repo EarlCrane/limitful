@@ -7,6 +7,8 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-11
 
+- The player has a close button, which stops the audio and puts the player
+  away until you play something again. ([@andreibondarev])
 - With the phone app syncing the pendant, Settings, Pendant shows the battery,
   audio waiting and room left as the app last found them, instead of dashes.
   Needs the app rebuilt. ([@andreibondarev])
