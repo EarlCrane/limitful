@@ -1,5 +1,6 @@
-"""Portable export: copies of the recordings for another transcript system."""
+"""Portable export: copies of recordings, or a day's transcript and summary as Markdown."""
 
+import json
 import wave
 from datetime import datetime
 
@@ -110,3 +111,57 @@ def test_nothing_to_copy_says_so(tmp_path, capsys):
     Store(data).close()
     assert main(["export", "--data-dir", str(data), "--format", "wav"]) == 1
     assert "No audio files to copy yet" in capsys.readouterr().err
+
+
+def _say(store, ms, text):
+    store.db.execute(
+        "INSERT INTO utterances (segment, start_ms, end_ms, text, speaker_id) VALUES ('x', ?, ?, ?, NULL)",
+        (ms, ms + 5_000, text))
+
+
+def test_export_md_writes_one_markdown_per_day(tmp_path):
+    data = tmp_path / "data"
+    store = Store(data)
+    for day, line in (("2026-11-13", "thirteen spoken"), ("2026-11-14", "fourteen spoken")):
+        _say(store, int(datetime.strptime(day, "%Y-%m-%d").replace(hour=9).timestamp() * 1000), line)
+    store.db.commit()
+    store.close()
+
+    out = tmp_path / "out"
+    assert main(["export", "--data-dir", str(data), "--format", "md", "--out", str(out)]) == 0
+    assert sorted(p.name for p in out.glob("*.md")) == ["2026-11-13.md", "2026-11-14.md"]
+    assert "thirteen spoken" in (out / "2026-11-13.md").read_text()
+    assert "fourteen spoken" in (out / "2026-11-14.md").read_text()
+
+
+def test_export_md_carries_the_recap_summary_and_the_transcript(tmp_path):
+    data = tmp_path / "data"
+    store = Store(data)
+    t0 = int(datetime(2026, 11, 13, 9, 0).timestamp() * 1000)
+    _say(store, t0, "first line")
+    _say(store, t0 + 60_000, "second line")
+    store.db.execute(
+        "INSERT INTO conversations (start_ms, end_ms, status, title, summary) VALUES (?, ?, 'done', 'Morning talk', ?)",
+        (t0, t0 + 65_000, json.dumps(["We planned the week."])))
+    store.db.execute(
+        "INSERT INTO day_recaps (day, headline, points, engine, signature, made_ms) VALUES (?, ?, ?, 'test', 'sig', ?)",
+        ("2026-11-13", "Day headline", json.dumps(["First thread.", "Second thread."]), t0))
+    store.db.commit()
+    store.close()
+
+    out = tmp_path / "out"
+    assert main(["export", "--data-dir", str(data), "--format", "md", "--out", str(out)]) == 0
+    text = (out / "2026-11-13.md").read_text()
+    assert "# 2026-11-13" in text
+    assert "## Recap — Day headline" in text  # the day's summary leads
+    assert "> First thread." in text
+    assert "## 09:00 Morning talk" in text  # the conversation's summary, where it was said
+    assert "> We planned the week." in text
+    assert "- **09:00:00** first line" in text  # and the transcript itself
+    assert "- **09:01:00** second line" in text
+
+
+def test_md_export_says_so_when_there_is_nothing(tmp_path, capsys):
+    Store(tmp_path / "data").close()
+    assert main(["export", "--data-dir", str(tmp_path / "data"), "--format", "md"]) == 1
+    assert "No transcripts yet" in capsys.readouterr().err
