@@ -317,6 +317,7 @@
     border: 1px solid var(--rule); border-radius: 999px; background: transparent;
     padding: 0.2rem 0.7rem; cursor: pointer; font-size: 0.85rem;
   }
+  .downloads { display: inline-flex; gap: 0.4rem; align-items: center; vertical-align: middle; }
   #all:hover, .copy:hover { border-color: var(--accent); color: var(--accent); }
   /* Choosing conversations to delete: a tick box before each time, and the row above acts on those ticked. */
   .tools { flex-wrap: wrap; row-gap: 0.5rem; }
@@ -2826,6 +2827,7 @@ function card(g, longest = 0) {
   if (g.id) heading.append(renameButton(g, heading, about));  // runs of lines with no summary have nothing to rename
   if (KIND_TAGS[g.kind]) heading.append(el("span", { className: "kindtag", textContent: KIND_TAGS[g.kind], title: KIND_WHY[g.kind_by] || "" }));
   if (g.id) heading.append(kindButton(g, about));
+  if (g.id) heading.append(downloadButton(g, about));
   const box = el("details", { className: g.kind === "podcast" ? "card podcast" : "card", id: `g${g.key}` },
     el("summary", {},
       el("div", { className: "when" }, el("time", { textContent: clock.format(new Date(g.start)) }), length),
@@ -2883,6 +2885,46 @@ function kindButton(g, about) {
     } catch (err) {
       button.disabled = false;
       about.textContent = `Could not change it. ${sentence(err.message)}`;
+    }
+  });
+  return button;
+}
+
+/* Download the conversation's audio as one MP3: every recording it covers, joined in the
+   order they were said, pauses taken out. The merge happens on the computer, so it can take
+   a few seconds. The cleaned copy also levels the volume, so no part is quiet or loud. */
+function downloadButton(g, about) {
+  const group = el("span", { className: "downloads" });
+  group.append(downloadOne(g, about, false, "Download MP3",
+    "Save one MP3 of this conversation, with the pauses taken out"));
+  group.append(downloadOne(g, about, true, "Download cleaned MP3",
+    "The same MP3 with the volume evened out across the whole conversation — the nicer one for listening"));
+  return group;
+}
+
+function downloadOne(g, about, clean, label, hint) {
+  const button = el("button", { className: "copy", textContent: label, title: hint });
+  const back = () => { button.textContent = label; button.disabled = false; };
+  button.addEventListener("click", async (e) => {
+    e.preventDefault(); e.stopPropagation();  // the button sits in the part that opens and closes the card
+    button.disabled = true;
+    button.textContent = "Writing MP3…";
+    try {
+      const response = await fetch(`/api/conversation/${g.id}/audio${clean ? "?clean=1" : ""}`);
+      if (!response.ok) throw new Error((await response.text()).trim());
+      const said = response.headers.get("Content-Disposition") || "";
+      // The UTF-8 name is the real one; the plain one is its ASCII stand-in.
+      const named = said.match(/filename\*=UTF-8''([^;]+)/i) || said.match(/filename="([^"]+)"/);
+      const url = URL.createObjectURL(await response.blob());
+      const link = el("a", { href: url, download: named ? decodeURIComponent(named[1]) : `conversation-${g.id}.mp3` });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      back();
+    } catch (err) {
+      back();
+      about.textContent = `Could not write the MP3. ${sentence(err.message)}`;
     }
   });
   return button;

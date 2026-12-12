@@ -4,7 +4,7 @@ import wave
 from datetime import datetime
 
 from limitful.cli import main
-from limitful.convert import write_recording
+from limitful.convert import write_merged, write_recording
 from limitful.protocol import FlashPage
 from limitful.recordings import add_recording, to_ogg
 from limitful.store import Store
@@ -110,3 +110,62 @@ def test_nothing_to_copy_says_so(tmp_path, capsys):
     Store(data).close()
     assert main(["export", "--data-dir", str(data), "--format", "wav"]) == 1
     assert "No audio files to copy yet" in capsys.readouterr().err
+
+
+def _quiet_ogg(folder, seconds=1):
+    """A quiet tone recording, like a pendant picked up from across the room."""
+    import av
+    import numpy as np
+
+    m4a = folder / "quiet.m4a"
+    with av.open(str(m4a), "w", format="ipod") as out:
+        stream = out.add_stream("aac", rate=44100)
+        stream.layout = "mono"
+        tone = (np.sin(np.arange(44100 * seconds) * 2 * np.pi * 220 / 44100) * 0.05).astype(np.float32)
+        frame = av.AudioFrame.from_ndarray(tone.reshape(1, -1), format="fltp", layout="mono")
+        frame.sample_rate = 44100
+        for packet in stream.encode(frame):
+            out.mux(packet)
+        for packet in stream.encode(None):
+            out.mux(packet)
+    ogg = folder / "quiet.ogg"
+    to_ogg(m4a, ogg)
+    return ogg
+
+
+def _seconds_of(path):
+    import av
+
+    with av.open(str(path)) as f:
+        stream = next(s for s in f.streams if s.type == "audio")
+        return sum(frame.samples for frame in f.decode(stream)) / stream.rate
+
+
+def test_write_merged_joins_recordings_into_one_mp3(tmp_path):
+    sources = []
+    for i in range(2):
+        folder = tmp_path / f"src{i}"
+        folder.mkdir()
+        sources.append(_real_ogg(folder, seconds=1))
+    target = tmp_path / "joined.mp3"
+    write_merged(sources, target, "mp3")
+    assert _seconds_of(target) > 1.2  # two ~1 s recordings, back to back, in one file
+
+
+def test_write_merged_clean_lifts_quiet_audio(tmp_path):
+    import av
+    import numpy as np
+
+    folder = tmp_path / "src"
+    folder.mkdir()
+    quiet = _quiet_ogg(folder)
+    raw, clean = tmp_path / "raw.mp3", tmp_path / "clean.mp3"
+    write_merged([quiet], raw, "mp3")
+    write_merged([quiet], clean, "mp3", clean=True)
+
+    def peak(path):
+        with av.open(str(path)) as f:
+            stream = next(s for s in f.streams if s.type == "audio")
+            return max(float(np.abs(frame.to_ndarray()).max()) for frame in f.decode(stream))
+
+    assert peak(clean) > peak(raw)  # the cleanup levels quiet audio up to a usable loudness
