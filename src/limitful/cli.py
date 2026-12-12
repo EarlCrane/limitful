@@ -273,6 +273,8 @@ async def _cmd_sync(args) -> int:
 async def _cmd_export(args) -> int:
     store = Store(args.data_dir)
     try:
+        if args.format == "md":
+            return _export_markdown(store, args)
         if args.format or args.out or args.since or args.until:
             return _export_copies(store, args)
         _print_segments(store.export_audio())
@@ -333,6 +335,27 @@ def _export_copies(store: Store, args) -> int:
         print(f"{failed} recording(s) could not be written, said above.", file=sys.stderr)
     if missing:
         print(f"{missing} recording(s) had no audio file on disk and were skipped.", file=sys.stderr)
+    return 0
+
+
+def _export_markdown(store: Store, args) -> int:
+    """Write each day's Markdown transcript and summary into the output directory.
+
+    One file per day, named <date>.md, holding the day's recap, every conversation's
+    summary and the full transcript — the same Markdown the app keeps in
+    <data dir>/transcripts, written afresh here so a session can be copied elsewhere.
+    """
+    out = Path(args.out) if args.out else store.data_dir / "export"
+    since = _export_day(args.since, "--since") if args.since else None
+    until = _export_day(args.until, "--until", through=True) if args.until else None
+    days = store.transcript_days(since, until)
+    if not days:
+        print("No transcripts to export for those days." if since or until else "No transcripts yet.",
+              file=sys.stderr)
+        return 1
+    for day in days:
+        store.write_transcript(day, out=out)
+    print(f"Wrote {len(days)} Markdown transcript(s) to {out}.")
     return 0
 
 
@@ -993,11 +1016,12 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=_cmd_sync)
 
     p = sub.add_parser("export",
-                       help="write downloaded pages as Ogg Opus files, or copies for another transcript system")
+                       help="write downloaded pages as Ogg Opus files, copies for another transcript system, "
+                            "or each day's transcript and summary as Markdown (--format md)")
     data_args(p)
-    p.add_argument("--format", choices=("wav", "mp3", "ogg"),
+    p.add_argument("--format", choices=("wav", "mp3", "ogg", "md"),
                    help="copies mode (any of --out, --since, --until): write every recording in this format, "
-                        "default wav")
+                        "default wav; md writes each day's transcript and summary as Markdown instead of audio")
     p.add_argument("--out", type=Path, metavar="DIR",
                    help="copies mode: where the copies go (default: <data dir>/export)")
     p.add_argument("--since", metavar="YYYY-MM-DD", help="copies mode: only recordings from this day on")
