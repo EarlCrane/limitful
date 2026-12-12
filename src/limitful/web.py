@@ -17,6 +17,7 @@ import json
 import re
 import secrets
 import sqlite3
+import tempfile
 import threading
 import time
 import zipfile
@@ -26,7 +27,7 @@ from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlparse, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlparse, urlsplit
 
 import asyncio
 
@@ -63,6 +64,21 @@ _IMPORT_LEAD_MS = 1500
 
 def _day_of(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000).strftime("%Y-%m-%d")
+
+
+def _attachment(title: str, suffix: str) -> str:
+    """A Content-Disposition value asking the browser to save `title.suffix`.
+
+    Titles come from a summarising model and carry em-dashes, curly quotes and
+    other names in other scripts, none of which a header may carry as-is. The
+    plain `filename` is the same name reduced to ASCII for clients that only
+    read that; `filename*` (RFC 5987) carries the real one.
+    """
+    stem = re.sub(r"[^\w\s-]", " ", title, flags=re.UNICODE)
+    stem = re.sub(r"\s+", " ", stem).strip().replace(" ", "-")[:60] or "conversation"
+    name = f"{stem}.{suffix}"
+    ascii_name = name.encode("ascii", "replace").decode("ascii").replace('"', "")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"
 
 
 def _utterance(row) -> dict:
@@ -1469,6 +1485,29 @@ class Library:
         hi = int((start + timedelta(days=1)).timestamp() * 1000)
         return self._with_store(lambda store: store.conversations(lo, hi))
 
+    def conversation_export(self, conversation_id: int) -> tuple[str | None, list[tuple[str, int, int]]]:
+        """A conversation's title, and the recordings covering it, oldest first.
+
+        Both come from one read, so the name cannot disagree with the audio. The
+        recordings are the whole segments that overlap the conversation: a segment
+        is cut at a silence of a few seconds, so it is never sliced to fit.
+        """
+        def look(store):
+            row = store.db.execute(
+                "SELECT title, start_ms, end_ms FROM conversations WHERE id = ?",
+                (conversation_id,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("No such conversation.")
+            title, start_ms, end_ms = row
+            segments = store.db.execute(
+                "SELECT path, start_ms, duration_ms FROM segments "
+                "WHERE start_ms < ? AND start_ms + duration_ms > ? ORDER BY start_ms",
+                (end_ms, start_ms),
+            ).fetchall()
+            return title, segments
+        return self._with_store(look)
+
     def recap(self, day: str) -> dict:
         """The day's recap, and whether one could be written now."""
         from .store import MIN_RECAP_CONVERSATIONS
@@ -1664,6 +1703,12 @@ def make_handler(library: Library):
                     asked = parse_qs(url.query)
                     query, by = asked.get("q", [""])[0].strip(), asked.get("by", [""])[0].strip() or None
                     return self._json(library.search_meaning(query, by) if query else {"ready": True, "lines": []})
+                if path.startswith("/api/conversation/") and path.endswith("/audio"):
+                    parts = path.removeprefix("/api/conversation/").removesuffix("/audio").split("/")
+                    if len(parts) == 1 and parts[0].isdigit():
+                        conversation_id = int(parts[0])
+                        clean = parse_qs(url.query).get("clean", [""])[0].lower() in ("1", "true", "yes")
+                        return self._download_conversation_audio(library, conversation_id, clean=clean)
                 if path.startswith("/audio/"):
                     return self._audio(library.audio_path(path))
             except ValueError as err:
@@ -2124,6 +2169,44 @@ def make_handler(library: Library):
 
         def _text(self, status: int, message: str) -> None:
             self._send(status, message.encode(), "text/plain; charset=utf-8")
+
+        def _download_conversation_audio(self, library, conversation_id: int, clean: bool = False) -> None:
+            """Send one MP3 of the conversation, its recordings joined in the order they were said.
+
+            With ``clean``, the joined audio is levelled first so no part is quieter or
+            louder than the rest, and the file is named apart from the unlevelled one.
+            """
+            from .convert import write_merged
+
+            try:
+                title, segments = library.conversation_export(conversation_id)
+            except ValueError as err:
+                return self._text(HTTPStatus.NOT_FOUND, str(err))
+            if not segments:
+                return self._text(HTTPStatus.NOT_FOUND, "There is no audio for this conversation yet.")
+
+            sources = [library.data_dir / path for path, _start, _duration in segments]
+            gone = sum(1 for source in sources if not source.is_file())
+            if gone == len(sources):
+                return self._text(HTTPStatus.NOT_FOUND, "The audio for this conversation is not on this computer.")
+            sources = [source for source in sources if source.is_file()]
+
+            # Merging writes through a file, so it happens off to the side and the
+            # finished MP3 is read once and sent.
+            staged = Path(tempfile.mkstemp(suffix=".mp3", prefix=f"limitful-{conversation_id}-")[1])
+            try:
+                write_merged(sources, staged, "mp3", clean=clean)
+                data = staged.read_bytes()
+            except (ValueError, OSError) as err:
+                return self._text(HTTPStatus.INTERNAL_SERVER_ERROR, f"Could not write the MP3: {err}")
+            finally:
+                staged.unlink(missing_ok=True)
+
+            name = title or f"conversation-{conversation_id}"
+            if clean:
+                name = f"{name} (cleaned)"
+            self._send(HTTPStatus.OK, data, "audio/mpeg",
+                       {"Content-Disposition": _attachment(name, "mp3")})
 
         def _audio(self, file: Path | None) -> None:
             if file is None:
