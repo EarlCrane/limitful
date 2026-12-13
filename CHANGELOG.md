@@ -7,6 +7,15 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-31
 
+- Transcription can go to a Whisper server of your own, such as a GPU machine
+  on your network. Settings, Transcription has a new **Whisper server** choice
+  with its address, model and an optional key; any server that speaks the
+  OpenAI audio API works. Saving checks that the server is reachable, accepts
+  the key and has the model. If the server cannot be reached, the recording is
+  transcribed on this computer when its speech model is already downloaded, and
+  otherwise stays queued for the next sync; audio is never dropped. See
+  [Transcription](docs/guide.md#transcription). ([@EarlCrane])
+
 - **Ask has its own tab in the phone app**, with follow-up questions and earlier
   chats, and says who is answering. With a Claude key on the phone, the phone
   answers even if a computer is linked; before, it asked the computer first.

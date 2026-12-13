@@ -95,12 +95,13 @@ uv run limitful ask "what did the dentist say about the crown?"
 ## What leaves your computer or phone
 
 Nothing, by default. Transcription, search and playback are local.
-Two choices in Settings, on the computer and in the phone app, send data out. Both are off until you make them:
+Choices in Settings, on the computer and in the phone app, send data out. They are all off until you make them:
 
 | If you choose | What is sent | To |
 |---|---|---|
 | Claude for summaries and Ask | The text of conversations, your questions, and what Claude reads to answer them | Anthropic |
 | Deepgram for transcription | The audio of new recordings | Deepgram |
+| A Whisper server for transcription | The audio of new recordings | The server you name, such as one on your own network |
 
 On the command line, a flag or an environment variable makes the same choice for one run,
 and the `score-speakers` experiment sends the audio of the imported conversations it measures to Deepgram.
