@@ -130,7 +130,7 @@ def check_whisper_server(url: str, model: str = DEFAULT_MODEL, api_key: str | No
         raise WhisperServerError(f"the server at {base} does not answer like a Whisper server. "
                                  "The address usually ends in /v1") from None
     # A server may list a model by its full name, such as Systran/faster-whisper-large-v3.
-    if model != DEFAULT_MODEL and model not in names and not any(n.endswith("/" + model) for n in names):
+    if model != "whisper-1" and model not in names and not any(n.endswith("/" + model) for n in names):
         raise WhisperServerError(f"the Whisper server does not have the model {model}")
 
 

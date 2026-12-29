@@ -19,7 +19,7 @@ TRANSCRIBERS = ("local", "deepgram", "external")
 DEFAULT_OLLAMA_MODEL = "llama3.1"
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
 DEFAULT_OLLAMA_HOST = "http://localhost:11434"
-DEFAULT_WHISPER_MODEL = "whisper-1"  # what OpenAI-compatible Whisper servers answer to
+DEFAULT_WHISPER_MODEL = "large-v3"
 
 
 def config_path() -> Path:
