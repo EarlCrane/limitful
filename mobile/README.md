@@ -27,9 +27,11 @@ For an iPhone, Xcode needs an Apple ID to sign the app (a free one works; the
 app then has to be reinstalled every seven days, and a paid developer account
 removes that limit). A release build that runs without the computer nearby:
 `npx expo run:ios --device --configuration Release`.
-Without `--configuration Release` (and from Xcode's Run button, unless the
-scheme says Release) you get a Debug build, which asks for a development server
-on the computer.
+Without `--configuration Release` you get a Debug build, which asks for a
+development server on the computer. Xcode's Run button builds Debug while the
+identifier is `ai.limitful.app`, and Release once you use your own (below), so
+a copy signed with a free Apple ID works away from the computer. The project
+cannot see which account you have: the identifier is what decides.
 
 ### Installing with AltStore or Sideloadly
 
@@ -67,7 +69,8 @@ still reports a push notification (`aps-environment`) problem, run
 
 Apple ties an app's identifier to one developer team. If Xcode says
 `ai.limitful.app` is not available, change `ios.bundleIdentifier` in `app.json`
-to one of your own, such as `com.yourname.limitful`, run
+to one of your own, such as `com.yourname.limitful` (any unique name in that
+form, using letters, digits, hyphens and periods, not your Apple ID's email), run
 `npx expo prebuild --platform ios --clean`, and build again. Keep the same one
 from then on: with a different one your phone installs a second, empty app.
 
