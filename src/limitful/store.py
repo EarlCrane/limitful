@@ -687,8 +687,21 @@ class Store:
             search.update_if_built(self, on_indexing)  # keeps search by meaning complete, if it is in use
         return added, [self.write_transcript(day) for day in sorted(days)]
 
-    def write_transcript(self, day: str) -> Path:
-        """Rewrite the Markdown transcript for one local-time day (YYYY-MM-DD)."""
+    def write_transcript(self, day: str, out: Path | None = None) -> Path:
+        """Rewrite the Markdown transcript for one local-time day (YYYY-MM-DD).
+
+        With `out`, the file lands in that directory instead of the day's usual
+        <data dir>/transcripts — which is how `export --format md` writes copies.
+        The Markdown carries the day's recap (when there is one), each
+        conversation's summary, and every line said, so a session reads on its own.
+        """
+        directory = Path(out) if out else self.data_dir / "transcripts"
+        path = directory / f"{day}.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(self._transcript_lines(day)) + "\n")
+        return path
+
+    def _transcript_lines(self, day: str) -> list[str]:
         start = datetime.strptime(day, "%Y-%m-%d")
         start_ms = int(start.timestamp() * 1000)
         end_ms = int(start.replace(hour=23, minute=59, second=59).timestamp() * 1000) + 1000
@@ -704,6 +717,11 @@ class Store:
             (start_ms, end_ms),
         ).fetchall()
         lines = [f"# {day}", ""]
+        recap = self.day_recap(day)
+        if recap:
+            lines += [f"## Recap — {recap['headline']}", ""]
+            lines += [f"> {point}" for point in recap["points"]]
+            lines.append("")
         for ts, text, speaker in rows:
             clock = datetime.fromtimestamp(ts / 1000).strftime("%H:%M:%S")
             while digests and digests[0][0] <= ts:
@@ -715,10 +733,7 @@ class Store:
                 lines.append("")
             who = f"{speaker}: " if speaker else ""
             lines.append(f"- **{clock}** {who}{text}")
-        path = self.data_dir / "transcripts" / f"{day}.md"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(lines) + "\n")
-        return path
+        return lines
 
     # --- speakers ---------------------------------------------------------------
 
@@ -731,6 +746,22 @@ class Store:
 
     def rewrite_all_transcripts(self) -> list[Path]:
         return self._rewrite_days("1 = 1", ())
+
+    def transcript_days(self, since_ms: int | None = None, until_ms: int | None = None) -> list[str]:
+        """The local-time days with something said in them, oldest first, optionally
+        limited to those starting within [since_ms, until_ms). Used by the Markdown
+        export to know which days to write."""
+        where, params = [], []
+        if since_ms is not None:
+            where.append("start_ms >= ?")
+            params.append(since_ms)
+        if until_ms is not None:
+            where.append("start_ms < ?")
+            params.append(until_ms)
+        clause = ("WHERE " + " AND ".join(where)) if where else ""
+        days = {datetime.fromtimestamp(ms / 1000).strftime("%Y-%m-%d")
+                for (ms,) in self.db.execute(f"SELECT start_ms FROM utterances {clause}", params)}
+        return sorted(days)
 
     def label_speakers(self, embedder: Embedder, load_audio: Callable[[Path], "np.ndarray"],
                        on_progress: Callable[[int, int], None] | None = None) -> int:
