@@ -26,6 +26,17 @@ To get them, pull and run `uv sync`. What is planned is in the
 - When Anthropic turns down the API key saved in Settings, summaries say so
   and what to do, instead of asking you to sign in. ([@andreibondarev])
 
+## 2026-12-13
+
+- Transcription can go to a Whisper server of your own, such as a GPU machine
+  on your network. Settings, Transcription has a new **Whisper server** choice
+  with its address, model and an optional key; any server that speaks the
+  OpenAI audio API works. Saving checks that the server is reachable, accepts
+  the key and has the model. If the server cannot be reached, the recording is
+  transcribed on this computer when its speech model is already downloaded, and
+  otherwise stays queued for the next sync; audio is never dropped. See
+  [Transcription](docs/guide.md#transcription). Closes #32. ([@EarlCrane])
+
 ## 2026-12-11
 
 - The player has a close button, which stops the audio and puts the player
