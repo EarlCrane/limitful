@@ -5,6 +5,14 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md). Each change names who wrote it.
 
+## 2026-12-29
+
+- Speaker turns (experimental, off by default): instead of judging who is
+  talking one line at a time, Limitful can find where the voice changes in a
+  recording and judge each stretch as a whole. Turn it on in Settings, Voices,
+  or with `limitful speakers --turns on`; it needs a learned voice.
+  ([@EarlCrane])
+
 ## 2026-12-13
 
 - Transcription can go to a Whisper server of your own, such as a GPU machine

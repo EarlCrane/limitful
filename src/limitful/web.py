@@ -40,6 +40,7 @@ from . import config
 from . import digest as digest_mod
 from . import hosted as hosted_mod
 from . import phone as phone_mod
+from .turns import turn_options
 from . import upkeep
 from . import whisper_server
 from .podcast import NOT_PODCAST_SQL
@@ -1200,6 +1201,12 @@ class Library:
             raise ValueError(str(err)) from None
 
     def save_settings(self, body: dict) -> dict:
+        if "speaker_turns" in body:
+            if not isinstance(body["speaker_turns"], bool):
+                raise ValueError("speaker turns are on or off")
+            config.set_speaker_turns(body["speaker_turns"])
+            if set(body) == {"speaker_turns"}:
+                return self.settings()
         if any(name in body for name in ("transcriber", "deepgram_api_key", "whisper_url", "whisper_model",
                                          "whisper_api_key")):
             self._save_transcription(body)
@@ -1257,7 +1264,8 @@ class Library:
                     "hand": len(you) + len(others), "right": right, "wrong": wrong, "split": r["split"]}
 
         def read(store):
-            return {"voices": store.voiceprints(), "check": [summary(r) for r in store.voice_check()]}
+            return {"voices": store.voiceprints(), "check": [summary(r) for r in store.voice_check()],
+                    "turns": config.speaker_turns_since() is not None}
         return self._with_store(read)
 
     def start_enrol(self, name: str, start_ms: int, end_ms: int) -> None:
@@ -1280,7 +1288,8 @@ class Library:
                 pieces = store.enrol_voice(name, start_ms, end_ms, self._embedder(), load_audio)
                 self.job.update(what="Labelling lines by voice")
                 labelled = store.label_speakers(self._embedder(), load_audio,
-                                                lambda done, total: self.job.update(done=done, total=total))
+                                                lambda done, total: self.job.update(done=done, total=total),
+                                                **turn_options())
                 self.job["note"] = (f"Learned {name}'s voice from {pieces} pieces of speech and "
                                     f"labelled {labelled} more lines.")
             finally:
@@ -1314,7 +1323,8 @@ class Library:
                     return
                 self.job.update(what="Labelling lines by voice", done=0, total=0)
                 labelled = store.label_speakers(self._embedder(), load_audio,
-                                                lambda done, total: self.job.update(done=done, total=total))
+                                                lambda done, total: self.job.update(done=done, total=total),
+                                                **turn_options())
                 who = ", ".join(f"{name} ({lines} lines)" for name, lines in learned.items())
                 self.job["note"] = f"Learned {who}, and labelled {labelled} more lines."
             finally:

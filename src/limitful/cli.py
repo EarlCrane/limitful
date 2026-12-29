@@ -16,6 +16,7 @@ from bleak.exc import BleakError
 from . import __version__, config
 from .client import Pendant, PendantError, pair, scan
 from .protocol import PAGE_SECONDS
+from .turns import turn_options
 from .store import Store
 from .transcribe import DEFAULT_MODEL
 from .watch import watch
@@ -363,7 +364,7 @@ def _label_speakers(store: Store, link_imported: bool = False) -> None:
     from .speakers import TitanetEmbedder, load_audio
 
     embedder = TitanetEmbedder()
-    labelled = store.label_speakers(embedder, load_audio)
+    labelled = store.label_speakers(embedder, load_audio, **turn_options())
     if labelled:
         print(f"Labelled {labelled} line(s) by speaker.")
 
@@ -385,7 +386,14 @@ def _label_speakers(store: Store, link_imported: bool = False) -> None:
 async def _cmd_speakers(args) -> int:
     store = Store(args.data_dir)
     try:
-        if args.rename:
+        if args.older and args.turns != "on":
+            raise PendantError("--older goes with --turns on")
+        if args.turns:
+            config.set_speaker_turns(args.turns == "on", args.older)
+            print(f"Speaker turns are {args.turns}.")
+            if args.turns == "on":
+                _label_speakers(store)
+        elif args.rename:
             try:
                 store.rename_speaker(int(args.rename[0]), args.rename[1])
             except ValueError as err:
@@ -454,7 +462,7 @@ async def _cmd_enroll(args) -> int:
             if done == total:
                 print(file=sys.stderr)
 
-        labelled = store.label_speakers(embedder, load_audio, progress)
+        labelled = store.label_speakers(embedder, load_audio, progress, **turn_options())
         print(f"Labelled {labelled} more line(s). Run `limitful voice-check` to see how well it tells you apart.")
         return 0
     finally:
@@ -486,7 +494,7 @@ async def _cmd_learn_voices(args) -> int:
             return 0
         for name, lines in learned.items():
             print(f"Learned {name} from {lines} named line(s).")
-        labelled = store.label_speakers(embedder, load_audio, progress)
+        labelled = store.label_speakers(embedder, load_audio, progress, **turn_options())
         print(f"Labelled {labelled} more line(s). Run `limitful voice-check` to see how well it tells them apart.")
         return 0
     finally:
@@ -1056,6 +1064,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="forget all speakers and names, then group the pendant's lines again by voice")
     p.add_argument("--link-imported", action="store_true",
                    help="experimental: match imported speakers across conversations by voice")
+    p.add_argument("--turns", choices=("on", "off"),
+                   help="experimental: judge who is talking by speaker turns, for lines from now on")
+    p.add_argument("--older", action="store_true",
+                   help="with --turns on: split the recordings already here too (slow)")
     p.add_argument("--unlink-imported", action="store_true",
                    help="undo --link-imported for speakers that were never named")
     p.set_defaults(func=_cmd_speakers)

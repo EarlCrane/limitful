@@ -896,12 +896,20 @@ def test_voice_memos_through_the_page(site, tmp_path, monkeypatch):
 
 
 def test_voice_pane_starts_empty_and_rejects_bad_requests(site):
-    assert json.loads(site("/api/voice")[2]) == {"voices": [], "check": []}
+    assert json.loads(site("/api/voice")[2]) == {"voices": [], "check": [], "turns": False}
     assert site("/api/voice/enroll", JSON, b'{"name": " ", "start": 1, "end": 2}')[0] == 400
     assert site("/api/voice/enroll", JSON, b'{"name": "Earl", "start": "9:00", "end": 2}')[0] == 400
     assert site("/api/voice/enroll", JSON, b'{"name": "Earl", "start": 5, "end": 2}')[0] == 400
     assert site("/api/voice/forget", JSON, b'{"id": "x"}')[0] == 400
     assert site("/api/voice/enroll", dict(JSON, Host="evil.example"), b'{}')[0] == 403
+
+
+def test_the_speaker_turns_switch(site):
+    assert site("/api/settings", JSON, b'{"speaker_turns": "yes"}')[0] == 400
+    assert site("/api/settings", JSON, b'{"speaker_turns": true}')[0] == 200
+    assert json.loads(site("/api/voice")[2])["turns"] is True
+    assert site("/api/settings", JSON, b'{"speaker_turns": false}')[0] == 200
+    assert json.loads(site("/api/voice")[2])["turns"] is False
 
 
 def test_enrolling_with_too_little_speech_reports_why(site, monkeypatch):

@@ -3797,6 +3797,12 @@ function voicePane(voice) {
     try { await post("/api/voice/enroll", { name: name.value.trim(), start, end }); watchJob(); }
     catch (err) { note.textContent = err.message; }
   });
+  const turns = el("input", { type: "checkbox", checked: Boolean(voice.turns) });
+  turns.addEventListener("change", async () => {
+    note.textContent = "";
+    try { await post("/api/settings", { speaker_turns: turns.checked }); }
+    catch (err) { turns.checked = !turns.checked; note.textContent = err.message; }
+  });
   return el("section", { className: "setup" },
     el("h2", {}, ...withIcon("chats", "Voices", 22)),
     el("p", { textContent: "Limitful can learn the voices of people you have named, and then label new lines from the pendant with their names, or \"Someone else\". Lines it is not sure about are left unlabelled rather than guessed, and names you give by hand are never changed. It runs on this computer; nothing is sent anywhere." }),
@@ -3804,6 +3810,8 @@ function voicePane(voice) {
     ...known,
     c0 ? el("p", { className: "small", textContent: `${c0.split.someone_else.toLocaleString()} lines are labelled Someone else, and ${c0.split.unsure.toLocaleString()} were too close to call.` }) : "",
     el("div", { className: "row" }, learn),
+    el("label", { className: "choice" }, turns, el("b", { textContent: "Split lines by speaker turns (experimental)" }),
+      el("span", { textContent: "Finds where the voice changes in new recordings and judges each stretch as a whole, instead of one line at a time. Needs a learned voice, and downloads one more small model the first time." })),
     note,
     el("details", { className: "more" },
       el("summary", { textContent: "Add a recording of one voice" }),
