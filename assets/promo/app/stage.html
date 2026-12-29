@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Limitful, the app: the stage</title>
+<link rel="stylesheet" href="/video/fonts.css">
+<style>
+  :root { --forest: #13201a; --gold: #f4c63a; --paper: #eef2ef; --green: #0b6b58; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--paper); font-family: "Outfit Display", sans-serif; -webkit-font-smoothing: antialiased; }
+  body > div, body > img { position: absolute; left: 0; top: 0; }
+  .wash { width: 1920px; height: 1080px; }
+  #pendant { width: 900px; }
+  #rings i { position: absolute; border-radius: 50%; border: 2px solid var(--gold); box-sizing: border-box; }
+  .dot { position: absolute; border-radius: 3px; background: var(--gold); }
+  #phone { width: 421px; height: 880px; transform-origin: 50% 50%; }
+  #phone .case { position: absolute; inset: 0; border-radius: 70px; background: #060a08; box-shadow: 0 0 0 2px #46564e, 0 0 0 4px #1b2621, 0 50px 90px rgba(4, 12, 9, .42); }
+  #phone .screen { position: absolute; left: 14px; top: 14px; width: 393px; height: 852px; border-radius: 56px; overflow: hidden; background: var(--forest); }
+  #phone iframe { position: absolute; left: 0; top: 0; width: 393px; height: 852px; border: 0; }
+  #phone .island { position: absolute; left: 137px; top: 12px; width: 119px; height: 34px; border-radius: 20px; background: #000; }
+  #phone .clock { position: absolute; left: 47px; top: 17px; font: 600 17px/22px "Outfit Display"; color: #fff; }
+  #phone .signs { position: absolute; right: 30px; top: 20px; height: 16px; display: flex; gap: 7px; align-items: center; color: #fff; }
+  #phone .home { position: absolute; left: 127px; bottom: 8px; width: 139px; height: 5px; border-radius: 3px; background: #13201a; }
+  #tap, #webtap { position: absolute; border-radius: 50%; background: rgba(244, 198, 58, .55); border: 2px solid rgba(255, 255, 255, .9); box-shadow: 0 2px 10px rgba(0,0,0,.3); box-sizing: border-box; opacity: 0; }
+  #web { width: 1280px; height: 844px; transform-origin: 50% 50%; border-radius: 16px; overflow: hidden; background: var(--paper); box-shadow: 0 0 0 1px rgba(19, 32, 26, .16), 0 50px 100px rgba(19, 32, 26, .28); }
+  #web .bar { height: 44px; background: #dde5e0; display: flex; align-items: center; gap: 9px; padding: 0 18px; }
+  #web .bar i { width: 13px; height: 13px; border-radius: 50%; background: #b3c1b9; }
+  #web .bar span { margin: 0 auto; padding: 5px 90px; border-radius: 8px; background: var(--paper); font: 500 15px/18px "Outfit Display"; color: #566960; transform: translateX(-30px); }
+  #web iframe { width: 1280px; height: 800px; border: 0; display: block; }
+  .words { font-weight: 600; letter-spacing: -.032em; line-height: 1.04; }
+  .words .line { display: block; white-space: nowrap; }
+  .words .w { display: inline-block; overflow: hidden; vertical-align: top; padding: .06em .05em .2em 0; margin: -.06em -.05em -.2em 0; }
+  .words .w b { display: inline-block; font-weight: inherit; }
+  .words .sub { display: block; font-weight: 400; letter-spacing: -.01em; line-height: 1.36; margin-top: .8em; }
+  .mid { text-align: center; }
+  #logo { width: 860px; }
+  #logo svg { width: 860px; height: auto; display: block; }
+</style>
+<div id="washes"></div>
+<div id="rings"></div>
+<img id="pendant" src="/video/pendant.webp" alt="">
+<div id="web"><div class="bar"><i></i><i></i><i></i><span>localhost:4747</span></div><iframe id="webpage"></iframe><div id="webtap"></div></div>
+<div id="phone"><div class="case"></div><div class="screen"><iframe id="app" src="/video/phone.html"></iframe>
+  <div class="island"></div><div class="clock">5:20</div>
+  <div class="signs"><svg id="plane" width="17" height="17" viewBox="0 0 24 24" fill="#fff"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.500V19l-2 1.500V22l3.500-1 3.500 1v-1.500L13 19v-5.500z"/></svg>
+  <svg id="bars" width="19" height="13" fill="#fff"><rect y="8" width="3.400" height="5" rx="1"/><rect x="5" y="5.500" width="3.400" height="7.500" rx="1"/><rect x="10" y="3" width="3.400" height="10" rx="1"/><rect x="15" width="3.400" height="13" rx="1"/></svg>
+  <svg width="28" height="14" fill="none" stroke="#fff"><rect x=".6" y=".6" width="23" height="12.400" rx="3.800" opacity=".5"/><rect x="2.600" y="2.600" width="17" height="8.400" rx="2" fill="#fff" stroke="none"/><path d="M26 5v4" stroke-width="2" opacity=".5"/></svg></div>
+  <div class="home"></div><div id="tap"></div></div></div>
+<div id="dots"></div>
+<div id="logo"></div>
+<div id="text"></div>
+<script src="/video/stage.js"></script>
+</html>

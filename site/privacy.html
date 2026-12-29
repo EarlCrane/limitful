@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Limitful: privacy</title>
+<meta name="description" content="What Limitful keeps, where it keeps it, and what leaves your phone or computer.">
+<link rel="canonical" href="https://limitful.ai/privacy.html">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<meta name="theme-color" content="#13201a">
+<style>
+  @font-face { font-family: "Outfit"; src: url("fonts/outfit.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  body { margin: 0; background: #eef2ef; color: #13201a; font: 1.125rem/1.6 "Charter", "Iowan Old Style", "Palatino Linotype", Georgia, serif; }
+  header { background: #13201a; padding: 1.1rem clamp(1.25rem, 5vw, 4rem); }
+  header img { display: block; height: 1.9rem; width: auto; }
+  main { max-width: 42rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+  h1, h2 { font-weight: 400; line-height: 1.15; }
+  h1 { font-size: 2.6rem; margin: 0; }
+  h2 { font-size: 1.6rem; margin: 2.4rem 0 0.6rem; }
+  p, ul { margin: 0.8rem 0; }
+  li { margin: 0.4rem 0; }
+  a { color: #0b6b58; }
+  .when { color: #5e6e66; font-family: "Outfit", system-ui, sans-serif; font-size: 1rem; }
+</style>
+</head>
+<body>
+<header><a href="/"><img src="wordmark-dark.svg" alt="Limitful" width="632" height="164"></a></header>
+<main>
+  <h1>Privacy</h1>
+  <p class="when">For the Limitful phone app, the computer app and this website. December 25, 2026.</p>
+  <p>Limitful has no accounts and no servers. The people who make it never receive your recordings, transcripts or anything about how you use it. There are no ads, analytics or trackers in the apps.</p>
+
+  <h2>The phone app</h2>
+  <p>Recordings copied from your pendant, their transcripts, names and reminders are stored on your phone. An iPhone's own backup, if you use one, includes them.</p>
+  <p>The app connects to something else only when you ask it to:</p>
+  <ul>
+    <li><b>Offline transcription.</b> Turning it on downloads a speech model from Hugging Face, which sees your internet address, as any download does. Speech is then turned into text on the phone.</li>
+    <li><b>Your own computer.</b> If you connect one, recordings are sent to it, and its transcripts, summaries, reminders and earlier recordings are copied to the phone. Questions you type under Ask go to that computer. Unless you set up HTTPS or a private network such as Tailscale, this connection is not encrypted, so use a network you trust.</li>
+    <li><b>Sharing and exporting.</b> Files go where you send them.</li>
+  </ul>
+  <p>Bluetooth is used only to talk to the pendant. The app does not use your location or record with the phone's microphone. Android 11 and earlier ask for location permission before any app can look for Bluetooth devices. Notifications are made on the phone.</p>
+
+  <h2>Deleting</h2>
+  <p>Delete a recording from its own screen, or everything under Settings, Erase everything on this phone. Deleting on the phone does not delete copies on the pendant, on your computer, in a backup or anywhere you have shared them.</p>
+
+  <h2>The computer app</h2>
+  <p>Everything stays on your computer unless you choose Claude for summaries and Ask, which sends text to Anthropic, or Deepgram for transcription, which sends audio to Deepgram. Those companies handle it under their own policies. Connecting a calendar downloads its events. The full list is under <a href="https://github.com/andreibondarev/limitful#what-leaves-your-computer">What leaves your computer</a>.</p>
+
+  <h2>This website</h2>
+  <p>Visits to the front page are counted with <a href="https://plausible.io/data-policy">Plausible</a>, without cookies or personal data. This page counts nothing.</p>
+
+  <h2>Other people</h2>
+  <p>A pendant records the people around you. Many places require their agreement. Ask first.</p>
+
+  <h2>Questions</h2>
+  <p>Open an issue on <a href="https://github.com/andreibondarev/limitful/issues">GitHub</a>, without private details, as it is public. Report a security problem <a href="https://github.com/andreibondarev/limitful/security/advisories/new">privately</a>. Changes to this page are kept in the project's public history.</p>
+</main>
+</body>
+</html>

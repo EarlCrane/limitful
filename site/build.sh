@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")/.."
 rm -rf _site
 mkdir -p _site
-cp -R site/index.html site/img site/fonts _site/
+cp -R site/index.html site/privacy.html site/img site/fonts _site/
 cp assets/wordmark.svg assets/wordmark-dark.svg _site/
 cp assets/logo.svg _site/favicon.svg
 cp assets/promo/limitful-promo.mp4 assets/promo/poster.jpg _site/

@@ -1,14 +1,15 @@
+import { useFonts } from "expo-font";
+import { Brand, Button, dark, fonts, forest, gold, IconButton, light, paper, Signal, ui, type Colours } from "./src/brand";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  AppState,
+  Alert,
+  BackHandler,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Switch,
   Text,
   TextInput,
@@ -18,19 +19,22 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
+import { Lifelog } from "./src/Lifelog";
 import type { Status } from "./src/engine";
 import type { Note } from "./src/queue";
-import { signIn, tidyAddress } from "./src/server";
-import { booted, recent, start, stop, subscribe, syncNow } from "./src/service";
-import { type Saved, load, save } from "./src/settings";
+import { client, signIn, tidyAddress } from "./src/server";
+import { booted, eraseEverything, recent, start, stop, subscribe, syncNow } from "./src/service";
+import { addDemo, removeDemo } from "./src/demo";
+import { About, YourRecordings } from "./src/Extras";
+import { Mishap } from "./src/Mishap";
+import { openQueue } from "./src/queue";
+import { type Saved, forget, load, save } from "./src/settings";
+import { supported as staysOpen } from "./modules/background-sync";
 import { computerLine, pendantLine } from "./src/words";
 
-type Colours = { bg: string; panel: string; ink: string; muted: string; accent: string; onAccent: string; line: string; bad: string };
-const LIGHT: Colours = { bg: "#eef2ef", panel: "#ffffff", ink: "#13201a", muted: "#5e6e66", accent: "#0b6b58", onAccent: "#ffffff", line: "#d5ddd8", bad: "#a3341f" };
-const DARK: Colours = { bg: "#0f1613", panel: "#18211d", ink: "#e4ece7", muted: "#8fa097", accent: "#63d2b6", onAccent: "#0f1613", line: "#2a3530", bad: "#ff9b85" };
-
 export default function App() {
-  const colours = useColorScheme() === "dark" ? DARK : LIGHT;
+  const colours = useColorScheme() === "dark" ? dark : light;
+  const [ready, fontError] = useFonts(fonts);
   const [saved, setSaved] = useState<Saved | null | undefined>(undefined);
 
   useEffect(() => {
@@ -43,35 +47,75 @@ export default function App() {
   // Syncing follows the sign-in, whichever screen is up.
   useEffect(() => {
     if (saved === undefined) return;
-    if (saved?.token) start(saved);
+    if (saved?.local) start(saved);
     else stop();
   }, [saved]);
 
   const change = useCallback((next: Saved) => {
-    setSaved(next);
-    save(next).catch(() => {});
+    save(next).then(() => setSaved(next)).catch(() => Alert.alert("Could not save your settings."));
   }, []);
+
+  const fresh = { local: true, address: saved?.address ?? "", token: null, alerts: true, live: false,
+    speech: false, restore: true, background: true, demo: false };
+  const look = async () => {
+    await addDemo(await openQueue());
+    change({ ...fresh, freeWhen: "computer", demo: true });
+  };
+  const leave = async () => {
+    await removeDemo(await openQueue());
+    await forget();
+    setSaved(null);
+  };
+  const erase = async () => {
+    const was = saved;
+    await eraseEverything();
+    setSaved(null);
+    if (was?.token) client(was.address, was.token)("/api/logout", {}).catch(() => {});
+  };
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="auto" />
-      <SafeAreaView style={{ flex: 1, backgroundColor: colours.bg }}>
-        {saved === undefined ? (
-          <View style={styles.centre}>
-            <ActivityIndicator color={colours.accent} />
+      <StatusBar style="light" />
+      <SafeAreaView edges={["left", "right", "top"]} style={{ flex: 1, backgroundColor: forest }}>
+        <Mishap>
+        {saved === undefined || (!ready && !fontError) ? (
+          <View style={[ui.center, { flex: 1, gap: 24 }]}>
+            <Brand width={160} />
+            <ActivityIndicator color={gold} />
           </View>
-        ) : saved?.token ? (
-          <Home saved={saved} token={saved.token} change={change} colours={colours} />
+        ) : saved?.local ? (
+          <Home saved={saved} change={change} colours={colours} leave={leave} erase={erase} />
         ) : (
-          <SignIn address={saved?.address ?? ""} colours={colours}
-            done={(address, token) => change({
-              address, token, freeWhen: saved?.freeWhen ?? "computer",
-              alerts: saved?.alerts ?? true, live: saved?.live ?? false,
-            })} />
+          <Welcome colours={colours} begin={freeWhen => change({ ...fresh, freeWhen })}
+            look={() => { look().catch(() => Alert.alert("Could not open the sample recordings.")); }} />
         )}
+        </Mishap>
       </SafeAreaView>
     </SafeAreaProvider>
   );
+}
+
+function Welcome({ colours: c, begin, look }: { colours: Colours; begin(choice: Saved["freeWhen"]): void; look(): void }) {
+  return <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
+    <View style={{ paddingHorizontal: 24, paddingTop: 18, paddingBottom: 28, gap: 16, flexGrow: 1, justifyContent: "center" }}>
+      <Brand width={145} />
+      <Signal />
+      <Text style={[ui.title, { fontSize: 39, lineHeight: 44, color: paper }]}>Your Lifelog,{"\n"}on this phone.</Text>
+      <Text style={[ui.copy, { color: "#b5c9bf" }]}>Listen, read and search your recordings offline. No computer required.</Text>
+    </View>
+    <SafeAreaView edges={["bottom"]} style={{ backgroundColor: c.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28 }}>
+      <View style={[ui.screen, { gap: 14, paddingBottom: 18 }]}>
+        <Text style={[ui.heading, { color: c.ink }]}>Connect your pendant</Text>
+        <Text style={[ui.copy, { color: c.muted }]}>Keep it nearby and accept the Bluetooth request. If already paired, forget the old pairing over USB. Button pairing erases recordings.</Text>
+        <Text style={[ui.small, { color: c.ink }]}>Phone-only setup frees space on the pendant. Your phone may hold the only copy. Deleting the app can erase it.</Text>
+        <Button label="Set up on this phone" icon="bluetooth" colours={c} onPress={() => begin("phone")} />
+        <Button label="Keep audio on the pendant too" quiet colours={c} onPress={() => begin("computer")} />
+        <Pressable accessibilityRole="button" onPress={look} style={[ui.center, { minHeight: 44 }]}>
+          <Text style={[ui.label, { color: c.accent }]}>Look around with sample recordings</Text>
+        </Pressable>
+      </View>
+    </SafeAreaView>
+  </ScrollView>;
 }
 
 function SignIn({ address: known, done, colours }: { address: string; done: (address: string, token: string) => void; colours: Colours }) {
@@ -79,10 +123,17 @@ function SignIn({ address: known, done, colours }: { address: string; done: (add
   const [passcode, setPasscode] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const input = [styles.input, { color: colours.ink, borderColor: colours.line, backgroundColor: colours.panel }];
+  const input = [ui.input, { color: colours.ink, borderColor: colours.line, backgroundColor: colours.panel }];
 
   const go = async () => {
     if (!address.trim() || !passcode) return setProblem("Enter the address and the passcode.");
+    if (!/^https:\/\//i.test(address.trim())) {
+      const allowed = await new Promise<boolean>(resolve => Alert.alert(
+        "Connect over HTTP?", "Anyone able to read this connection could see the passcode, recordings and transcripts. Only continue on a trusted private network.",
+        [{ text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+          { text: "Connect", onPress: () => resolve(true) }]));
+      if (!allowed) return;
+    }
     setBusy(true);
     setProblem(null);
     try {
@@ -96,33 +147,38 @@ function SignIn({ address: known, done, colours }: { address: string; done: (add
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: colours.ink }]}>Connect to your Lifelog</Text>
-        <Text style={[styles.body, { color: colours.muted }]}>
-          On your computer, open the Lifelog, go to Settings, Phone, and turn on phone access. It shows the address to
-          type here.
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colours.bg }} behavior="padding">
+      <ScrollView contentContainerStyle={ui.screen} keyboardShouldPersistTaps="handled">
+        <Text style={[ui.title, { color: colours.ink }]}>Computer backup</Text>
+        <Text style={[ui.copy, { color: colours.muted }]}>
+          On your computer, turn on Settings → Phone. Enter the address and passcode below. Use HTTPS for encryption.
         </Text>
-        <Text style={[styles.label, { color: colours.ink }]}>Address</Text>
+        <Text style={[ui.label, { color: colours.ink }]}>Address</Text>
         <TextInput style={input} value={address} onChangeText={setAddress} placeholder="192.168.1.20:4748"
           placeholderTextColor={colours.muted} autoCapitalize="none" autoCorrect={false} keyboardType="url"
           accessibilityLabel="Address" />
-        <Text style={[styles.label, { color: colours.ink }]}>Passcode</Text>
+        <Text style={[ui.label, { color: colours.ink }]}>Passcode</Text>
         <TextInput style={input} value={passcode} onChangeText={setPasscode} secureTextEntry autoCapitalize="none"
           autoCorrect={false} onSubmitEditing={go} returnKeyType="go" accessibilityLabel="Passcode" />
-        {problem ? <Text style={[styles.body, { color: colours.bad }]} accessibilityRole="alert">{problem}</Text> : null}
-        <Button label={busy ? "Connecting" : "Connect"} onPress={go} disabled={busy} colours={colours} />
+        <Text style={[ui.small, { color: colours.muted }]}>Connecting uploads pending recordings and downloads transcripts, reminders and saved pendant audio to this phone.</Text>
+        {problem ? <Text style={[ui.copy, { color: colours.bad }]} accessibilityRole="alert">{problem}</Text> : null}
+        <Button label={busy ? "Connecting" : "Connect and sync"} onPress={go} disabled={busy} colours={colours} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
-function Home({ saved, token, change, colours }: { saved: Saved; token: string; change: (next: Saved) => void; colours: Colours }) {
+function Home({ saved, change, colours, leave, erase }: {
+  saved: Saved; change: (next: Saved) => void; colours: Colours; leave(): Promise<void>; erase(): Promise<void>;
+}) {
   const [status, setStatus] = useState<Status | null>(null);
   const [open, setOpen] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [web, setWeb] = useState(false);
   const [page, setPage] = useState<"loading" | "shown" | "unreachable">("loading");
   const [attempt, setAttempt] = useState(0);
   const [now, setNow] = useState(Date.now());
+  const [history, setHistory] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
 
   useEffect(() => subscribe(setStatus), []);
@@ -134,23 +190,39 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
     if (open) recent(12).then(setNotes).catch(() => {});
   }, [open, status?.lastSyncMs]);
 
-  const signOut = () => change({ ...saved, token: null });
+  useEffect(() => {
+    if (!linking && !web) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => { setLinking(false); setWeb(false); return true; });
+    return () => sub.remove();
+  }, [linking, web]);
+
+  const signOut = () => {
+    setWeb(false);
+    change({ ...saved, token: null });
+    if (saved.token) client(saved.address, saved.token)("/api/logout", {}).catch(() => {});
+  };
   // The app has the session as a token; the page needs it as a cookie, and this address swaps one for the other.
   const source = useMemo(
-    () => ({ uri: `${saved.address}/api/adopt`, headers: { Authorization: `Bearer ${token}` } }),
-    [saved.address, token],
+    () => ({ uri: `${saved.address}/api/adopt`, headers: { Authorization: `Bearer ${saved.token}` } }),
+    [saved.address, saved.token],
   );
-  const second = status ? computerLine(status) : null;
+  const second = status && saved.token ? computerLine(status) : null;
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flex: 1 }}>
+      {linking ? <>
+        <View style={[ui.between, { padding: 14 }]}><Brand /><IconButton label="Cancel" icon="x" color={paper} onPress={() => setLinking(false)} /></View>
+        <SignIn address={saved.address} colours={colours} done={(address, token) => {
+          change({ ...saved, address, token, restore: true, freeWhen: "computer" });
+          setLinking(false);
+        }} />
+      </> : web && saved.token ? <View style={{ flex: 1 }}>
+        <View style={[ui.between, { padding: 14 }]}><Brand /><IconButton label="Back to phone" icon="x" color={paper} onPress={() => setWeb(false)} /></View>
         {page === "unreachable" ? (
-          <View style={[styles.centre, { padding: 24 }]}>
-            <Text style={[styles.title, { color: colours.ink, textAlign: "center" }]}>Your computer is out of reach</Text>
-            <Text style={[styles.body, { color: colours.muted, textAlign: "center" }]}>
-              The Lifelog lives on your computer at {saved.address}. Recordings are still copied from the pendant to
-              this phone, and passed on when the computer is in reach again.
+          <View style={[ui.center, { padding: 24, backgroundColor: colours.bg, flex: 1, gap: 16 }]}>
+            <Text style={[ui.title, { color: colours.ink, textAlign: "center" }]}>Your computer is out of reach</Text>
+            <Text style={[ui.copy, { color: colours.muted, textAlign: "center" }]}>
+              Your phone library is available offline. The web client at {saved.address} needs a connection.
             </Text>
             <Button label="Try again" colours={colours} onPress={() => {
               setPage("loading");
@@ -165,96 +237,110 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
             allowsInlineMediaPlayback mediaPlaybackRequiresUserAction={false} allowsBackForwardNavigationGestures
             pullToRefreshEnabled />
         )}
-      </View>
-      <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityHint="Shows pendant and sync details"
-        style={[styles.strip, { backgroundColor: colours.panel, borderTopColor: colours.line }]}>
-        {status?.pendant === "syncing" || status?.pendant === "connecting" || status?.pendant === "looking" ? (
-          <ActivityIndicator size="small" color={colours.accent} />
-        ) : (
-          <View style={[styles.dot, { backgroundColor: status?.pendant === "error" ? colours.bad : status?.pendant === "idle" ? colours.accent : colours.muted }]} />
-        )}
-        <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={[styles.stripText, { color: colours.ink }]}>
-            {status ? pendantLine(status, now) : "Starting"}
-          </Text>
-          {second ? <Text numberOfLines={1} style={[styles.stripSmall, { color: colours.muted }]}>{second}</Text> : null}
-        </View>
-      </Pressable>
-
+      </View> : <Lifelog colours={colours} saved={saved} change={change} status={status}
+        settings={() => setOpen(true)} web={() => { setPage("loading"); setWeb(true); }} />}
       <Modal visible={open} animationType="slide" transparent onRequestClose={() => setOpen(false)}>
-        <View style={{ flex: 1 }}>
-        <Pressable style={styles.shade} onPress={() => setOpen(false)} accessibilityLabel="Close" />
-        <SafeAreaView edges={["bottom"]} style={[styles.sheet, { backgroundColor: colours.panel }]}>
-          <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
-            <Text style={[styles.title, { color: colours.ink }]}>Pendant</Text>
+        <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#071d1866" }}>
+          <Pressable style={{ flex: 1 }} onPress={() => setOpen(false)} accessibilityLabel="Close" />
+          <SafeAreaView edges={["bottom"]} style={{ backgroundColor: colours.bg, maxHeight: "88%", borderTopLeftRadius: 28, borderTopRightRadius: 28 }}>
+          <View style={[ui.between, { paddingHorizontal: 22, paddingTop: 20, paddingBottom: 12 }]}>
+            <Text style={[ui.title, { color: colours.ink }]}>Settings</Text>
+            <IconButton icon="x" label="Close settings" color={colours.ink} fill={colours.wash} onPress={() => setOpen(false)} />
+          </View>
+          <ScrollView contentContainerStyle={[ui.screen, { paddingTop: 0, gap: 16 }]}>
+            {saved.demo ? <View style={{ padding: 20, backgroundColor: forest, borderRadius: 20, gap: 16 }}>
+              <Text style={[ui.copy, { color: paper }]}>These recordings are samples: a made-up conversation, read by synthetic voices.</Text>
+              <Button yellow label="Set up my pendant" icon="bluetooth" colours={colours}
+                onPress={() => { setOpen(false); leave().catch(() => Alert.alert("Could not remove the sample recordings.")); }} />
+            </View> : <>
+            <View style={{ padding: 20, backgroundColor: forest, borderRadius: 20, gap: 16 }}>
             {status ? (
               <View style={{ gap: 4 }}>
-                <Text style={[styles.body, { color: status.pendant === "error" ? colours.bad : colours.ink }]}>{pendantLine(status, now)}</Text>
-                {second ? <Text style={[styles.body, { color: colours.muted }]}>{second}</Text> : null}
-                {status.battery !== null ? <Text style={[styles.body, { color: colours.muted }]}>Battery {status.battery}%</Text> : null}
-                {status.hoursFree !== null ? <Text style={[styles.body, { color: colours.muted }]}>Room for {status.hoursFree} more hours</Text> : null}
+                <Text style={[ui.copy, { color: paper }]}>{pendantLine(status, now)}</Text>
+                {second ? <Text style={[ui.copy, { color: "#b5c9bf" }]}>{second}</Text> : null}
+                {status.battery !== null ? <Text style={[ui.copy, { color: "#b5c9bf" }]}>Battery {status.battery}%</Text> : null}
+                {status.hoursFree !== null ? <Text style={[ui.copy, { color: "#b5c9bf" }]}>Room for {status.hoursFree} more hours</Text> : null}
               </View>
             ) : null}
-            <Button label="Sync now" colours={colours} onPress={() => { syncNow(); }}
+            <Button yellow icon="refresh-cw" label="Sync now" colours={colours} onPress={() => { syncNow(); }}
               disabled={!status || status?.pendant === "syncing" || status?.pendant === "connecting" || status?.pendant === "looking"} />
-            <View style={[styles.row, { borderTopColor: colours.line }]}>
+            </View>
+            <Text style={[ui.label, { color: colours.ink }]}>Computer backup</Text>
+            {saved.token ? <>
+              <Text style={[ui.small, { color: colours.muted }]}>{saved.address}</Text>
+              <View style={ui.row}>
+                <Text style={[ui.label, { color: colours.ink, flex: 1 }]}>Download earlier pendant audio</Text>
+                <Switch accessibilityLabel="Download earlier pendant audio" value={saved.restore}
+                  onValueChange={restore => change({ ...saved, restore })} trackColor={{ true: colours.accent }} />
+              </View>
+              <Text style={[ui.small, { color: colours.muted }]}>Disconnecting keeps local recordings. Any pending reminder changes for this session will stop syncing.</Text>
+              <Button label="Disconnect computer" quiet colours={colours} onPress={() => {
+                setOpen(false); signOut();
+              }} />
+            </> : <Button label="Connect a computer" quiet colours={colours} onPress={() => {
+              setOpen(false); setLinking(true);
+            }} />}
+            <View style={[ui.row, { borderTopColor: colours.line, borderTopWidth: 1, paddingTop: 16 }]}>
               <View style={{ flex: 1, gap: 4 }}>
-                <Text style={[styles.label, { color: colours.ink }]} nativeID="free-label">Free up the pendant away from the computer</Text>
-                <Text style={[styles.small, { color: colours.muted }]}>
-                  Off: a recording is deleted from the pendant only once your computer has it. On: it is deleted as
-                  soon as it is on this phone, so the pendant never fills up on a trip, and until you are back this
-                  phone holds the only copy.
+                <Text style={[ui.label, { color: colours.ink }]} nativeID="free-label">Free space after saving on this phone</Text>
+                <Text style={[ui.small, { color: colours.muted }]}>
+                  When on, this phone may hold the only copy. When off, audio stays on the pendant until a computer confirms receipt. Without a backup the pendant can fill up.
                 </Text>
               </View>
               <Switch value={saved.freeWhen === "phone"} accessibilityLabelledBy="free-label"
-                onValueChange={(on) => change({ ...saved, freeWhen: on ? "phone" : "computer" })}
+                onValueChange={(on) => on ? Alert.alert("Free space on the pendant?", "After syncing, this phone may hold the only copy of your audio.", [
+                  { text: "Cancel", style: "cancel" },
+                  { text: "Allow", onPress: () => change({ ...saved, freeWhen: "phone" }) },
+                ]) : change({ ...saved, freeWhen: "computer" })}
                 trackColor={{ true: colours.accent }} />
             </View>
-            <View style={[styles.row, { borderTopColor: colours.line }]}>
+            <View style={[ui.row, { borderTopColor: colours.line, borderTopWidth: 1, paddingTop: 16 }]}>
               <View style={{ flex: 1, gap: 4 }}>
-                <Text style={[styles.label, { color: colours.ink }]} nativeID="alerts-label">Tell me when syncing stops</Text>
-                <Text style={[styles.small, { color: colours.muted }]}>
+                <Text style={[ui.label, { color: colours.ink }]} nativeID="alerts-label">Tell me when syncing stops</Text>
+                <Text style={[ui.small, { color: colours.muted }]}>
                   A notification if nothing has come from the pendant for four hours, or it is nearly full. Never at night.
                 </Text>
               </View>
               <Switch value={saved.alerts} accessibilityLabelledBy="alerts-label"
                 onValueChange={(on) => change({ ...saved, alerts: on })} trackColor={{ true: colours.accent }} />
             </View>
-            <View style={[styles.row, { borderTopColor: colours.line }]}>
+            <View style={[ui.row, { borderTopColor: colours.line, borderTopWidth: 1, paddingTop: 16 }]}>
               <View style={{ flex: 1, gap: 4 }}>
-                <Text style={[styles.label, { color: colours.ink }]} nativeID="live-label">Sync as you talk (experimental)</Text>
-                <Text style={[styles.small, { color: colours.muted }]}>
-                  Off: with the app off screen, it syncs when the pendant comes back in reach or its battery level
-                  moves. On: the pendant also tells the phone whenever it hears something, so recordings arrive
-                  within minutes. Likely to use more of the pendant's battery; not yet measured.
+                <Text style={[ui.label, { color: colours.ink }]} nativeID="live-label">Sync as you talk (experimental)</Text>
+                <Text style={[ui.small, { color: colours.muted }]}>
+                  Sync when the pendant hears speech, even with the app in the background. This may use more battery.
                 </Text>
               </View>
               <Switch value={saved.live} accessibilityLabelledBy="live-label"
                 onValueChange={(on) => { change({ ...saved, live: on }); setTimeout(syncNow, 500); }}
                 trackColor={{ true: colours.accent }} />
             </View>
+            {staysOpen ? <View style={[ui.row, { borderTopColor: colours.line, borderTopWidth: 1, paddingTop: 16 }]}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[ui.label, { color: colours.ink }]} nativeID="background-label">Sync in the background</Text>
+                <Text style={[ui.small, { color: colours.muted }]}>
+                  Keeps the pendant connected while you use other apps. Android shows a notification while this is on.
+                </Text>
+              </View>
+              <Switch value={saved.background} accessibilityLabelledBy="background-label"
+                onValueChange={(on) => { change({ ...saved, background: on }); setTimeout(syncNow, 500); }}
+                trackColor={{ true: colours.accent }} />
+            </View> : null}
             {notes.length ? (
-              <View style={[styles.row, { borderTopColor: colours.line }]}>
+              <View style={[ui.row, { borderTopColor: colours.line, borderTopWidth: 1, paddingTop: 16 }]}>
                 <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={[styles.label, { color: colours.ink }]}>Lately</Text>
-                  {notes.map((each, index) => (
-                    <Text key={index} style={[styles.small, { color: colours.muted }]}>
+                  <Button quiet label={history ? "Hide sync history" : "Show sync history"} colours={colours} onPress={() => setHistory(!history)} />
+                  {history && notes.map((each, index) => (
+                    <Text key={index} style={[ui.small, { color: colours.muted }]}>
                       {new Date(each.atMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}  {each.what}
                     </Text>
                   ))}
                 </View>
               </View>
             ) : null}
-            <View style={[styles.row, { borderTopColor: colours.line }]}>
-              <View style={{ flex: 1, gap: 4 }}>
-                <Text style={[styles.label, { color: colours.ink }]}>Computer</Text>
-                <Text style={[styles.small, { color: colours.muted }]}>{saved.address}</Text>
-              </View>
-              <Button label="Sign out" quiet colours={colours} onPress={() => {
-                setOpen(false);
-                signOut();
-              }} />
-            </View>
+            </>}
+            <YourRecordings colours={colours} erase={async () => { setOpen(false); await erase(); }} />
+            <About colours={colours} />
           </ScrollView>
         </SafeAreaView>
         </View>
@@ -262,35 +348,3 @@ function Home({ saved, token, change, colours }: { saved: Saved; token: string; 
     </View>
   );
 }
-
-function Button({ label, onPress, disabled, quiet, colours }: { label: string; onPress: () => void; disabled?: boolean; quiet?: boolean; colours: Colours }) {
-  return (
-    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled: !!disabled }}
-      style={({ pressed }) => [
-        styles.button,
-        quiet ? { borderWidth: 1, borderColor: colours.line } : { backgroundColor: colours.accent },
-        (pressed || disabled) && { opacity: 0.6 },
-      ]}>
-      <Text style={[styles.buttonText, { color: quiet ? colours.ink : colours.onAccent }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
-  centre: { flex: 1, alignItems: "center", justifyContent: "center", gap: 14 },
-  form: { padding: 24, gap: 10, maxWidth: 520, width: "100%", alignSelf: "center" },
-  title: { fontSize: 22, fontWeight: "700" },
-  body: { fontSize: 16, lineHeight: 23 },
-  small: { fontSize: 14, lineHeight: 20 },
-  label: { fontSize: 16, fontWeight: "600", marginTop: 6 },
-  input: { fontSize: 17, borderWidth: 1, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12 },
-  button: { minHeight: 48, borderRadius: 10, paddingHorizontal: 18, alignItems: "center", justifyContent: "center", marginTop: 6 },
-  buttonText: { fontSize: 17, fontWeight: "600" },
-  strip: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, minHeight: 48, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
-  stripText: { fontSize: 15, fontWeight: "500" },
-  stripSmall: { fontSize: 13 },
-  dot: { width: 10, height: 10, borderRadius: 5, marginHorizontal: 5 },
-  shade: { flex: 1, backgroundColor: "rgba(0,0,0,0.4)" },
-  sheet: { borderTopLeftRadius: 18, borderTopRightRadius: 18, maxHeight: "80%" },
-  row: { flexDirection: "row", alignItems: "center", gap: 14, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14 },
-});

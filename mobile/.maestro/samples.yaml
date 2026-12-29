@@ -1,0 +1,59 @@
+# Walks through the app with the sample recordings, on an emulator or a simulator.
+# The pictures are also the starting point for store screenshots.
+appId: ai.limitful.app
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible: "Connect your pendant"
+    timeout: 60000
+- takeScreenshot: 01-welcome
+- scrollUntilVisible:
+    element: "Look around with sample recordings"
+- tapOn: "Look around with sample recordings"
+- extendedWaitUntil:
+    visible: ".*When a van breaks down.*"
+    timeout: 30000
+- takeScreenshot: 02-lifelog
+- tapOn: "Play When a van breaks down"
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 30000
+- assertVisible: ".*real numbers at the end.*"
+- takeScreenshot: 03-recording
+- tapOn: "Share recording"
+- assertVisible: "Share this recording"
+- tapOn: "(?i)cancel"
+- tapOn: "Back to Lifelog"
+- tapOn: "Search recordings"
+- tapOn: "Search all recordings"
+- inputText: "questionnaire"
+- extendedWaitUntil:
+    visible: ".*What Elena needs to decide.*"
+    timeout: 15000
+- assertNotVisible: ".*When a van breaks down.*"
+- takeScreenshot: 04-search
+- tapOn: "Close search"
+- tapOn: "Reminders"
+- assertVisible: ".*Send Elena the pilot proposal.*"
+- tapOn: "New reminder on this phone"
+- inputText: "Buy flour"
+- takeScreenshot: 05-reminders
+- tapOn: "Add reminder"
+- assertVisible: ".*Buy flour.*"
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible: ".*These recordings are samples.*"
+    timeout: 10000
+- takeScreenshot: 06-settings
+- scrollUntilVisible:
+    element: ".*Version 1.*"
+- takeScreenshot: 07-about
+- scrollUntilVisible:
+    element: "Set up my pendant"
+    direction: UP
+- tapOn: "Set up my pendant"
+- extendedWaitUntil:
+    visible: "Connect your pendant"
+    timeout: 15000

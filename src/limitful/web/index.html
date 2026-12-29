@@ -1883,7 +1883,8 @@ function phonePanel(onChange) {
         el("p", { className: "note", textContent: `${p.signed_in === 1 ? "1 device is" : `${p.signed_in} devices are`} signed in. A device stays signed in for 30 days.` }),
         el("div", { className: "row" }, out));
     }
-    parts.push(el("p", { className: "note", textContent: "The connection is not encrypted. Use it on a network you trust, such as your home Wi-Fi: on shared Wi-Fi, others could read what is sent, the passcode included. The computer must be on and running Limitful." }));
+    if (p.secure) parts.push(el("p", { className: "note", textContent: "HTTPS is on. Use the address covered by your certificate." }));
+    else parts.push(el("p", { className: "note", textContent: "The connection is not encrypted. Use it on a network you trust, such as your home Wi-Fi: on shared Wi-Fi, others could read what is sent, the passcode included. The computer must be on and running Limitful." }));
     box.replaceChildren(...parts, tell);
   };
   get("/api/phone").then(draw).catch(() => {

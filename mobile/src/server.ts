@@ -13,7 +13,7 @@ export function tidyAddress(typed: string): string {
 
 async function call(url: string, init: RequestInit): Promise<Response> {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => stop.abort(), url.endsWith("/api/ask") ? 180000 : TIMEOUT_MS);
   try {
     return await fetch(url, { ...init, signal: stop.signal });
   } catch (err) {
@@ -56,19 +56,41 @@ export function computer(address: string, token: string): Computer {
     });
     if (reply.status === 401) throw new SignedOut("signed out");
     if (!reply.ok) throw new Unreachable(`the computer answered ${reply.status}`);
+    return reply;
   };
   return {
     upload: (pages: FlashPage[]) => {
       const bytes = encodePages(pages);
       // Exactly these bytes as an ArrayBuffer, the one binary body every fetch here accepts.
       const body = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-      return send("/api/pages", "application/octet-stream", body);
+      return send("/api/pages", "application/octet-stream", body).then(async reply => {
+        const receipt = await reply.json().catch(() => null);
+        if (receipt?.received !== pages.length) throw new Unreachable("Incomplete upload receipt.");
+      });
     },
-    finish: () => send("/api/pages/finish", "application/json", "{}"),
-    report: (reading) =>
-      send("/api/pendant", "application/json", JSON.stringify({
+    finish: async () => { await send("/api/pages/finish", "application/json", "{}"); },
+    report: async (reading) => {
+      await send("/api/pendant", "application/json", JSON.stringify({
         action: "reading", battery: reading.battery, pages: reading.pages,
         free_pages: reading.freePages, total_pages: reading.totalPages,
-      })),
+      }));
+    },
+  };
+}
+
+export function client(address: string, token: string) {
+  return async function request<T>(path: string, data?: object): Promise<T> {
+    const reply = await call(address + path, {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      ...(data && { method: "POST", body: JSON.stringify(data) }),
+    });
+    if (reply.status === 401) throw new SignedOut("Reconnect your computer under Settings.");
+    if (!reply.ok) throw new Error((await reply.text()).slice(0, 180) || "Could not reach your archive.");
+    if (path === "/api/ask") {
+      const result = JSON.parse((await reply.text()).trim().split("\n").pop() || "{}");
+      if (!result.answer) throw new Error(result.error || "No answer received.");
+      return result;
+    }
+    return reply.json();
   };
 }

@@ -1,0 +1,14 @@
+# Sets the app up without samples and leaves it running, for the background check in scripts/check_android.sh.
+appId: ai.limitful.app
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "Connect your pendant"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Keep audio on the pendant too"
+- tapOn: "Keep audio on the pendant too"
+- extendedWaitUntil:
+    visible: "Your first recording"
+    timeout: 30000
+- takeScreenshot: 08-first-run

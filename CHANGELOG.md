@@ -16,6 +16,27 @@ To get them, pull and run `uv sync`. What is planned is in the
   otherwise stays queued for the next sync; audio is never dropped. See
   [Transcription](docs/guide.md#transcription). Closes #32. ([@EarlCrane])
 
+## 2026-12-25
+
+- The phone app works on its own. It keeps, plays, searches and transcribes
+  recordings on the phone, and backs up to the computer's Lifelog when you
+  connect one. ([@andreibondarev])
+- Share a recording from the phone app, export a month of them as a zip, or
+  erase everything on the phone. ([@andreibondarev])
+- Look around the phone app with sample recordings, without a pendant.
+  ([@andreibondarev])
+- On Android, the phone app keeps syncing off screen, the back button closes
+  what is open, and dark mode works. ([@andreibondarev])
+- Recordings keep playing with the phone locked, with controls on the lock
+  screen. ([@andreibondarev])
+- A damaged recording no longer stops the phone app from transcribing the
+  others. ([@andreibondarev])
+
+## 2026-12-14
+
+- When Anthropic turns down the API key saved in Settings, summaries say so
+  and what to do, instead of asking you to sign in. ([@andreibondarev])
+
 ## 2026-12-11
 
 - The player has a close button, which stops the audio and puts the player

@@ -20,8 +20,8 @@ Only the latest version is supported.
   Host header.
 - With phone access switched on (Settings, Phone; off by default): reaching
   anything but the sign-in page without the passcode, or changing phone access
-  from another device. That the connection is plain HTTP is known and stated
-  in the [guide](docs/guide.md#on-your-phone).
+  from another device. HTTP is the default. The
+  [guide](docs/guide.md#on-your-phone) describes HTTPS and private networks.
 - Data leaving the computer other than by the two choices listed under
   [What leaves your computer](README.md#what-leaves-your-computer).
 - API keys readable by anyone but you. They are kept in

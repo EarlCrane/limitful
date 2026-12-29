@@ -1,10 +1,8 @@
 /**
  * One connection to a pendant: set its clock, read its storage, download its pages.
  *
- * A port of the Pendant class in src/limitful/client.py, with one difference. The computer
- * frees pages on the pendant as soon as they are on its own disk. A phone is a stop on the
- * way, so the caller decides when a page is safe (`canFree`): by default only once the
- * computer has it. Nothing here touches Bluetooth or storage directly, so it runs in tests.
+ * A port of the Pendant class in src/limitful/client.py, with one difference. The caller
+ * decides when a page is safe to free after the phone has stored it. The link and storage are injected.
  */
 
 import {
@@ -162,7 +160,7 @@ export class Pendant {
     let reason: SyncReason = "stalled";
     let ackedTo: number | null = null;
     let unsaved: FlashPage[] = [];
-    // Pages in an unbroken run from the first one received. Only these can ever be freed:
+    // Pages in an unbroken run from the oldest one reported. Only these can ever be freed:
     // telling the pendant "up to N" deletes everything before N, including a page that went missing.
     let run: FlashPage[] = [];
     let gap = false;
@@ -173,7 +171,13 @@ export class Pendant {
       if (unsaved.length) {
         const batch = unsaved;
         unsaved = [];
-        await options.keep(batch);
+        try {
+          await options.keep(batch);
+        } catch (error) {
+          // Cleanup runs the checkpoint again. None of this batch may be acknowledged.
+          run = [];
+          throw error;
+        }
       }
       if (!run.length) return;
       const free = await options.canFree(run);
@@ -190,7 +194,7 @@ export class Pendant {
 
     this.reassembler.clear();
     this.pages = [];
-    let lastIndex: number | null = null;
+    let lastIndex = state.oldestFlashPage - 1;
     try {
       await this.link.write(this.encoder.setMode(true, false));
     } catch (err) {
@@ -213,7 +217,7 @@ export class Pendant {
         received += 1;
         unsaved.push(page);
         if (!gap) {
-          if (lastIndex === null || page.index === lastIndex + 1) {
+          if (page.index === lastIndex + 1) {
             run.push(page);
             lastIndex = page.index;
           } else if (page.index > lastIndex + 1) {
@@ -234,9 +238,6 @@ export class Pendant {
     } finally {
       this.pages = null;
       this.wake = null;
-      const batch = unsaved; // whatever arrived is kept, even if the link is gone
-      unsaved = [];
-      if (batch.length) await options.keep(batch);
       try {
         try {
           await checkpoint();

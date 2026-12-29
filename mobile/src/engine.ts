@@ -1,7 +1,7 @@
 /**
  * The app's one job in the background: when the pendant is near, pull its audio onto the
- * phone; when the computer can be reached, pass the audio on; and only then let the
- * pendant delete it. Bluetooth, storage and the network are handed in, so this runs in tests.
+ * phone. If linked, also send it to the computer. The release policy determines when
+ * the pendant can clear its copy. Bluetooth, storage and the network are handed in, so this runs in tests.
  */
 
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -12,15 +12,18 @@ import { type Link, Pendant, PendantError, type SyncReason } from "./pendant/syn
 
 export const pageId = (page: FlashPage) => toHex(sha256(page.data));
 
-/** Pages held on the phone until the computer has them. */
+/** Pages held on the phone, with optional desktop backup. */
 export interface Queue {
   /** Keep pages for good. One already held, or already passed on, is left as it is. */
   save(pages: FlashPage[]): Promise<void>;
   /** The oldest pages not yet passed on, up to about `maxBytes` of them. */
   pending(maxBytes: number): Promise<FlashPage[]>;
-  /** The computer has these: drop their audio, remember that they went. */
+  /** The computer has these: keep the audio and remember the receipt. */
   markUploaded(ids: string[]): Promise<void>;
+  /** A deleted recording is deliberately skipped even if the pendant offers it again. */
   uploaded(ids: string[]): Promise<boolean[]>;
+  needsFinish?(): Promise<boolean>;
+  finished?(): Promise<void>;
   waiting(): Promise<number>;
 }
 
@@ -80,7 +83,8 @@ const RETRY_COMPUTER_MS = 60_000;
 export type EngineOptions = {
   radio: Radio;
   queue: Queue;
-  computer: Computer;
+  computer?: Computer;
+  stopped?(): boolean;
   freeWhen(): FreeWhen;
   /** Between syncs, have the pendant send audio as it hears it, purely as a sign there is more to fetch. */
   live?(): boolean;
@@ -136,11 +140,14 @@ export class Engine {
     } catch (err) {
       this.set({ pendant: "error", problem: err instanceof Error ? err.message : String(err) });
     }
+    if (!this.options.computer || this.options.stopped?.()) return;
     try {
       this.computerFailedAt = -Infinity; // the end of a pass always tries the computer
       await this.passOn();
-      if (this.sentSinceFinish) {
+      if (this.options.stopped?.()) return;
+      if (this.sentSinceFinish || await this.options.queue.needsFinish?.()) {
         await this.options.computer.finish();
+        await this.options.queue.finished?.();
         this.sentSinceFinish = false;
       }
       if (this.reading) {
@@ -170,9 +177,12 @@ export class Engine {
       this.set({ battery: await connection.battery() });
       const result = await pendant.sync({
         ...this.options.sync,
+        stopped: this.options.stopped,
         keep: (pages) => queue.save(pages),
         canFree: async (pages) => {
+          if (this.options.stopped?.()) return [];
           if (this.options.freeWhen() === "phone") return pages.map(() => true);
+          if (!this.options.computer) return pages.map(() => false);
           await this.passOn().catch((err) => this.computerDown(err));
           return queue.uploaded(pages.map(pageId));
         },
@@ -242,9 +252,10 @@ export class Engine {
 
   /** Send the computer what is waiting, oldest first, until there is none or it cannot be reached. */
   private async passOn(): Promise<void> {
-    if (this.now() - this.computerFailedAt < RETRY_COMPUTER_MS) return;
+    if (!this.options.computer || this.now() - this.computerFailedAt < RETRY_COMPUTER_MS) return;
     while (true) {
       const pages = await this.options.queue.pending(UPLOAD_BYTES);
+      if (this.options.stopped?.()) return;
       if (!pages.length) break;
       await this.options.computer.upload(pages);
       await this.options.queue.markUploaded(pages.map(pageId));

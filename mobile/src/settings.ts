@@ -5,6 +5,9 @@ import * as SecureStore from "expo-secure-store";
 import type { FreeWhen } from "./engine";
 
 export type Saved = {
+  local: boolean;
+  speech: boolean;
+  restore: boolean;
   address: string;
   token: string | null;
   freeWhen: FreeWhen;
@@ -12,6 +15,10 @@ export type Saved = {
   alerts: boolean;
   /** Sync as audio is heard, not only when the pendant comes back or its battery level moves. */
   live: boolean;
+  /** Android: keep running, with a notification, so syncing carries on off screen. */
+  background: boolean;
+  /** Looking around with sample recordings. Nothing syncs. */
+  demo: boolean;
 };
 
 const KEY = "limitful.settings";
@@ -24,11 +31,16 @@ export async function load(): Promise<Saved | null> {
     const saved = JSON.parse((await SecureStore.getItemAsync(KEY, LOCKED_TOO)) ?? "null");
     if (!saved || typeof saved.address !== "string") return null;
     return {
+      restore: saved.restore === true,
+      speech: saved.speech === true,
+      local: saved.local === true || !!saved.token,
       address: saved.address,
       token: typeof saved.token === "string" ? saved.token : null,
       freeWhen: saved.freeWhen === "phone" ? "phone" : "computer",
       alerts: saved.alerts !== false,
       live: saved.live === true,
+      background: saved.background !== false,
+      demo: saved.demo === true,
     };
   } catch {
     return null;

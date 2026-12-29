@@ -13,10 +13,13 @@ each request for a signed-in session.
 
 from __future__ import annotations
 
+import base64
 import json
+import os
 import re
 import secrets
 import sqlite3
+import ssl
 import threading
 import time
 import zipfile
@@ -160,13 +163,17 @@ class Library:
     def phone(self) -> dict:
         """Where phone access stands, for Settings."""
         host, server = phone_mod.address(), self._phone_server
-        address = f"http://{host}:{server.server_port}" if host and server else None
-        far = phone_mod.tailscale_address() if server else None
+        secure = bool(server and isinstance(server.socket, ssl.SSLSocket))
+        if secure:
+            host = os.getenv("LIMITFUL_PHONE_HOST") or host
+        scheme = "https" if secure else "http"
+        address = f"{scheme}://{host}:{server.server_port}" if host and server else None
+        far = phone_mod.tailscale_address() if server and not secure else None
         away = f"http://{far}:{server.server_port}" if far and far != host else None
         return {
             "on": phone_mod.enabled(), "has_passcode": phone_mod.has_passcode(),
             "signed_in": phone_mod.signed_in(), "min_passcode": phone_mod.MIN_PASSCODE,
-            "address": address,
+            "address": address, "secure": secure,
             "qr": phone_mod.qr(address) if address else None,  # the address, for the phone's camera
             # The same, over Tailscale, for when the phone is somewhere else.
             "away": away, "away_qr": phone_mod.qr(away) if away else None,
@@ -194,9 +201,21 @@ class Library:
             if wanted and server is None and self.handler is not None:
                 port = self.port + 1 if self.phone_port is None else self.phone_port
                 try:
+                    cert, key = os.getenv("LIMITFUL_PHONE_CERT"), os.getenv("LIMITFUL_PHONE_KEY")
+                    context = None
+                    if cert is not None or key is not None:
+                        if not cert or not key:
+                            raise ValueError("Set both LIMITFUL_PHONE_CERT and LIMITFUL_PHONE_KEY for HTTPS.")
+                        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                        context.load_cert_chain(cert, key, password="")
                     server = ThreadingHTTPServer(("0.0.0.0", port), self.handler)
-                except OSError as err:
-                    self._phone_error = f"Could not use port {port}: {err.strerror or err}"
+                    if context:
+                        server.socket = context.wrap_socket(server.socket, server_side=True,
+                                                           do_handshake_on_connect=False)
+                except (OSError, ValueError) as err:
+                    if server:
+                        server.server_close()
+                    self._phone_error = f"Could not use port {port}: {err}"
                     return
                 server.phone = True  # every request through it must be signed in
                 self._phone_server, self._phone_error = server, None
@@ -274,6 +293,28 @@ class Library:
         day = datetime.fromtimestamp(added.start_ms / 1000).strftime("%Y-%m-%d") if added.new else None
         return {"added": added.new, "day": day, "start_ms": added.start_ms,
                 "duration_ms": added.duration_ms, "dated_by": added.dated_by}
+
+    def archived_pages(self, after: int) -> dict:
+        """A bounded batch of previously exported pendant audio for a phone.
+
+        Leave a margin around paused or forgotten intervals. A silenced file
+        may still have a partially overlapping raw page in the database.
+        """
+        if not 0 <= after < 2**53:
+            raise ValueError("Invalid page cursor.")
+
+        def read(store):
+            rows = store.db.execute(
+                "SELECT id, session, idx, hash, raw FROM pages WHERE id > ? AND exported = 1 "
+                "AND timestamp_ms >= 1577836800000 AND NOT EXISTS ("
+                " SELECT 1 FROM pauses WHERE start_ms <= pages.timestamp_ms + 3000 "
+                " AND (end_ms IS NULL OR end_ms >= pages.timestamp_ms - 3000)) "
+                "ORDER BY id LIMIT 128", (after,)).fetchall()
+            return {"after": rows[-1][0] if rows else after,
+                    "pages": [{"session": session, "index": idx, "hash": digest.hex(),
+                               "data": base64.b64encode(raw).decode("ascii")}
+                              for _, session, idx, digest, raw in rows]}
+        return self._with_store(read)
 
     def add_pages(self, body: bytes) -> dict:
         """Keep flash pages the phone app pulled off the pendant. `body` is what the pendant
@@ -1639,6 +1680,9 @@ def make_handler(library: Library):
                     return self._json(library.phone())
                 if path == "/":
                     return self._send(HTTPStatus.OK, index, "text/html; charset=utf-8")
+                if path == "/api/pages":
+                    after = parse_qs(url.query).get("after", ["0"])[0]
+                    return self._json(library.archived_pages(int(after)))
                 if path == "/api/days":
                     return self._json(library.days())
                 if path.startswith("/api/day/"):
@@ -2128,10 +2172,10 @@ def make_handler(library: Library):
             self._send(HTTPStatus.OK, json.dumps(reply).encode(), "application/json",
                        {"Set-Cookie": self._cookie(token)})
 
-        @staticmethod
-        def _cookie(token: str) -> str:
+        def _cookie(self, token: str) -> str:
+            secure = "; Secure" if isinstance(self.connection, ssl.SSLSocket) else ""
             return (f"{phone_mod.COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; "
-                    f"Max-Age={phone_mod.SESSION_DAYS * 86400}")
+                    f"Max-Age={phone_mod.SESSION_DAYS * 86400}{secure}")
 
         def _pages(self) -> None:
             try:

@@ -1,21 +1,20 @@
 # Limitful for the phone (experimental)
 
-An iPhone and Android app that copies recordings off the pendant while you are
-away from your computer, and passes them to the Lifelog on your computer when
-it is in reach. The computer still transcribes and stores everything; the app
-shows the same Lifelog page it serves.
+The phone pairs directly with the pendant and keeps the Lifelog in SQLite.
+Play, name, search, share, export and delete recordings, transcribe with
+Whisper Tiny and keep reminders offline. Connect a computer for backup, summaries, Ask and
+the web client. See [setup and data retention](../docs/guide.md#the-phone-app-experimental).
 
-**Status: run on one iPhone with one real pendant (firmware 1.1.20), never on
-Android.** Syncing with the app off screen is new and not yet measured over a
-day. Leave "Free up the pendant away from the computer" off until you have
-seen recordings arrive on the computer.
-
-What it is for, and how to pair the pendant with it, is in
-[the guide](../docs/guide.md#the-phone-app-experimental).
+**Start with expendable recordings and choose Keep audio on the pendant too.**
+The standalone flow has run on an iPhone simulator and an Android emulator,
+with sample recordings and no pendant. Locked-screen reliability and battery use on real devices are
+unmeasured. The previous Bluetooth implementation was tested on one iPhone
+and one pendant (firmware 1.1.20). Android has never been
+tried with a pendant. No pendant? Choose **Look around with sample recordings**.
 
 ## Building it
 
-It uses Bluetooth, so it does not run in Expo Go; it needs its own build.
+Use Node 22.13 or newer and a native build. Expo Go lacks the required modules.
 
 ```sh
 cd mobile
@@ -28,6 +27,60 @@ For an iPhone, Xcode needs an Apple ID to sign the app (a free one works; the
 app then has to be reinstalled every seven days, and a paid developer account
 removes that limit). A release build that runs without the computer nearby:
 `npx expo run:ios --device --configuration Release`.
+Without `--configuration Release` you get a Debug build, which asks for a
+development server on the computer. Xcode's Run button builds Debug while the
+identifier is `ai.limitful.app`, and Release once you use your own (below), so
+a copy signed with a free Apple ID works away from the computer. The project
+cannot see which account you have: the identifier is what decides.
+
+### Installing with AltStore or Sideloadly
+
+No paid developer account is needed for either, but you still need a free Apple
+ID. [AltStore Classic](https://altstore.io) and
+[Sideloadly](https://sideloadly.io) install an `.ipa` from a Mac or Windows
+computer and can re-sign it before it expires, while that computer is running
+and can reach the phone. Building the `.ipa` still takes a Mac with Xcode:
+
+```sh
+cd mobile
+npm ci
+npx expo prebuild --platform ios
+xcodebuild -workspace ios/Limitful.xcworkspace -scheme Limitful -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+  CODE_SIGNING_ALLOWED=NO build
+rm -rf build/Payload && mkdir -p build/Payload
+cp -R build/Build/Products/Release-iphoneos/Limitful.app build/Payload/
+(cd build && zip -qry Limitful.ipa Payload)
+```
+
+Open `mobile/build/Limitful.ipa` in either tool. With a free Apple ID the app
+still expires after seven days unless refreshed, at most three sideloaded apps
+can be active, and iOS 16 and later needs Developer Mode turned on. These tools
+may sign the app under a different bundle identifier, which installs a second,
+empty copy beside one installed from Xcode. Keep using one method, and do not
+delete the old copy until your recordings are backed up.
+
+The app only shows local notifications (the "pendant has stopped syncing"
+warning), so it does not need Apple's push notification entitlement, which a
+free Apple ID cannot sign. `app.json` turns it off with
+`enableRemoteNotifications: false` on the `expo-notifications` plugin. If Xcode
+still reports a push notification (`aps-environment`) problem, run
+`npx expo prebuild --platform ios --clean` to regenerate the iOS project.
+
+Apple ties an app's identifier to one developer team. If Xcode says
+`ai.limitful.app` is not available, make `mobile/.env.local` (git ignores it)
+with a name of your own:
+
+```sh
+LIMITFUL_APPLE_ID=yourname
+LIMITFUL_APPLE_TEAM_ID=XXXXXXXXXX   # optional
+```
+
+The app's identifier becomes `com.yourname.limitful`. Any unique name works; if
+you give an email address, the part before `@` is used. The team ID saves
+choosing your team in Xcode after each prebuild. Then run
+`npx expo prebuild --platform ios --clean` and build again. Keep the same name
+from then on: with a different one your phone installs a second, empty app.
 
 ## Checking changes
 
@@ -36,16 +89,17 @@ npm run typecheck
 npm test
 ```
 
-The tests cover the wire format (against vectors written by the Python code),
-the download, and the hand-over to the computer, using a pretend pendant. The
-Bluetooth, storage and screens are only type-checked.
+`npm run typecheck` and the tests need no phone. On each pull request GitHub also
+builds both apps, walks through them with sample recordings (`.maestro/`) and
+keeps the Android app and screenshots with the run. Releasing is described in
+[docs/phone-release.md](../docs/phone-release.md).
 
-## How it treats your recordings
+Tests exercise the wire format, interrupted sync and release policy with a
+simulated pendant, the SQLite schema, upgrade, retries, archive downloads,
+offline edits and recording deletion. The desktop tests exercise the HTTPS
+listener and page endpoints.
 
-- A page from the pendant is written to the phone's storage before anything
-  else happens to it.
-- The pendant is told it may delete a page only once the computer has
-  confirmed receiving it, unless you switch that off in the app.
-- Nothing is deleted past a page that went missing in transfer.
-- The connection to the computer is the same as the phone page's: a passcode,
-  and not encrypted. Use it on a network you trust, or over Tailscale.
+For a device check, sync a short non-sensitive phrase, enable transcription,
+then use airplane mode to verify playback and search after reopening. Connect
+the desktop, verify its copy and check that the phone can still play the
+recording after upload. Check **Settings → Show sync history** over a locked-screen day.
