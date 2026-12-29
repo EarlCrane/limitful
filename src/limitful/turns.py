@@ -14,11 +14,13 @@ from the enrolled voices, so this module needs no names.
 from __future__ import annotations
 
 import hashlib
+import sys
 import tarfile
 import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from . import config
 from .speakers import cache_dir, ensure_model
 
 if TYPE_CHECKING:
@@ -99,18 +101,26 @@ class SherpaDiarizer:
 
 
 _shared: SherpaDiarizer | None = None
-_unavailable = False
 
 
 def get_diarizer() -> SherpaDiarizer | None:
     """One shared diarizer, or None if its models cannot be had (then lines are judged one by one)."""
-    global _shared, _unavailable
-    if _shared is None and not _unavailable:
+    global _shared
+    if _shared is None:
         try:
             _shared = SherpaDiarizer()
-        except Exception:  # no network, a bad download, or sherpa cannot load: fall back quietly
-            _unavailable = True
+        except Exception as err:  # no network, a bad download, or sherpa cannot load: try again next time
+            print(f"Speaker turns are unavailable: {err}", file=sys.stderr)
     return _shared
+
+
+def turn_options() -> dict:
+    """What `Store.label_speakers` takes for speaker turns: nothing while they are off.
+    Read on every call, so a change in Settings takes effect without a restart."""
+    since = config.speaker_turns_since()
+    if since is None:
+        return {}
+    return {"diarizer": get_diarizer(), "turns_since_ms": since}
 
 
 def overlap_seconds(a_start: float, a_end: float, b_start: float, b_end: float) -> float:

@@ -101,6 +101,15 @@ they said. Only lines that carry the name are counted, and a name given in
 one recording does not yet carry to that voice elsewhere, so the figures are
 floors.
 
+**Speaker turns (experimental).** With a learned voice, each line is normally
+judged on its own, so a line where two people talk goes to one of them. Turn on
+"Split lines by speaker turns" in Settings, Voices, to find where the voice
+changes in each new recording and judge each stretch as a whole. It runs on
+this computer and downloads one more model, about 7 MB, the first time. From a
+terminal, `limitful speakers --turns on` does the same, `--older` also splits
+the recordings already there (slow), and `--turns off` stops it; labels already
+given stay.
+
 **Quick find.** Click the search box, or press ⌘K (Ctrl+K on Linux and Windows) or `/` anywhere, for one box
 that goes places. Type a date ("yesterday", "12 nov", "thursday", "march
 2025") to open that day, the start of "reminders", "ask" or "settings" to go

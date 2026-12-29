@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -56,12 +57,12 @@ def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _K
            ollama_model: Any = _KEEP, ollama_host: Any = _KEEP, claude_model: Any = _KEEP,
            voice_memos: Any = _KEEP, voice_memos_since: Any = _KEEP, calendar: Any = _KEEP,
            google_calendar: Any = _KEEP, whisper_url: Any = _KEEP, whisper_model: Any = _KEEP,
-           whisper_api_key: Any = _KEEP) -> dict:
+           whisper_api_key: Any = _KEEP, speaker_turns_since: Any = _KEEP) -> dict:
     """Change the given settings and return the result. `None` clears a setting."""
     with _updating:  # two requests saving at once must not undo each other
         settings = _update(provider, api_key, led_brightness, transcriber, deepgram_api_key,
                            ollama_model, ollama_host, claude_model, whisper_url, whisper_model,
-                           whisper_api_key)
+                           whisper_api_key, speaker_turns_since)
         if google_calendar is not _KEEP:
             if google_calendar:
                 settings["google_calendar"] = dict(google_calendar)
@@ -84,7 +85,8 @@ def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _K
 
 def _update(provider: Any, api_key: Any, led_brightness: Any, transcriber: Any, deepgram_api_key: Any,
             ollama_model: Any, ollama_host: Any, claude_model: Any, whisper_url: Any = _KEEP,
-            whisper_model: Any = _KEEP, whisper_api_key: Any = _KEEP) -> dict:
+            whisper_model: Any = _KEEP, whisper_api_key: Any = _KEEP,
+            speaker_turns_since: Any = _KEEP) -> dict:
     settings = load()
     if provider is not _KEEP:
         if provider is not None and provider not in PROVIDERS:
@@ -106,6 +108,11 @@ def _update(provider: Any, api_key: Any, led_brightness: Any, transcriber: Any, 
             settings["deepgram_api_key"] = key
         else:
             settings.pop("deepgram_api_key", None)
+    if speaker_turns_since is not _KEEP:
+        if speaker_turns_since is None:
+            settings.pop("speaker_turns_since", None)
+        else:
+            settings["speaker_turns_since"] = int(speaker_turns_since)
     if whisper_api_key is not _KEEP:
         key = (whisper_api_key or "").strip()
         if key:
@@ -186,6 +193,21 @@ def voice_memos() -> tuple[bool, int]:
     settings = load()
     since = settings.get("voice_memos_since")
     return bool(settings.get("voice_memos")), since if isinstance(since, int) else 0
+
+
+def speaker_turns_since() -> int | None:
+    """None while speaker turns are off; else lines said from this moment (ms) are split into turns."""
+    since = load().get("speaker_turns_since")
+    return since if isinstance(since, int) else None
+
+
+def set_speaker_turns(on: bool, older: bool = False) -> None:
+    """Turn speaker turns on (for new lines, or with `older` for all of them) or off."""
+    if not on:
+        update(speaker_turns_since=None)
+        return
+    since = speaker_turns_since()
+    update(speaker_turns_since=0 if older else since if since is not None else int(time.time() * 1000))
 
 
 def deepgram_api_key() -> str | None:

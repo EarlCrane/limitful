@@ -197,6 +197,10 @@ _MIGRATIONS = [
     # a line with a voice learned on the same day.
     ("voice_samples", "utterance_id", "INTEGER"),
     ("voice_samples", "day", "TEXT"),
+    # Speaker turns (see turns.py): the voice of the turn a line falls in, kept so
+    # labels can be redone without the audio, and 1 once the line has been looked at.
+    ("utterances", "turn_embedding", "BLOB"),
+    ("utterances", "turn_tried", "INTEGER"),
 ]
 
 # A hosted service's speaker numbers only hold within one request, so recordings
@@ -769,94 +773,69 @@ class Store:
 
     def label_speakers(self, embedder: Embedder, load_audio: Callable[[Path], "np.ndarray"],
                        on_progress: Callable[[int, int], None] | None = None,
-                       diarizer: "Diarizer | None" = None) -> int:
+                       diarizer: "Diarizer | None" = None, turns_since_ms: int = 0) -> int:
         """Fingerprint new lines and label them. Returns lines labelled.
 
         With an enrolled voice, each line is compared with it (you, someone else,
-        or left unlabelled when unsure). With a `diarizer` too, lines are first
-        labelled by the speaker turn they fall in, which judges a voice from a
-        stretch of its own speech rather than from one line. Without an enrolled
-        voice, lines are grouped by voice.
+        or left unlabelled when unsure). With a `diarizer` too, lines said since
+        `turns_since_ms` are judged by the speaker turn they fall in, which judges
+        a voice from a stretch of its own speech rather than from one line.
+        Without an enrolled voice, lines are grouped by voice.
         """
         self._fingerprint_new_lines(embedder, load_audio, on_progress)
         if self.has_voiceprint():
-            by_turn = self._assign_by_turns(diarizer, embedder, load_audio) if diarizer is not None else 0
-            return by_turn + self._assign_by_voiceprint()
+            if diarizer is not None:
+                self._fingerprint_turns(diarizer, embedder, load_audio, turns_since_ms)
+            return self._assign_by_voiceprint()
         return self._assign_speakers()
 
-    def _assign_by_turns(self, diarizer: "Diarizer", embedder: Embedder,
-                         load_audio: Callable[[Path], "np.ndarray"]) -> int:
-        """Label lines by the turn they mostly fall in, judged by the turn's voice.
+    def _fingerprint_turns(self, diarizer: "Diarizer", embedder: Embedder,
+                           load_audio: Callable[[Path], "np.ndarray"], since_ms: int) -> None:
+        """Give each line not yet looked at the fingerprint of the turn it falls in.
 
         Each recording is split into turns by `diarizer`. Turns sharing a cluster
-        are one voice: their speech is joined (up to TURN_CLIP_MS) and compared with
-        the enrolled voices like a line would be. A line takes the voice of the
-        turn it overlaps most, when that overlap is long enough. Lines no turn
-        decides are left for _assign_by_voiceprint.
+        are one voice: their speech is joined (up to TURN_CLIP_MS) and
+        fingerprinted. A line takes the fingerprint of the turn it overlaps most,
+        when that overlap is long enough. Every line looked at is marked, so a
+        recording is split only once.
         """
         import numpy as np
 
-        ready = self._voice_profiles()
-        if ready is None:
-            return 0
-        mean, profiles = ready
-        if not profiles:
-            return 0
-        other: int | None = None
-        changed: list[int] = []
+        todo = ("u.turn_tried IS NULL AND u.source IS NULL AND u.speaker_group IS NULL "
+                "AND u.start_ms >= ?")
         segments = [row[0] for row in self.db.execute(
-            "SELECT DISTINCT u.segment FROM utterances u WHERE u.speaker_id IS NULL "
-            "AND u.source IS NULL AND u.speaker_group IS NULL ORDER BY u.segment")]
+            f"SELECT DISTINCT u.segment FROM utterances u WHERE {todo} ORDER BY u.segment", (since_ms,))]
         for segment in segments:
             lines = self.db.execute(
                 "SELECT u.id, u.start_ms - s.start_ms, u.end_ms - s.start_ms FROM utterances u "
-                "JOIN segments s ON s.path = u.segment WHERE u.segment = ? AND u.speaker_id IS NULL "
-                "AND u.source IS NULL AND u.speaker_group IS NULL", (segment,)).fetchall()
+                f"JOIN segments s ON s.path = u.segment WHERE u.segment = ? AND {todo}",
+                (segment, since_ms)).fetchall()
             if not lines:
                 continue
-            samples = load_audio(self.data_dir / segment)
+            voices: dict[int, bytes] = {}  # cluster -> fingerprint of its speech
+            turns: list = []
             try:
+                samples = load_audio(self.data_dir / segment)
                 turns = diarizer.diarize(samples)
-            except Exception:  # one recording the model cannot split must not stop the rest
-                continue
-            decided: dict[int, int | None] = {}  # cluster -> speaker id, None when unsure
-            for cluster in {c for _, _, c in turns}:
-                clip = self._cluster_clip(samples, turns, cluster)
-                if clip is None:
-                    decided[cluster] = None
-                    continue
-                try:
-                    voice = np.asarray(embedder.embed(clip), dtype=np.float32).astype(np.float64)
-                except Exception:
-                    decided[cluster] = None
-                    continue
-                line = self._centred(voice, mean)
-                best, score = max(((sid, float(line @ p)) for sid, p in profiles.items()), key=lambda x: x[1])
-                if score >= VOICE_MATCH:
-                    decided[cluster] = best
-                elif score <= VOICE_OTHER:
-                    if other is None:
-                        found = self.db.execute("SELECT id FROM speakers WHERE name = ?", (SOMEONE_ELSE,)).fetchone()
-                        other = found[0] if found else self._new_speaker(SOMEONE_ELSE)
-                    decided[cluster] = other
-                else:
-                    decided[cluster] = None
+                for cluster in {c for _, _, c in turns}:
+                    clip = self._cluster_clip(samples, turns, cluster)
+                    if clip is not None:
+                        voices[cluster] = np.asarray(embedder.embed(clip), dtype=np.float32).tobytes()
+            except Exception:  # one recording the model cannot take must not stop the rest
+                pass
             for uid, start_ms, end_ms in lines:
                 best_cluster, best_overlap = None, TURN_MIN_OVERLAP_S
                 for turn_start, turn_end, cluster in turns:
                     overlap = overlap_seconds(start_ms / 1000, end_ms / 1000, turn_start, turn_end)
                     if overlap > best_overlap:
                         best_cluster, best_overlap = cluster, overlap
-                target = decided.get(best_cluster) if best_cluster is not None else None
-                if target is None:
-                    continue
-                self.db.execute("UPDATE utterances SET speaker_id = ?, by_voice = 1 WHERE id = ?", (target, uid))
-                changed.append(uid)
+                voice = voices.get(best_cluster) if best_cluster is not None else None
+                self.db.execute("UPDATE utterances SET turn_embedding = ?, turn_tried = 1 WHERE id = ?",
+                                (voice, uid))
+                if voice is not None:  # an earlier label from the line alone is judged again
+                    self.db.execute("UPDATE utterances SET speaker_id = NULL, by_voice = NULL "
+                                    "WHERE id = ? AND by_voice = 1", (uid,))
             self.db.commit()
-        for at in range(0, len(changed), 20000):  # SQLite takes at most 32,766 values in one query
-            some = changed[at:at + 20000]
-            self._rewrite_days(f"id IN ({','.join('?' * len(some))})", tuple(some))
-        return len(changed)
 
     @staticmethod
     def _cluster_clip(samples: "np.ndarray", turns: list, cluster: int) -> "np.ndarray | None":
@@ -1098,14 +1077,21 @@ class Store:
             return 0
         mean, profiles = ready
         pending = self.db.execute(
-            "SELECT id, embedding FROM utterances WHERE embedding IS NOT NULL "
+            "SELECT id, turn_embedding, embedding FROM utterances "
+            "WHERE (embedding IS NOT NULL OR turn_embedding IS NOT NULL) "
             "AND speaker_id IS NULL AND source IS NULL AND speaker_group IS NULL ORDER BY start_ms, id"
         ).fetchall()
         other: int | None = None
         changed = []
-        for uid, blob in pending:
-            line = self._centred(np.frombuffer(blob, dtype=np.float32).astype(np.float64), mean)
-            best, score = max(((sid, float(line @ p)) for sid, p in profiles.items()), key=lambda x: x[1])
+        for uid, *blobs in pending:
+            # The turn's voice first; the line's own if there is none or it is too close to call.
+            for blob in blobs:
+                if blob is None:
+                    continue
+                line = self._centred(np.frombuffer(blob, dtype=np.float32).astype(np.float64), mean)
+                best, score = max(((sid, float(line @ p)) for sid, p in profiles.items()), key=lambda x: x[1])
+                if score >= VOICE_MATCH or score <= VOICE_OTHER:
+                    break
             if score >= VOICE_MATCH:
                 target = best
             elif score <= VOICE_OTHER:

@@ -10,6 +10,7 @@ from typing import Callable
 from bleak.exc import BleakError
 
 from . import client
+from .turns import turn_options
 from .digest import DigestError, Summarizer
 from .hosted import HostedError
 from .speakers import Embedder, load_audio
@@ -69,7 +70,7 @@ async def run_cycle(
             return CycleResult(True, result.pages_new, len(segments), 0,
                                error=f"transcription: {err}", pages_discarded=result.pages_discarded)
         if lines and get_embedder is not None:
-            await asyncio.to_thread(store.label_speakers, get_embedder(), load_audio)
+            await asyncio.to_thread(store.label_speakers, get_embedder(), load_audio, **turn_options())
     if summarizer is not None:
         on_stage("Summarising conversations")
         try:
