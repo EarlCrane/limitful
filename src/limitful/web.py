@@ -864,7 +864,7 @@ class Library:
                     parts.username is not None or parts.password is not None or
                     parts.query or parts.fragment):
             raise ValueError("The Whisper server address must be an http:// or https:// URL, "
-                             "such as http://colossus:8000/v1, without a password or query parameters")
+                             "such as http://<SERVERIP>:8000/v1, without a password or query parameters")
         return url
 
     def _save_transcription(self, body: dict) -> None:

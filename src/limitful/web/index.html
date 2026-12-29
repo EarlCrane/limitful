@@ -3732,7 +3732,7 @@ async function showSettings() {
     placeholder: now.has_deepgram_key ? `A key is saved (${now.deepgram_key_hint}). Type a new one to replace it.` : "Deepgram API key" });
   const dgBox = el("div", { className: "key" }, el("label", { htmlFor: "dgkey", textContent: "Deepgram API key" }), dgKey,
     el("small", { textContent: "Kept on this computer in ~/.config/limitful/config.json and sent only to Deepgram. Nothing is sent until you save this choice." }));
-  const wsUrl = el("input", { type: "url", id: "wsurl", value: now.whisper_url, placeholder: "http://colossus:8000/v1",
+  const wsUrl = el("input", { type: "url", id: "wsurl", value: now.whisper_url, placeholder: "http://<SERVERIP>:8000/v1",
     autocomplete: "url", spellcheck: false });
   const wsModel = el("input", { type: "text", id: "wsmodel", value: now.whisper_model, placeholder: now.whisper_default,
     autocomplete: "off", spellcheck: false });
@@ -3740,7 +3740,7 @@ async function showSettings() {
     placeholder: now.has_whisper_key ? `A key is saved (${now.whisper_key_hint}). Type a new one to replace it.` : "Only if the server asks for one" });
   const wsBox = el("div", { className: "key" },
     el("label", { htmlFor: "wsurl", textContent: "Server address" }), wsUrl,
-    el("small", { textContent: "Where the server is, ending in /v1, for example http://colossus:8000/v1. Limitful adds /audio/transcriptions to it." }),
+    el("small", { textContent: "Where the server is, ending in /v1, for example http://<SERVERIP>:8000/v1. Limitful adds /audio/transcriptions to it." }),
     el("label", { htmlFor: "wsmodel", textContent: "Model" }), wsModel,
     el("small", { textContent: `Leave it as ${now.whisper_default} unless your server names its model differently, such as large-v3.` }),
     el("label", { htmlFor: "wskey", textContent: "Key (optional)" }), wsKey,
