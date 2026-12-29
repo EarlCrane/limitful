@@ -26,7 +26,7 @@ def enrolled_store(tmp_path, monkeypatch):
     monkeypatch.setattr(store_mod, "ENROL_MIN_PIECES", 1)
     store = make_store(tmp_path)
     store._fingerprint_new_lines(Voices(), fake_audio)
-    store.enrol_voice("Earl", T0, T0 + 2000, Voices(), fake_audio)
+    store.enrol_voice("Sam", T0, T0 + 2000, Voices(), fake_audio)
     store.db.execute("UPDATE utterances SET speaker_id = NULL, by_voice = NULL")
     store.db.commit()
     return store
@@ -40,14 +40,14 @@ def test_lines_are_labelled_by_their_turn(tmp_path, monkeypatch):
     store.db.commit()
     labelled = store.label_speakers(Voices(), fake_audio, diarizer=LineTurns())
     assert labelled == len(WHO)
-    assert labels(store)[:len(WHO)] == ["Earl" if who == 0 else "Someone else" for who in WHO]
+    assert labels(store)[:len(WHO)] == ["Sam" if who == 0 else "Someone else" for who in WHO]
     store.close()
 
 
 def test_a_failing_diarizer_falls_back_to_judging_each_line(tmp_path, monkeypatch):
     store = enrolled_store(tmp_path, monkeypatch)
     assert store.label_speakers(Voices(), fake_audio, diarizer=Broken()) == len(WHO)
-    assert labels(store)[:len(WHO)] == ["Earl" if who == 0 else "Someone else" for who in WHO]
+    assert labels(store)[:len(WHO)] == ["Sam" if who == 0 else "Someone else" for who in WHO]
     store.close()
 
 
