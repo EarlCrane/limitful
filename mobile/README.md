@@ -28,6 +28,13 @@ app then has to be reinstalled every seven days, and a paid developer account
 removes that limit). A release build that runs without the computer nearby:
 `npx expo run:ios --device --configuration Release`.
 
+The app only shows local notifications (the "pendant has stopped syncing"
+warning), so it does not need Apple's push notification entitlement, which a
+free Apple ID cannot sign. `app.json` turns it off with
+`enableRemoteNotifications: false` on the `expo-notifications` plugin. If Xcode
+still reports a push notification (`aps-environment`) problem, run
+`npx expo prebuild --platform ios --clean` to regenerate the iOS project.
+
 Apple ties an app's identifier to one developer team. If Xcode says
 `ai.limitful.app` is not available, change `ios.bundleIdentifier` in `app.json`
 to one of your own, such as `com.yourname.limitful`, run
