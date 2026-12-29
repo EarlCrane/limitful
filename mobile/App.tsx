@@ -25,6 +25,7 @@ import type { Note } from "./src/queue";
 import { client, signIn, tidyAddress } from "./src/server";
 import { booted, eraseEverything, recent, start, stop, subscribe, syncNow } from "./src/service";
 import { addDemo, removeDemo } from "./src/demo";
+import { install, installed } from "./src/media";
 import { About, YourRecordings } from "./src/Extras";
 import { Mishap } from "./src/Mishap";
 import { openQueue } from "./src/queue";
@@ -173,6 +174,14 @@ function Home({ saved, change, colours, leave, erase }: {
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [open, setOpen] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const toggleSpeech = async (on: boolean) => {
+    if (on && !installed()) {
+      setFetching(true);
+      try { await install(); } finally { setFetching(false); }
+    }
+    change({ ...saved, speech: on });
+  };
   const [linking, setLinking] = useState(false);
   const [web, setWeb] = useState(false);
   const [page, setPage] = useState<"loading" | "shown" | "unreachable">("loading");
@@ -303,6 +312,17 @@ function Home({ saved, change, colours, leave, erase }: {
               </View>
               <Switch value={saved.alerts} accessibilityLabelledBy="alerts-label"
                 onValueChange={(on) => change({ ...saved, alerts: on })} trackColor={{ true: colours.accent }} />
+            </View>
+            <View style={[ui.row, { borderTopColor: colours.line, borderTopWidth: 1, paddingTop: 16 }]}>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={[ui.label, { color: colours.ink }]} nativeID="speech-label">Transcribe on this phone</Text>
+                <Text style={[ui.small, { color: colours.muted }]}>
+                  {fetching ? "Downloading Whisper Tiny…" : "Uses Whisper Tiny, a 78 MB download, and some battery. Turn it off to leave transcription to your computer."}
+                </Text>
+              </View>
+              <Switch value={saved.speech} disabled={fetching} accessibilityLabelledBy="speech-label"
+                onValueChange={(on) => { toggleSpeech(on).catch(() => Alert.alert("Could not download Whisper Tiny.")); }}
+                trackColor={{ true: colours.accent }} />
             </View>
             <View style={[ui.row, { borderTopColor: colours.line, borderTopWidth: 1, paddingTop: 16 }]}>
               <View style={{ flex: 1, gap: 4 }}>
