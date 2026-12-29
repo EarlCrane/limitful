@@ -1,0 +1,19 @@
+# Exports the sample recordings. The scripts then open the zip the app wrote.
+appId: ai.limitful.app
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- scrollUntilVisible:
+    element: "Look around with sample recordings"
+- tapOn: "Look around with sample recordings"
+- extendedWaitUntil:
+    visible: ".*When a van breaks down.*"
+    timeout: 30000
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Export .* 20.*"
+- tapOn: "Export .* 20.*"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: 09-export

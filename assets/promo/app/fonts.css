@@ -1,0 +1,9 @@
+/* Charter and Avenir Next ship with Macs and iPhones only. Off a Mac, their nearest free relatives stand in. */
+@font-face { font-family: "Charter"; font-weight: 400; src: local("Charter"), url("/video/charis.woff2"); }
+@font-face { font-family: "Charter"; font-weight: 700; src: local("Charter Bold"), url("/video/charis-bold.woff2"); }
+@font-face { font-family: "Avenir Next"; font-weight: 200 1000; src: url("/video/nunito.woff2"); }
+@font-face { font-family: "Outfit"; font-weight: 400; src: url("/video/outfit-400.ttf"); }
+@font-face { font-family: "Medium"; src: url("/video/outfit-500.ttf"); }
+@font-face { font-family: "Semi"; src: url("/video/outfit-600.ttf"); }
+@font-face { font-family: "Feather"; src: url("/video/feather.ttf"); }
+@font-face { font-family: "Outfit Display"; font-weight: 100 900; src: url("/video/outfit.woff2"); }

@@ -6,11 +6,14 @@
 
 import * as Notifications from "expo-notifications";
 
+import { Platform } from "react-native";
+
 import { alertAt } from "./words";
 
 const STALLED = "limitful-stalled";
 const FULL = "limitful-full";
 const LOW_HOURS = 4;
+const CHANNEL = "syncing";
 
 let allowed: boolean | null = null;
 let saidFull = false;
@@ -23,6 +26,12 @@ Notifications.setNotificationHandler({
 export async function allow(): Promise<boolean> {
   if (allowed !== null) return allowed;
   try {
+    // Android 13 and later ask for leave only once there is a channel.
+    if (Platform.OS === "android") {
+      await Notifications.setNotificationChannelAsync(CHANNEL, {
+        name: "Syncing problems", importance: Notifications.AndroidImportance.DEFAULT,
+      });
+    }
     const now = await Notifications.getPermissionsAsync();
     allowed = now.granted || (now.canAskAgain && (await Notifications.requestPermissionsAsync()).granted);
   } catch {
@@ -41,7 +50,7 @@ export async function synced(nowMs: number, hoursFree: number | null): Promise<v
       title: "The pendant has stopped syncing",
       body: `Nothing has come from it since ${at}. Open Limitful near the pendant.`,
     },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(alertAt(nowMs)) },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(alertAt(nowMs)), channelId: CHANNEL },
   }).catch(() => {});
 
   const low = hoursFree !== null && hoursFree < LOW_HOURS;
@@ -50,9 +59,9 @@ export async function synced(nowMs: number, hoursFree: number | null): Promise<v
       identifier: FULL,
       content: {
         title: "The pendant is nearly full",
-        body: `It has room for about ${Math.max(0, Math.round(hoursFree))} more hours. It is emptied once your computer has its recordings.`,
+        body: `It has room for about ${Math.max(0, Math.round(hoursFree))} more hours. Open Limitful to check your sync and storage settings.`,
       },
-      trigger: null,
+      trigger: Platform.OS === "android" ? { channelId: CHANNEL } : null,
     }).catch(() => {});
   }
   saidFull = low;

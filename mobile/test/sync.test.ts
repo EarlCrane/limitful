@@ -214,3 +214,20 @@ test("asked to, the pendant says when it hears something between syncs, and not 
   pendant.hear();
   expect(heard).toBe(before);
 });
+
+test("a missing first page blocks release even if every later page arrived", async () => {
+  const { pendant, engine } = setup("phone");
+  pendant.lose.add(100);
+  await engine.cycle();
+  expect(acks(pendant)).toEqual([]);
+  expect(pendant.pages.length).toBe(40);
+});
+
+test("cleanup cannot acknowledge a checkpoint that failed to commit", async () => {
+  const { pendant, queue, engine } = setup("phone");
+  queue.save = async () => { throw new Error("No space"); };
+  await engine.cycle();
+  expect(acks(pendant)).toEqual([]);
+  expect(pendant.commands.at(-1)).toEqual([8, 0]);
+  expect(engine.status.problem).toBe("No space");
+});

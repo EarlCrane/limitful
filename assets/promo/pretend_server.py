@@ -18,11 +18,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import shutil
 import sys
 import time
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from limitful import ask, autostart, client, demo, digest, speech_model, transcribe, usb, watch
@@ -210,7 +211,8 @@ def more_suggestions() -> None:
 
 mode = sys.argv[3] if sys.argv[3:] else ""
 if mode in ("ready", "news", "phone"):
-    demo.build(DATA_DIR)
+    # PROMO_TODAY pins the date the made-up days are counted back from, so a video does not depend on when it is filmed.
+    demo.build(DATA_DIR, date.fromisoformat(os.environ["PROMO_TODAY"]) if os.environ.get("PROMO_TODAY") else None)
     add_stand_in_audio()
     state.update(paired=True, model_ready=True)
 if mode == "news":

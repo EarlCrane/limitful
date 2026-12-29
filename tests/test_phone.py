@@ -194,6 +194,18 @@ def test_the_app_uploads_pages_and_they_become_a_recording(sites, tmp_path):
     status, _h, reply = call(remote(), "/api/pages/finish", {**app, **JSON}, b"{}")
     assert status == 200 and json.loads(reply) == {"recordings": 1, "waiting": 1} and started == [1]
     assert len(list((tmp_path / "audio").rglob("*.ogg"))) == 1
+    assert call(remote(), "/api/pages?after=0")[0] == 401
+    assert call(remote(), "/api/pages?after=-1", app)[0] == 400
+    batch = json.loads(call(remote(), "/api/pages?after=0", app)[2])
+    assert [page["index"] for page in batch["pages"]] == [0, 1, 2, 3]
+    assert not json.loads(call(remote(), f"/api/pages?after={batch['after']}", app)[2])["pages"]
+    store = Store(tmp_path)
+    try:
+        store.db.execute("INSERT INTO pauses(start_ms,end_ms) VALUES (?,?)", (t0 + 50, t0 + 80))
+        store.commit()
+    finally:
+        store.close()
+    assert not json.loads(call(remote(), "/api/pages?after=0", app)[2])["pages"]
 
 
 def test_once_the_phone_hands_over_pages_syncing_by_itself_leaves_the_pendant_alone(tmp_path):
@@ -275,3 +287,39 @@ def test_the_app_reports_battery_and_space_since_the_computer_cannot_ask(sites):
     # Once this computer reaches the pendant itself, what the phone said is out of date.
     remote.library._pendant_is_ours()
     assert json.loads(call(local, "/api/pendant")[2])["phone_reading"] is None
+
+
+def test_incomplete_tls_configuration_never_falls_back_to_http(sites, monkeypatch):
+    local, _remote = sites
+    monkeypatch.setenv("LIMITFUL_PHONE_CERT", "missing")
+    open_up(local)
+    state = json.loads(call(local, "/api/phone")[2])
+    assert not state["port"] and "LIMITFUL_PHONE_KEY" in state["error"]
+
+
+def test_tls_phone_listener(sites, monkeypatch, tmp_path):
+    import shutil
+    import ssl
+    import subprocess
+
+    if not shutil.which("openssl"):
+        pytest.skip("openssl needed to create a temporary test certificate")
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    settings = tmp_path / "localhost.cnf"
+    settings.write_text("[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n"
+                        "[dn]\nCN=localhost\n[ext]\nsubjectAltName=DNS:localhost\n")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-config", settings, "-keyout", key, "-out", cert], check=True)
+    monkeypatch.setenv("LIMITFUL_PHONE_CERT", str(cert))
+    monkeypatch.setenv("LIMITFUL_PHONE_KEY", str(key))
+    monkeypatch.setenv("LIMITFUL_PHONE_HOST", "localhost")
+    local, _remote = sites
+    open_up(local)
+    state = json.loads(call(local, "/api/phone")[2])
+    assert state["secure"] and state["address"].startswith("https://localhost:")
+    context = ssl.create_default_context(cafile=str(cert))
+    req = urllib.request.Request(state["address"] + "/api/login", headers=JSON,
+                                 data=b'{"passcode":"correct horse","token":true}')
+    with urllib.request.urlopen(req, context=context, timeout=5) as res:
+        assert "Secure" in res.headers["Set-Cookie"]
+        assert json.loads(res.read())["token"]

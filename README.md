@@ -4,9 +4,10 @@
 
 An open-source replacement for the Limitless app, for people who want to keep
 using their Limitless Pendant. It pulls recordings off the pendant over
-Bluetooth, transcribes them on your computer, and gives you a Lifelog to read,
-search, listen to and ask questions of. No Limitless account or server is
-involved.
+Bluetooth. The [phone app](mobile/README.md) can keep, play, transcribe and
+search them offline without a computer. Connect a computer for a second copy,
+summaries, Ask and the web client. You can also use the computer on its own.
+No Limitless account or server is involved.
 
 Limitless ended its service on December 1, 2026 and deleted the data it held.
 This project keeps the hardware working, and keeps the history you exported
@@ -30,10 +31,20 @@ https://github.com/user-attachments/assets/4c651f8a-7ab8-4a4d-a4d8-974244b0b999
 - **Takes other recordings**: drop any audio file on the page, or let it bring in the Voice Memos your Mac syncs from your iPhone.
 - **Knows your calendar**: connect Google Calendar, or any calendar by its private link. Each conversation shows the meeting it was, and names come out spelled as the calendar spells them.
 - **Works with other apps**: an MCP server lets an assistant such as Claude search and read your Lifelog, and, if you allow it, tick off reminders and rename conversations.
-- **On your phone**: open the Lifelog from a phone on your network, behind a passcode. Off until you switch it on. An experimental [phone app](docs/guide.md#the-phone-app-experimental) can also sync the pendant while you are out.
+- **On your phone**: a native [iPhone and Android app](docs/guide.md#the-phone-app-experimental)
+  with Bluetooth sync, offline playback, optional Whisper Tiny and reminders.
+  Still experimental. The web client also works in your phone browser.
 - **Pendant controls**: battery, storage, light, pause, pair and unpair.
 
-## Install
+## Install on a phone
+
+[Build the app](mobile/README.md) and open it near your pendant. No desktop
+sign-in is needed. **Pairing by the button erases audio.** If already paired,
+[move the pairing over USB](docs/pendant.md#moving-a-pendant-to-another-computer-without-erasing-it).
+Choose **Keep audio on the pendant too** while testing. Phone-only setup can
+leave the phone with the sole copy. The app is not in the stores yet.
+
+## Install on a computer
 
 Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
@@ -93,7 +104,8 @@ nothing from your Lifelog is sent there. If you have also chosen Claude or Deepg
 a conversation overlaps and the names of the people invited go to that service along with the conversation.
 
 Phone access, off until you switch it on in Settings, lets devices on your network that know your passcode
-open the Lifelog. That connection is not encrypted; see [On your phone](docs/guide.md#on-your-phone).
+open the Lifelog and sync copies to a phone. HTTP is unencrypted by default.
+See [On your phone](docs/guide.md#on-your-phone) for HTTPS and Tailscale.
 
 API keys, the calendar link and the Google sign-in are kept in `~/.config/limitful/config.json`, readable only by you.
 Models are downloaded on first use from Hugging Face and GitHub.

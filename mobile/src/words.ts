@@ -61,3 +61,11 @@ export function alertAt(nowMs: number, afterMs = 4 * 3_600_000): number {
   at.setHours(QUIET_TO, 30, 0, 0);
   return at.getTime();
 }
+
+export const megabytes = (bytes: number) => bytes < 1e9 ? `${Math.max(1, Math.round(bytes / 1e6))} MB` : `${(bytes / 1e9).toFixed(1)} GB`;
+
+/** "2026-12" as "December 2026". */
+export function monthName(month: string): string {
+  const [year, number] = month.split("-").map(Number);
+  return new Date(year, number - 1, 1).toLocaleDateString([], { month: "long", year: "numeric" });
+}

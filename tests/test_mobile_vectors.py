@@ -7,10 +7,12 @@ After changing the protocol, rewrite the file with
     LIMITFUL_WRITE_VECTORS=1 uv run pytest tests/test_mobile_vectors.py
 """
 
+import io
 import json
 import os
 from pathlib import Path
 
+from limitful.ogg import write_ogg_opus
 from limitful.protocol import CommandEncoder, parse_pendant_message
 
 from wire import ble_packets, device_status, flash_page, opus_frame, pendant_message, storage_buffer
@@ -37,7 +39,12 @@ def build() -> dict:
     message = pendant_message(*buffers)
     parsed = parse_pendant_message(message)
     assert [(p.index, p.session, p.seq) for p in parsed] == pages
+    # Over one Ogg page of 20 ms frames, with one 10 ms frame among them.
+    packets = [opus_frame(k, toc=0xB0 if k == 7 else 0xB8) for k in range(60)]
+    ogg = io.BytesIO()
+    write_ogg_opus(ogg, packets)
     return {
+        "ogg": {"packets": [p.hex() for p in packets], "hex": ogg.getvalue().hex()},
         "commands": [{"call": name, "args": args, "hex": packet.hex()} for name, args, packet in commands],
         "pages": [{"index": p.index, "session": p.session, "seq": p.seq, "timestamp_ms": p.timestamp_ms,
                    "data": p.data.hex()} for p in parsed],

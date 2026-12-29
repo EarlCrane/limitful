@@ -1,0 +1,344 @@
+import Feather from "@expo/vector-icons/Feather";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { Brand, Button, forest, gold, IconButton, pale, paper, Signal, ui, type Colours, type IconName } from "./brand";
+import { Calendar, Timeline, type Day } from "./Timeline";
+import { clock, displayDay, midnight } from "./dates";
+import { Player } from "./Player";
+import { computerLine, pendantLine } from "./words";
+import { Paths } from "expo-file-system";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Alert, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { archive, type Reminder, type Snapshot } from "./archive";
+import type { Status } from "./engine";
+import type { Clip, Task } from "./library";
+import { install, installed, transcribe } from "./media";
+import { openQueue } from "./queue";
+import type { Saved } from "./settings";
+import { shareAudio, shareText } from "./share";
+
+const message = (e: unknown) => e instanceof Error ? e.message : String(e);
+const failed = (e: unknown) => Alert.alert("Limitful", message(e));
+type Local = Awaited<ReturnType<typeof openQueue>>;
+type Tab = "Lifelog" | "Reminders" | "Archive" | "Ask";
+
+const icons: Record<Tab, IconName> = { Lifelog: "book-open", Reminders: "check-circle", Archive: "archive", Ask: "message-circle" };
+
+type Props = { colours: Colours; saved: Saved; change(next: Saved): void; status: Status | null; settings(): void; web(): void };
+
+export function Lifelog({ colours: c, saved, change, status, settings, web }: Props) {
+  const insets = useSafeAreaInsets();
+  const [local, setLocal] = useState<Local>();
+  const [tab, setTab] = useState<Tab>("Lifelog");
+  const [query, setQuery] = useState("");
+  const [dates, setDates] = useState<Day[]>([]);
+  const [chosen, setChosen] = useState<number>();
+  const [searching, setSearching] = useState(false);
+  const [autoplay, setAutoplay] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [limit, setLimit] = useState(50);
+  const [clips, setClips] = useState<Clip[]>([]);
+  const [selected, select] = useState<Clip>();
+  const [title, setTitle] = useState("");
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [days, setDays] = useState<{ day: string }[]>([]);
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [day, setDay] = useState("");
+  const [answer, setAnswer] = useState<Awaited<ReturnType<ReturnType<typeof archive>["ask"]>>>();
+  const [asking, setAsking] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [speech, setSpeech] = useState("");
+  const [refresh, reload] = useState(0);
+  const [pass, sync] = useState(0);
+  const [version, update] = useState(0);
+  const redraw = () => reload(n => n + 1);
+  const again = () => sync(n => n + 1);
+  const linked = useMemo(() => local && saved.token ? archive(local.db, saved.address, saved.token) : null,
+    [local, saved.address, saved.token]);
+  const tabs: Tab[] = saved.token ? ["Lifelog", "Reminders", "Archive", "Ask"] : ["Lifelog", "Reminders"];
+
+  useEffect(() => {
+    openQueue().then(setLocal).catch(failed);
+    const sub = AppState.addEventListener("change", state => { if (state === "active") again(); });
+    const timer = setInterval(() => { if (AppState.currentState === "active") again(); }, 60000);
+    return () => { sub.remove(); clearInterval(timer); };
+  }, []);
+  useEffect(() => {
+    if (status?.received && status.received % 25 === 0) redraw();
+  }, [status?.received]);
+  useEffect(() => {
+    if (!linked) {
+      setDays([]); setReminders([]); setSnapshot(undefined); setAnswer(undefined); setDay(""); setNotice("");
+      if (tab === "Archive" || tab === "Ask") setTab("Lifelog");
+      return;
+    }
+    let active = true;
+    linked.refresh(() => active).then(async () => {
+      if (active && saved.restore && local) {
+        await linked.restore(local.restore, () => active && AppState.currentState === "active" && Paths.availableDiskSpace > 1024 ** 3);
+      }
+      if (active) setNotice("");
+    }).catch(e => { if (active) setNotice("Showing saved data. " + message(e)); })
+      .finally(() => { if (active) update(v => v + 1); });
+    return () => { active = false; };
+  }, [linked, pass, saved.restore]);
+  useEffect(() => {
+    if (!local) return;
+    let active = true;
+    (async () => {
+      const calendar = await local.library.dates();
+      const current = chosen ?? midnight(calendar[0]?.start ?? Date.now());
+      const rows = await local.library.clips(tab === "Lifelog" ? query.trim() : "", limit, current);
+      if (!active) return;
+      setDates(calendar); setClips(rows); setLoaded(true);
+      select(prev => rows.find(row => row.id === prev?.id) ?? prev);
+      const list = await local.library.tasks();
+      if (active) setTasks(list);
+      if (!linked) return;
+      const [dates, items, details] = await Promise.all([
+        linked.days(tab === "Archive" ? query.trim() : ""), linked.reminders(), day ? linked.day(day) : null,
+      ]);
+      if (active) { setDays(dates); setReminders(items); setSnapshot(details ?? undefined); }
+    })().catch(failed);
+    return () => { active = false; };
+  }, [local, linked, refresh, version, tab, query, limit, day, chosen, status?.lastSyncMs, pass]);
+
+  const running = useRef(false);
+  const enabled = useRef(saved.speech);
+  useEffect(() => {
+    enabled.current = saved.speech;
+    return () => { enabled.current = false; };
+  }, [saved.speech]);
+  useEffect(() => {
+    if (!saved.speech || running.current || !installed()) return;
+    running.current = true;
+    setSpeech("Transcribing on this phone…");
+    transcribe(() => enabled.current, redraw).then(skipped => setSpeech(skipped ?
+      skipped + (skipped === 1 ? " recording" : " recordings") + " could not be transcribed." : "")).catch(e => setSpeech(message(e)))
+      .finally(() => { running.current = false; });
+  }, [saved.speech, status?.lastSyncMs, pass, version]);
+
+  // Android's back button closes what is open before it leaves the app.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (editing) setEditing(false);
+      else if (selected || day) { select(undefined); setDay(""); }
+      else if (searching) { setSearching(false); setQuery(""); }
+      else if (tab !== "Lifelog") show("Lifelog");
+      else return false;
+      return true;
+    });
+    return () => sub.remove();
+  }, [editing, selected, day, searching, tab]);
+
+  const current = chosen ?? midnight(dates[0]?.start ?? Date.now());
+  const choose = (ms: number) => { setChosen(ms); setLimit(50); };
+  const show = (next: Tab) => {
+    Keyboard.dismiss();
+    setTab(next); select(undefined); setDay(""); setQuery(""); setLimit(50); setSearching(false);
+    if (next === "Lifelog") setChosen(undefined);
+  };
+  const body = [ui.copy, { color: c.ink }];
+  const small = [ui.small, { color: c.muted }];
+  const heading = [ui.heading, { color: c.ink }];
+  const input = [ui.input, { backgroundColor: c.panel, borderColor: c.line, color: c.ink }];
+  const rule = { borderBottomWidth: 1, borderBottomColor: c.line, paddingBottom: 16 };
+  const field = (placeholder: string, send?: () => void) =>
+    <TextInput value={query} onChangeText={q => { setQuery(q); setLimit(50); }} autoFocus={tab === "Lifelog"}
+      placeholder={placeholder} accessibilityLabel={placeholder} placeholderTextColor={c.muted} style={input}
+      returnKeyType={send ? "send" : "search"} clearButtonMode="while-editing" onSubmitEditing={send} />;
+  const speechOn = saved.speech && installed();
+  const downloading = speech === "Downloading Whisper Tiny…";
+  const toggleSpeech = async () => {
+    if (speechOn) return change({ ...saved, speech: false });
+    setSpeech("Downloading Whisper Tiny…");
+    try { if (!installed()) await install(); change({ ...saved, speech: true }); again(); }
+    finally { setSpeech(""); }
+  };
+  const speechControl = <Pressable accessibilityRole="button" onPress={() => toggleSpeech().catch(failed)}
+    disabled={downloading} style={[ui.row, { minHeight: 44 }]}>
+    <Feather name={speechOn ? "pause-circle" : installed() ? "play-circle" : "download"} size={18} color={c.accent} />
+    <Text style={[ui.label, {color: c.accent, flexShrink: 1}]}>
+      {downloading ? speech : speechOn ? "Pause transcription" : installed() ? "Resume transcription" : "Enable offline transcription · 78 MB"}
+    </Text>
+  </Pressable>;
+  const erase = () => selected && Alert.alert("Delete this recording?",
+    "Audio and transcript will be removed from this phone, skipped on future downloads and may be cleared from the pendant. This may be your only copy. Computer copies and uploads already in progress are unaffected.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => {
+        local!.library.erase(selected.id).then(() => { select(undefined); redraw(); }).catch(failed);
+      } },
+    ]);
+  const share = () => selected && Alert.alert("Share this recording", undefined, [
+    { text: "Audio", onPress: () => { shareAudio(selected).catch(failed); } },
+    ...(selected.transcript ? [{ text: "Transcript", onPress: () => { shareText(selected).catch(failed); } }] : []),
+    { text: "Cancel", style: "cancel" as const },
+  ]);
+  const saveTitle = async () => {
+    if (!selected || !local) return;
+    await local.library.rename(selected.id, title);
+    select({ ...selected, title: title.trim() });
+    setEditing(false); redraw();
+  };
+  const add = () => {
+    if (local && query.trim()) local.library.add(query).then(() => { setQuery(""); redraw(); Keyboard.dismiss(); }).catch(failed);
+  };
+  const ask = async () => {
+    if (!linked || !query.trim() || asking) return;
+    Keyboard.dismiss(); setAsking(true); setAnswer(undefined);
+    try { setAnswer(await linked.ask(query.trim())); } catch (e) { failed(e); } finally { setAsking(false); }
+  };
+  const reminder = (id: number, text: string, done: boolean, toggle: () => Promise<void>, remove?: () => void, source?: string) =>
+    <View key={id} style={[ui.row, rule]}>
+      <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: done }} onPress={() => toggle().catch(failed)}
+        style={[ui.row, {flex: 1, minHeight: 44, gap: 14}]}>
+        <Feather name={done ? "check-circle" : "circle"} size={23} color={done ? c.accent : c.muted} />
+        <View style={{flex: 1}}>
+          {!!source && <Text style={small}>{source}</Text>}
+          <Text style={[ui.voice, {color: done ? c.muted : c.ink, fontSize: 21, lineHeight: 27, textDecorationLine: done ? "line-through" : "none"}]}>{text}</Text>
+        </View>
+      </Pressable>
+      {done && remove && <IconButton icon="trash-2" size={17} label="Remove reminder" color={c.muted} onPress={remove} />}
+    </View>;
+  const busy = status && ["syncing", "looking", "connecting"].includes(status.pendant);
+  const connected = status?.pendant === "idle" && !!status.lastSyncMs;
+  const backup = linked && status ? computerLine(status) : null;
+  const detail = !!selected || !!day;
+  const caption = saved.demo ? "Sample recordings" : status ? pendantLine(status, Date.now()) : "Starting";
+  const device = <Pressable accessibilityRole="button" accessibilityLabel="Pendant" accessibilityHint={caption}
+    onPress={settings} style={[ui.row, { minHeight: 44 }]}>
+    <View style={[ui.row, {backgroundColor: "#253a30", borderRadius: 22, paddingHorizontal: 13, height: 36, gap: 7}]}>
+      <Feather name={busy ? "refresh-cw" : "radio"} size={16} color={connected ? "#7ce3bb" : gold} />
+      <Text style={{fontFamily: "Medium", fontSize: 14, color: paper}}>
+        {busy ? status?.pendant === "looking" ? "Looking…" : status?.pendant === "connecting" ? "Connecting…" : "Syncing…" :
+          saved.demo ? "Samples" : connected ? status?.battery != null ? status.battery + "%" : "Synced" : status ? "Offline" : "Pendant"}
+      </Text>
+      <Feather name="chevron-right" size={14} color={pale} />
+    </View>
+  </Pressable>;
+  const top = <View style={[ui.screen, { backgroundColor: forest, paddingTop: 7, paddingBottom: detail ? 8 : 19, gap: 0 }]}>
+    <View style={ui.between}>
+      {detail ? <Pressable accessibilityRole="button" accessibilityLabel={"Back to " + tab} style={[ui.row, { minHeight: 44 }]}
+        onPress={() => { select(undefined); setDay(""); setEditing(false); }}>
+        <Feather name="arrow-left" size={20} color={gold} /><Text style={[ui.label, {color: paper}]}>{tab}</Text>
+      </Pressable> : <Brand />}
+      {device}
+    </View>
+    {!detail && (tab !== "Lifelog" ? <Text style={[ui.title, { color: paper, marginTop: 17 }]}>{tab}</Text> :
+      searching ? <View style={[ui.row, {marginTop: 14}]}>
+        <View style={{flex: 1}}>{field("Search all recordings")}</View>
+        <IconButton label="Close search" icon="x" color={paper} onPress={() => { setSearching(false); setQuery(""); }} />
+      </View> : <Calendar c={c} dates={dates} current={current} choose={choose} search={() => setSearching(true)} />)}
+  </View>;
+  const nav = <SafeAreaView edges={["bottom"]} style={{backgroundColor: c.panel, borderTopColor: c.line, borderTopWidth: 1}}>
+    <View style={[ui.between, { gap: 0, paddingVertical: 8 }]}>
+      {([...tabs, "Pendant"] as const).map(t => {
+        const selected = t === tab;
+        const color = selected ? c.accent : c.muted;
+        return <Pressable key={t} accessibilityRole={t === "Pendant" ? "button" : "tab"} accessibilityState={{ selected }}
+          accessibilityLabel={t === "Pendant" ? "Settings" : t}
+          style={[ui.center, {flex: 1, gap: 4, minHeight: 51}]} onPress={() => t === "Pendant" ? settings() : show(t)}>
+          <Feather name={t === "Pendant" ? "sliders" : icons[t]} color={color} size={21} />
+          <Text numberOfLines={1} adjustsFontSizeToFit style={{fontFamily: selected ? "Semi" : "Medium", fontSize: 12, color}}>
+            {t === "Pendant" ? "Settings" : t}
+          </Text>
+        </Pressable>;
+      })}
+    </View>
+  </SafeAreaView>;
+  return <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} keyboardVerticalOffset={insets.top} behavior="padding">
+    <View style={{ backgroundColor: forest }}>{top}</View>
+    {!!backup && !detail && <Pressable onPress={settings} style={{padding: 10, backgroundColor: c.wash}}>
+      <Text style={[...small, { textAlign: "center" }]}>{backup}</Text>
+    </Pressable>}
+    {notice && tab !== "Lifelog" ? <Text style={[...small, {padding: 12}]}>{notice}</Text> : null}
+    {selected ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom: 40}}>
+      <View style={{backgroundColor: forest, borderBottomLeftRadius: 25, borderBottomRightRadius: 25}}>
+        <View style={[ui.screen, { paddingTop: 14, paddingBottom: 26 }]}>
+          <Text style={[ui.small, {color: pale}]}>{displayDay(selected.start)}   ·   {clock(selected.start)}</Text>
+          {editing ? <View style={ui.row}>
+            <TextInput style={[...input, {flex: 1}]} placeholder="Recording name" maxLength={160} accessibilityLabel="Recording name"
+              placeholderTextColor={c.muted} value={title} onChangeText={setTitle} autoFocus returnKeyType="done" onSubmitEditing={() => saveTitle().catch(failed)} />
+            <IconButton label="Save name" icon="check" color={forest} fill={gold} onPress={() => saveTitle().catch(failed)} />
+          </View> : <Pressable accessibilityRole="button" accessibilityLabel="Rename recording" style={ui.between}
+            onPress={() => {setTitle(selected.title); setEditing(true);}}>
+            <Text style={[ui.title, {color: paper, flex: 1}]}>{selected.title || "Recording at " + clock(selected.start)}</Text>
+            <Feather name="edit-2" color={pale} size={18} />
+          </Pressable>}
+          <Player key={selected.id} clip={selected} autoplay={autoplay} />
+        </View>
+      </View>
+      <View style={ui.screen}>
+        <View style={ui.between}>
+          <Text style={[ui.eyebrow, {color: c.accent}]}>Transcript</Text>
+          <View style={ui.row}>
+            <IconButton icon="share" color={c.muted} label="Share recording" size={18} onPress={share} />
+            <IconButton icon="trash-2" color={c.muted} label="Delete recording from phone" size={18} onPress={erase} />
+          </View>
+        </View>
+        <Text selectable style={[ui.voice, {color: c.ink, fontSize: 22, lineHeight: 32}]}>
+          {selected.transcript === null ? speechOn ? "Waiting for transcription." : "Enable transcription to read this recording." : selected.transcript || "No speech detected."}
+        </Text>
+        {!!speech && !downloading && <Text style={small}>{speech}</Text>}
+        {speechControl}
+      </View>
+    </ScrollView> : tab === "Lifelog" ? <>
+      {!!speech && !downloading && <Text style={[...small, {paddingHorizontal: 22, paddingTop: 8}]}>{speech}</Text>}
+      <Timeline c={c} clips={clips} dates={dates} current={current} query={query.trim()} ready={loaded}
+        settings={settings} latest={() => setChosen(undefined)}
+        open={(item, play) => { Keyboard.dismiss(); setEditing(false); setAutoplay(play); select(item); }}
+        more={clips.length === limit ? () => setLimit(limit + 50) : undefined} />
+      {!speechOn && !searching && <View style={[ui.center, {paddingVertical: 5}]}>{speechControl}</View>}
+    </> : <ScrollView contentContainerStyle={ui.screen} keyboardShouldPersistTaps="handled">
+      {tab === "Reminders" ? <>
+        <View style={ui.row}>
+          <View style={{flex: 1}}>{field("New reminder on this phone", add)}</View>
+          <IconButton label="Add reminder" icon="plus" color={forest} fill={gold} onPress={add} disabled={!local || !query.trim()} />
+        </View>
+        {!tasks.length && !reminders.length && <View style={[ui.center, {gap: 12, paddingTop: 40}]}>
+          <Signal compact /><Text style={heading}>Nothing on your list</Text>
+          <Text style={small}>Add a reminder above to keep it on this phone.</Text>
+        </View>}
+        {tasks.map(item => reminder(item.id, item.text, !!item.done, async () => { await local!.library.toggle(item.id); redraw(); },
+          () => local!.library.remove(item.id).then(redraw).catch(failed)))}
+        {!!reminders.length && <Text style={[ui.eyebrow, {color: c.accent}]}>From your computer</Text>}
+        {linked && reminders.map(item => reminder(item.id, item.text, item.status === "done",
+          async () => { await linked.toggle(item); redraw(); again(); }, undefined, item.from))}
+      </> : tab === "Ask" && linked ? <>
+        {!answer && <Signal compact />}
+        <Text style={heading}>What would you like to remember?</Text>
+        {field("Ask about your conversations", ask)}
+        <Button icon="arrow-up-right" colours={c} onPress={ask} disabled={!query.trim() || asking} label={asking ? "Asking…" : "Ask your Lifelog"} />
+        <Text style={small}>Ask uses the model and recordings on your computer.</Text>
+        {answer && <>
+          <Text selectable style={[ui.voice, {color: c.ink, fontSize: 21, lineHeight: 30}]}>{answer.answer}</Text>
+          {Object.entries(answer.lines ?? {}).map(([id, line]) => <Text key={id} style={small}>[{id}] {line.text}</Text>)}
+        </>}
+      </> : day && linked ? <>
+        <Text style={heading}>{displayDay(new Date(day + "T12:00:00").getTime())}</Text>
+        {snapshot?.talks.map(t => <View key={t.id} style={[rule, {gap: 12}]}>
+          <Text style={heading}>{t.title}</Text>
+          <Text style={body}>{t.summary.join("\n")}</Text>
+          <TextInput style={input} placeholder="Rename and press Return" placeholderTextColor={c.muted} returnKeyType="done"
+            onSubmitEditing={e => { const name = e.nativeEvent.text.trim(); if (name) linked.rename(day, t.id, name).then(again).catch(failed); }} />
+        </View>)}
+        {snapshot?.lines.map((line, i) => <View key={i} style={{gap: 5}}>
+          <Text style={small}>{clock(line.start)}  {line.speaker?.name}</Text>
+          <Text selectable style={[ui.voice, {color: c.ink, fontSize: 20, lineHeight: 28}]}>{line.text}</Text>
+        </View>)}
+      </> : <>
+        {field("Search your computer archive")}
+        <Text style={small}>Transcripts and summaries are saved for offline reading. Find synced audio in Lifelog.</Text>
+        <Button label="Open web client" icon="external-link" colours={c} quiet onPress={web} />
+        {days.map(item => <Pressable key={item.day} style={[ui.between, rule, { minHeight: 48 }]} accessibilityRole="button"
+          onPress={() => { Keyboard.dismiss(); setSnapshot(undefined); setDay(item.day); }}>
+          <Text style={[ui.voice, {fontSize: 21, color: c.ink, flexShrink: 1}]}>{displayDay(new Date(item.day + "T12:00:00").getTime())}</Text>
+          <Feather name="chevron-right" size={19} color={c.accent} />
+        </Pressable>)}
+        {!days.length && <Text style={small}>No matching days saved yet.</Text>}
+      </>}
+    </ScrollView>}
+    {!detail && !searching && nav}
+  </KeyboardAvoidingView>;
+}

@@ -1,21 +1,20 @@
 # Limitful for the phone (experimental)
 
-An iPhone and Android app that copies recordings off the pendant while you are
-away from your computer, and passes them to the Lifelog on your computer when
-it is in reach. The computer still transcribes and stores everything; the app
-shows the same Lifelog page it serves.
+The phone pairs directly with the pendant and keeps the Lifelog in SQLite.
+Play, name, search, share, export and delete recordings, transcribe with
+Whisper Tiny and keep reminders offline. Connect a computer for backup, summaries, Ask and
+the web client. See [setup and data retention](../docs/guide.md#the-phone-app-experimental).
 
-**Status: run on one iPhone with one real pendant (firmware 1.1.20), never on
-Android.** Syncing with the app off screen is new and not yet measured over a
-day. Leave "Free up the pendant away from the computer" off until you have
-seen recordings arrive on the computer.
-
-What it is for, and how to pair the pendant with it, is in
-[the guide](../docs/guide.md#the-phone-app-experimental).
+**Start with expendable recordings and choose Keep audio on the pendant too.**
+The standalone flow has run on an iPhone simulator and an Android emulator,
+with sample recordings and no pendant. Locked-screen reliability and battery use on real devices are
+unmeasured. The previous Bluetooth implementation was tested on one iPhone
+and one pendant (firmware 1.1.20). Android has never been
+tried with a pendant. No pendant? Choose **Look around with sample recordings**.
 
 ## Building it
 
-It uses Bluetooth, so it does not run in Expo Go; it needs its own build.
+Use Node 22.13 or newer and a native build. Expo Go lacks the required modules.
 
 ```sh
 cd mobile
@@ -29,6 +28,12 @@ app then has to be reinstalled every seven days, and a paid developer account
 removes that limit). A release build that runs without the computer nearby:
 `npx expo run:ios --device --configuration Release`.
 
+Apple ties an app's identifier to one developer team. If Xcode says
+`ai.limitful.app` is not available, change `ios.bundleIdentifier` in `app.json`
+to one of your own, such as `com.yourname.limitful`, run
+`npx expo prebuild --platform ios --clean`, and build again. Keep the same one
+from then on: with a different one your phone installs a second, empty app.
+
 ## Checking changes
 
 ```sh
@@ -36,16 +41,17 @@ npm run typecheck
 npm test
 ```
 
-The tests cover the wire format (against vectors written by the Python code),
-the download, and the hand-over to the computer, using a pretend pendant. The
-Bluetooth, storage and screens are only type-checked.
+`npm run typecheck` and the tests need no phone. On each pull request GitHub also
+builds both apps, walks through them with sample recordings (`.maestro/`) and
+keeps the Android app and screenshots with the run. Releasing is described in
+[docs/phone-release.md](../docs/phone-release.md).
 
-## How it treats your recordings
+Tests exercise the wire format, interrupted sync and release policy with a
+simulated pendant, the SQLite schema, upgrade, retries, archive downloads,
+offline edits and recording deletion. The desktop tests exercise the HTTPS
+listener and page endpoints.
 
-- A page from the pendant is written to the phone's storage before anything
-  else happens to it.
-- The pendant is told it may delete a page only once the computer has
-  confirmed receiving it, unless you switch that off in the app.
-- Nothing is deleted past a page that went missing in transfer.
-- The connection to the computer is the same as the phone page's: a passcode,
-  and not encrypted. Use it on a network you trust, or over Tailscale.
+For a device check, sync a short non-sensitive phrase, enable transcription,
+then use airplane mode to verify playback and search after reopening. Connect
+the desktop, verify its copy and check that the phone can still play the
+recording after upload. Check **Settings → Show sync history** over a locked-screen day.

@@ -59,9 +59,19 @@ function arm(id: string): { done: Promise<void>; claimed: boolean } {
   arming = mine;
   done.then(
     () => { if (arming === mine) arming = null; if (!mine.claimed) tell("reconnected"); },
-    () => { if (arming === mine) arming = null; },
+    () => {
+      if (arming === mine) arming = null;
+      if (Platform.OS === "android") later();
+    },
   );
   return mine;
+}
+
+// Android gives up on a connection after half a minute, and does not scan with the screen off, so ask again.
+const AGAIN_MS = 3 * 60_000;
+let retry: ReturnType<typeof setTimeout> | null = null;
+function later(): void {
+  retry ??= setTimeout(() => { retry = null; watch(); }, AGAIN_MS);
 }
 
 function manager(): BleManager {
@@ -196,6 +206,16 @@ export function remember(id: string | null): void {
   known ??= id;
 }
 export const remembered = () => known;
+
+/** Stop holding or asking for any pendant. */
+export async function letGo(): Promise<void> {
+  const id = known;
+  known = null;
+  if (retry) clearTimeout(retry);
+  retry = null;
+  if (live) await live.connection.close();
+  else if (id) await manager().cancelDeviceConnection(id).catch(() => {});
+}
 
 /** Keep asking for the remembered pendant. Safe to call at any time. */
 let listening = false;

@@ -5,8 +5,8 @@ network address of this computer, one port above the local one, and each
 request through it needs a signed-in session. The local listener is unchanged.
 
 The passcode is kept as a salted scrypt hash, and sessions as hashes of their
-tokens, in the settings file. The connection itself is plain HTTP: on a
-network you do not trust, others can read what is sent, the passcode included.
+tokens, in the settings file. The phone listener uses HTTPS when configured
+with a certificate and key. Plain HTTP exposes the passcode on shared networks.
 """
 
 from __future__ import annotations

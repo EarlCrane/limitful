@@ -1,0 +1,145 @@
+import { expect, test, vi } from "vitest";
+import { archive } from "../src/archive";
+import { unpack, wav } from "../src/audio";
+import { Engine, pageId } from "../src/engine";
+import { prepare } from "../src/queue";
+import { database, sample, time } from "./db";
+import { FakePendant, FakeRadio } from "./fake";
+
+vi.mock("expo-sqlite", () => ({}));
+
+test("Opus wrappers and 16 kHz mono WAV lengths", () => {
+  const data = sample(1).data;
+  expect(unpack(data)).toMatchObject({ duration: 20, timestamp: time + 20, uptime: 1 });
+  expect(unpack(data.slice(0,-1)).packets).toHaveLength(0);
+  const bytes = wav([new Uint8Array(640)]);
+  expect(bytes.byteLength).toBe(684);
+  expect(new DataView(bytes.buffer).getUint32(40, true)).toBe(640);
+  expect(() => wav([])).toThrow();
+});
+
+test("legacy receipts, migration, retries and uploads preserve one playable copy", async () => {
+  const db = database();
+  await prepare(db);
+  const a = sample(1), b = sample(2);
+  await db.runAsync("INSERT INTO pages VALUES (?,1,1,0,?,?,NULL)", pageId(a), a.data, time);
+  await db.runAsync("INSERT INTO pages VALUES (?,1,2,0,NULL,?,?)", pageId(b), time, time);
+  const q = await prepare(db);
+  await q.save([a,b,b]);
+  expect(await q.pending(100)).toEqual([a]);
+  await q.markUploaded([pageId(a)]);
+  expect(await q.waiting()).toBe(0);
+  const { library } = await prepare(db);
+  const clips = await library.clips("", 100);
+  expect(clips).toHaveLength(1);
+  expect(clips[0].duration).toBe(40);
+  expect(await library.audio(clips[0].id)).toEqual([{data:a.data}, {data:b.data}]);
+  await library.transcribed(clips[0], "Fresh bread");
+  expect(await library.clips("BREAD", 10)).toHaveLength(1);
+  await q.save([sample(3), sample(4, time + 9000)]);
+  expect(await library.clips("", 10)).toHaveLength(3);
+});
+
+test.each(["phone","computer"] as const)("unlinked phone honors %s release policy", async freeWhen => {
+  const queue = await prepare(database());
+  const pendant = new FakePendant();
+  pendant.pages = [sample(1), sample(2)];
+  const engine = new Engine({ radio: new FakeRadio(pendant), queue, freeWhen: () => freeWhen });
+  await engine.cycle();
+  expect(pendant.pages.length).toBe(freeWhen === "phone" ? 0 : 2);
+  expect(await queue.waiting()).toBe(2);
+  expect(await queue.library.next()).toMatchObject({ duration: 40 });
+});
+
+test("a failed library write rolls back the batch and never frees the pendant", async () => {
+  const queue = await prepare(database());
+  await queue.db.execAsync("CREATE TRIGGER full BEFORE INSERT ON clips BEGIN SELECT RAISE(ABORT,'full'); END");
+  const pendant = new FakePendant();
+  pendant.pages = [sample(1)];
+  const engine = new Engine({ radio: new FakeRadio(pendant), queue, freeWhen: () => "phone" });
+  await engine.cycle();
+  expect(pendant.pages).toHaveLength(1);
+  expect(await queue.waiting()).toBe(0);
+  expect(engine.status.pendant).toBe("error");
+});
+
+test("archive reads offline, sends queued edits and isolates sessions", async () => {
+  const { db } = await prepare(database());
+  const linked = archive(db, "https://example.com", "abc");
+  const replies = [
+    [{id:1, text:"Bring bread", status:"accepted"}], [{day:"2026-11-01", lines:1, talks:0}],
+    [{text:"Dentist"}], [], {}, [{id:1, text:"Bring bread", status:"done"}], [],
+  ];
+  const fetch = vi.fn(async () => Response.json(replies.shift()));
+  vi.stubGlobal("fetch",fetch);
+  try {
+    await linked.refresh(() => true);
+    expect(await linked.days("dentist")).toHaveLength(1);
+    await linked.toggle((await linked.reminders())[0]);
+    expect((await linked.reminders())[0].status).toBe("done");
+    expect(await archive(db,"https://example.com","xyz").reminders()).toEqual([]);
+    await linked.refresh(() => true);
+    expect(fetch).toHaveBeenCalledWith("https://example.com/api/reminders/1", expect.objectContaining({body:'{"status":"done"}'}));
+    expect(await linked.days("")).toEqual([]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("restored pages are checked, never reuploaded and resume from a committed cursor", async () => {
+  const q = await prepare(database());
+  const linked = archive(q.db, "https://example.com", "abc");
+  const page = sample(1);
+  const data = Buffer.from(page.data).toString("base64");
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ after: 4, pages: [{...page, data, hash: "wrong"}] }))
+    .mockResolvedValueOnce(Response.json({ after: 4, pages: [{...page, data, hash: pageId(page)}] }))
+    .mockResolvedValueOnce(Response.json({ after: 4, pages: [] }));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    await expect(linked.restore(q.restore, () => true)).rejects.toThrow("Incomplete audio");
+    expect(await q.library.next()).toBeNull();
+    await linked.restore(q.restore, () => true);
+    expect(fetch.mock.calls.map(c => c[0].split("=")[1])).toEqual(["0","0","4"]);
+    expect(await q.waiting()).toBe(0);
+    expect((await q.library.audio(1))[0].data).toEqual(page.data);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("removing a clip also removes queued bytes and prevents reimport", async () => {
+  const q = await prepare(database());
+  await q.save([sample(1)]);
+  await q.library.erase(1);
+  await q.save([sample(1)]);
+  await q.restore([sample(1)]);
+  expect(await q.waiting()).toBe(0);
+  expect(await q.library.audio(1)).toEqual([]);
+  expect(await q.library.clips("", 1)).toEqual([]);
+});
+
+test("a restart after upload still asks the computer to process its pages", async () => {
+  const db = database();
+  const q = await prepare(db);
+  await q.save([sample(1)]);
+  await q.markUploaded([pageId(sample(1))]);
+  const queue = await prepare(db);
+  const finish = vi.fn(async () => {});
+  const computer = { finish, upload: vi.fn(), report: vi.fn() };
+  const radio = new FakeRadio(new FakePendant());
+  radio.near = false;
+  await new Engine({ queue, radio, computer, freeWhen: () => "computer" }).cycle();
+  expect(finish).toHaveBeenCalledOnce();
+  expect(await queue.needsFinish!()).toBe(false);
+});
+
+test("local calendar counts full days, paginates clips and searches across midnight", async () => {
+  const { library, db } = await prepare(database());
+  const day = new Date(2026, 2, 8).getTime();
+  const next = new Date(2026, 2, 9).getTime();
+  for (const start of [day - 1, day, next - 1, next]) {
+    await db.runAsync("INSERT INTO clips(start,duration,title) VALUES (?,5000,'Sample')", start);
+  }
+  const dates = await library.dates();
+  expect(dates.map(d => d.total)).toEqual([1, 2, 1]);
+  expect(dates[1].duration).toBe(10000);
+  expect((await library.clips("", 1, day))[0].start).toBe(next - 1);
+  expect((await library.clips("", 5, day)).map(c => c.start)).toEqual([next - 1, day]);
+  expect(await library.clips("sample", 5, day)).toHaveLength(4);
+});

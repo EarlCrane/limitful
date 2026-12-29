@@ -1,0 +1,122 @@
+name: Phone app builds
+
+# Builds the app for both kinds of phone and walks through it on an emulator and a simulator.
+on:
+  pull_request:
+    paths: ["mobile/**", ".github/workflows/mobile-builds.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-app-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install
+      - run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon
+        working-directory: mobile/android
+      - name: Native code fits 16 KB memory pages, which Google Play requires
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk limitful-debug-signed.apk
+          python3 scripts/check_alignment.py limitful-debug-signed.apk
+      - name: Permissions asked for
+        run: |
+          tools=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
+          $tools/aapt2 dump permissions limitful-debug-signed.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: limitful-android
+          path: mobile/limitful-debug-signed.apk
+      - run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          working-directory: mobile
+          script: scripts/check_android.sh limitful-debug-signed.apk pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-pictures
+          path: mobile/pictures
+          include-hidden-files: true # where maestro puts them
+
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npx expo prebuild --platform ios --no-install
+      - run: xcodebuild -version && pod install
+        working-directory: mobile/ios
+      - name: Build # signed for this machine only, without which there is no keychain to keep settings in
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/Limitful.xcworkspace -scheme Limitful -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES | grep -E "error:|warning: .*limitful|BUILD|fatal" 
+      - name: Walk through it
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000 # the first start on these machines takes minutes
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          export PATH="$HOME/.maestro/bin:$PATH"
+          phone=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          found = [d for each in json.load(sys.stdin)['devices'].values() for d in each if d['name'].startswith('iPhone')]
+          print(sorted(found, key=lambda d: 'Pro Max' not in d['name'])[0]['udid'])")
+          xcrun simctl boot $phone && xcrun simctl bootstatus $phone
+          xcrun simctl install $phone build/Build/Products/Release-iphonesimulator/Limitful.app
+          mkdir -p pictures && cd pictures
+          xcrun simctl launch $phone ai.limitful.app && sleep 20
+          xcrun simctl io $phone screenshot 00-launch.png
+          maestro --device $phone test --debug-output debug ../.maestro/samples.yaml || {
+            xcrun simctl io $phone screenshot failed.png
+            maestro --device $phone hierarchy | grep -oE '"(text|accessibilityText)" *: *"[^"]+"'
+            exit 1
+          }
+          maestro --device $phone test --debug-output debug ../.maestro/export.yaml
+          python3 ../scripts/check_export.py "$(xcrun simctl get_app_container $phone ai.limitful.app data)"/Library/Caches/share/*.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-pictures
+          path: mobile/pictures
+          include-hidden-files: true # where maestro puts them

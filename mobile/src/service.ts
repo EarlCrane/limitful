@@ -7,24 +7,28 @@
 
 import { AppState } from "react-native";
 
-import { type Wake, onWake, radio, remember, remembered, watch } from "./ble";
+import * as background from "../modules/background-sync";
+import { type Wake, letGo, onWake, radio, remember, remembered, watch } from "./ble";
 import { Engine, type FreeWhen, type Status } from "./engine";
+import { uninstall } from "./media";
 import { type Note, openQueue } from "./queue";
 import { computer } from "./server";
 import { type Saved, forget, load, loadPendant, savePendant } from "./settings";
+import { tidy } from "./share";
 import * as alerts from "./alerts";
 
 const FRONT_MS = 60_000; // how often to sync while the app is on screen
 const BACK_MS = 5 * 60_000; // the least time between syncs while it is not
 const AGAIN_MS = 60_000; // a pendant at the edge of reach comes and goes; do not sync every time
 
-type Running = { key: string; engine: Engine; note(what: string): Promise<void>; notes(limit: number): Promise<Note[]>; end(): void };
+type Running = { linked: boolean; engine: Engine; note(what: string): Promise<void>; notes(limit: number): Promise<Note[]>; end(): void };
 
 let running: Promise<Running> | null = null;
 let runningKey: string | null = null;
 let freeWhen: FreeWhen = "computer";
 let live = false;
 let alerting = true;
+let staying = false; // Android: keep going off screen
 let lastPassMs = 0;
 let storedPendant: string | null = null;
 let status: Status | null = null;
@@ -46,7 +50,13 @@ async function once(why: string): Promise<void> {
   if (!now) return;
   lastPassMs = Date.now();
   const where = front() ? "" : ", in the background";
-  await now.engine.cycle();
+  background.hold();
+  try {
+    await now.engine.cycle();
+  } finally {
+    background.release();
+  }
+  if (now !== await running) return;
   const { pendant, received, waiting, problem, ended, left } = now.engine.status;
   // Cut short with more to fetch: go again as soon as the pendant is back, not a minute later.
   const more = pendant === "idle" && left > 0 && (ended === "dropped" || ended === "stalled");
@@ -54,10 +64,14 @@ async function once(why: string): Promise<void> {
   const outcome =
     pendant === "error" ? `failed: ${problem}`
     : pendant === "away" ? "pendant not in range"
-    : `${received} pages copied (${ended}), ${left} still on the pendant, ${waiting} waiting for the computer`;
+    : `${received} pages copied (${ended}), ${left} still on the pendant${!now.linked ? "" : ", " + waiting + " waiting for the computer"}`;
   if (!front() || why !== "timer" || received > 0) await now.note(`Sync (${why}${where}): ${outcome}`).catch(() => {});
   if (alerting && pendant === "idle") {
     await alerts.synced(Date.now(), now.engine.status.hoursFree).catch(() => {});
+  }
+  // The pendant answered, so Bluetooth is allowed, which Android wants to see before this starts.
+  if (staying && front() && pendant === "idle") {
+    background.start("Limitful is syncing your pendant", "Turn this off in Limitful, under Settings.");
   }
   const id = remembered();
   if (id && id !== storedPendant) {
@@ -86,9 +100,11 @@ export function start(saved: Saved): void {
   freeWhen = saved.freeWhen;
   live = saved.live;
   alerting = saved.alerts;
+  staying = saved.background;
+  if (!staying) background.stop();
   if (!alerting) alerts.off().catch(() => {});
-  else if (saved.token && front()) alerts.allow().catch(() => {});
-  if (!saved.token) return stop();
+  else if (saved.local && !saved.demo && front()) alerts.allow().catch(() => {});
+  if (!saved.local || saved.demo) return stop();
   const key = `${saved.address}\n${saved.token}`;
   if (runningKey === key) return;
   stop();
@@ -96,7 +112,8 @@ export function start(saved: Saved): void {
   const token = saved.token;
   const mine = (async (): Promise<Running> => {
     const queue = await openQueue();
-    const engine = new Engine({ radio, queue, computer: computer(saved.address, token), freeWhen: () => freeWhen,
+    const engine = new Engine({ radio, queue, stopped: () => runningKey !== key,
+      computer: token ? computer(saved.address, token) : undefined, freeWhen: () => freeWhen,
       live: () => live, onHeard: () => woken("audio"),
     });
     const unsubscribe = engine.subscribe((next) => {
@@ -105,10 +122,13 @@ export function start(saved: Saved): void {
       for (const each of listeners) each(next);
     });
     const stopWakes = onWake(woken);
-    const timer = setInterval(() => front() && pass("timer").catch(() => {}), FRONT_MS);
+    const timer = setInterval(() => {
+      // Off screen this only runs where the app is kept going, which is Android.
+      if (front() || (staying && Date.now() - lastPassMs >= BACK_MS)) pass("timer").catch(() => {});
+    }, FRONT_MS);
     const appState = AppState.addEventListener("change", (state) => state === "active" && pass("opened").catch(() => {}));
     return {
-      key, engine, note: queue.note, notes: queue.notes,
+      linked: !!token, engine, note: queue.note, notes: queue.notes,
       end: () => { unsubscribe(); stopWakes(); clearInterval(timer); appState.remove(); },
     };
   })();
@@ -116,7 +136,9 @@ export function start(saved: Saved): void {
   mine.then(() => {
     if (running !== mine) return;
     watch();
-    pass(front() ? "opened" : "started").catch(() => {});
+    const begin = () => { if (running === mine) pass(front() ? "opened" : "started").catch(() => {}); };
+    if (passing) passing.then(begin, begin);
+    else begin();
   });
 }
 
@@ -125,12 +147,28 @@ export function stop(): void {
   running = null;
   runningKey = null;
   status = null;
+  background.stop();
   for (const each of listeners) each(null);
+}
+
+/** Back to how the app was when first installed. */
+export async function eraseEverything(): Promise<void> {
+  stop();
+  await passing?.catch(() => {}); // a page still being saved must not land after the erasing
+  await letGo().catch(() => {});
+  await alerts.off();
+  const { library } = await openQueue();
+  await library.eraseAll();
+  uninstall();
+  tidy();
+  await forget();
+  storedPendant = null;
 }
 
 /** What the app does at launch, before any screen: iOS may have started it for the pendant alone. */
 async function boot(): Promise<void> {
   // The keychain outlives the app: one just installed starts from nothing, not from the last install's sign-in.
+  try { tidy(); } catch { /* files from the last share, tried again next time */ }
   const queue = await openQueue();
   if (queue.fresh) {
     await forget();
@@ -139,7 +177,7 @@ async function boot(): Promise<void> {
   storedPendant = await loadPendant();
   remember(storedPendant);
   const saved = await load();
-  if (saved?.token) start(saved);
+  if (saved?.local) start(saved);
 }
 
 /** Done once per launch. Settings are safe to read after it. */
