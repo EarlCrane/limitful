@@ -139,10 +139,10 @@ keep the transcript they came with.
   your network, so a laptop does not have to do the work. Any server that
   speaks the OpenAI audio API will do (faster-whisper-server,
   Speaches, whisper.cpp's server, or OpenAI itself). Enter three things:
-  - **Server address**, ending in `/v1`, for example `http://colossus:8000/v1`.
+  - **Server address**, ending in `/v1`, for example `http://<SERVERIP>:8000/v1`.
     Limitful adds `/audio/transcriptions` to it.
-  - **Model**, `whisper-1` unless the server names its model differently, such
-    as `large-v3`. A server answers to `whisper-1` whatever model it runs.
+  - **Model**, `large-v3` unless you change it. Use the name your server
+    lists; OpenAI's own service needs `whisper-1`.
   - **Key**, only if the server asks for one. It is kept in
     `~/.config/limitful/config.json` like the other keys, readable only by you;
     Settings shows only its last four characters, and it is sent only to that
