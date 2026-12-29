@@ -133,7 +133,7 @@ def test_the_language_is_left_to_the_server_unless_known_and_the_key_goes_as_a_b
     assert request["path"] == "/v1/audio/transcriptions"  # a trailing slash on the address does no harm
     assert request["headers"]["Authorization"] == "Bearer sk-local-1234"
     fields, _files = form_of(request)
-    assert fields["model"] == "whisper-1" and "language" not in fields
+    assert fields["model"] == "large-v3" and "language" not in fields
 
 
 def test_the_wait_grows_with_the_audio(server, audio, monkeypatch):
@@ -154,7 +154,7 @@ def test_the_wait_grows_with_the_audio(server, audio, monkeypatch):
 def test_segments_become_the_lines_local_whisper_makes(server, audio):
     service = ExternalWhisperTranscriber(server["url"], log=quiet())
     assert service.transcribe(audio) == [Utterance(0, 900, "first thing said"), Utterance(1200, 1900, "second thing")]
-    assert service.name == "whisper-server:whisper-1"
+    assert service.name == "whisper-server:large-v3"
 
 
 def test_doubtful_empty_and_broken_segments_are_dropped_as_local_whisper_drops_them():
@@ -182,7 +182,7 @@ def test_a_server_that_sends_only_text_gives_one_line_for_the_recording():
 # --- which engine, and the fallback --------------------------------------------------------
 
 def test_the_external_engine_is_chosen_from_settings_and_needs_an_address():
-    config.update(transcriber="external", whisper_url="http://colossus:8000/v1/", whisper_model="large-v3",
+    config.update(transcriber="external", whisper_url="http://gpu.example:8000/v1/", whisper_model="large-v3",
                   whisper_api_key="sk-abc")
     assert config.transcriber() == "external"
     engine = make_transcriber("external")
@@ -197,7 +197,7 @@ def test_the_external_engine_is_chosen_from_settings_and_needs_an_address():
 def test_the_fallback_is_local_whisper_only_if_its_model_is_already_here(monkeypatch):
     from limitful import speech_model
 
-    config.update(whisper_url="http://colossus:8000/v1")
+    config.update(whisper_url="http://gpu.example:8000/v1")
     made = []
 
     class Loaded:
@@ -248,7 +248,7 @@ def test_the_server_is_asked_again_once_the_wait_is_over_and_used_when_it_is_bac
     assert local.heard == [audio.name] * 3 and server["requests"] == []  # not yet: it was down a moment ago
     now[0] += whisper_server.RETRY_SERVER_AFTER + 1
     assert service.transcribe(audio)[0].text == "first thing said"
-    assert service.name == "whisper-server:whisper-1" and len(server["requests"]) == 1
+    assert service.name == "whisper-server:large-v3" and len(server["requests"]) == 1
     assert len(said) == 2 and said[-1].startswith("transcribing on the Whisper server at http://127.0.0.1")
 
 
@@ -298,7 +298,7 @@ def test_lines_keep_their_times_so_playback_and_search_work(server, tmp_path):
     assert added == 4 and len(server["requests"]) == 2  # the 0.2 s recording is too short to send
     rows = store.db.execute("SELECT start_ms, end_ms, text FROM utterances ORDER BY start_ms").fetchall()
     assert rows[:2] == [(t0, t0 + 900, "first thing said"), (t0 + 1200, t0 + 1900, "second thing")]
-    assert {engine for (engine,) in store.db.execute("SELECT engine FROM transcriptions")} == {"whisper-server:whisper-1"}
+    assert {engine for (engine,) in store.db.execute("SELECT engine FROM transcriptions")} == {"whisper-server:large-v3"}
     assert store.pending_transcription() == []  # the too-short recording is settled with no lines, as for local
     store.close()
 
