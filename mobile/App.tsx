@@ -25,7 +25,7 @@ import type { Note } from "./src/queue";
 import { client, signIn, tidyAddress } from "./src/server";
 import { booted, eraseEverything, recent, start, stop, subscribe, syncNow } from "./src/service";
 import { addDemo, removeDemo } from "./src/demo";
-import { install, installed } from "./src/media";
+import { install, installed, uninstall } from "./src/media";
 import { About, YourRecordings } from "./src/Extras";
 import { Mishap } from "./src/Mishap";
 import { openQueue } from "./src/queue";
@@ -182,6 +182,11 @@ function Home({ saved, change, colours, leave, erase }: {
     }
     change({ ...saved, speech: on });
   };
+  // Transcripts already made are kept. Saving the setting also redraws, so the button goes away.
+  const removeSpeech = () => {
+    try { uninstall(); } catch { return Alert.alert("Could not remove Whisper Tiny."); }
+    change({ ...saved, speech: false });
+  };
   const [linking, setLinking] = useState(false);
   const [web, setWeb] = useState(false);
   const [page, setPage] = useState<"loading" | "shown" | "unreachable">("loading");
@@ -324,6 +329,7 @@ function Home({ saved, change, colours, leave, erase }: {
                 onValueChange={(on) => { toggleSpeech(on).catch(() => Alert.alert("Could not download Whisper Tiny.")); }}
                 trackColor={{ true: colours.accent }} />
             </View>
+            {installed() && !fetching ? <Button label="Remove Whisper Tiny (78 MB)" quiet colours={colours} onPress={removeSpeech} /> : null}
             <View style={[ui.row, { borderTopColor: colours.line, borderTopWidth: 1, paddingTop: 16 }]}>
               <View style={{ flex: 1, gap: 4 }}>
                 <Text style={[ui.label, { color: colours.ink }]} nativeID="live-label">Sync as you talk (experimental)</Text>
