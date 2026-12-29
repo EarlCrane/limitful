@@ -27,6 +27,38 @@ For an iPhone, Xcode needs an Apple ID to sign the app (a free one works; the
 app then has to be reinstalled every seven days, and a paid developer account
 removes that limit). A release build that runs without the computer nearby:
 `npx expo run:ios --device --configuration Release`.
+Without `--configuration Release` you get a Debug build, which asks for a
+development server on the computer. Xcode's Run button builds Debug while the
+identifier is `ai.limitful.app`, and Release once you use your own (below), so
+a copy signed with a free Apple ID works away from the computer. The project
+cannot see which account you have: the identifier is what decides.
+
+### Installing with AltStore or Sideloadly
+
+No paid developer account is needed for either, but you still need a free Apple
+ID. [AltStore Classic](https://altstore.io) and
+[Sideloadly](https://sideloadly.io) install an `.ipa` from a Mac or Windows
+computer and can re-sign it before it expires, while that computer is running
+and can reach the phone. Building the `.ipa` still takes a Mac with Xcode:
+
+```sh
+cd mobile
+npm ci
+npx expo prebuild --platform ios
+xcodebuild -workspace ios/Limitful.xcworkspace -scheme Limitful -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+  CODE_SIGNING_ALLOWED=NO build
+rm -rf build/Payload && mkdir -p build/Payload
+cp -R build/Build/Products/Release-iphoneos/Limitful.app build/Payload/
+(cd build && zip -qry Limitful.ipa Payload)
+```
+
+Open `mobile/build/Limitful.ipa` in either tool. With a free Apple ID the app
+still expires after seven days unless refreshed, at most three sideloaded apps
+can be active, and iOS 16 and later needs Developer Mode turned on. These tools
+may sign the app under a different bundle identifier, which installs a second,
+empty copy beside one installed from Xcode. Keep using one method, and do not
+delete the old copy until your recordings are backed up.
 
 The app only shows local notifications (the "pendant has stopped syncing"
 warning), so it does not need Apple's push notification entitlement, which a
@@ -36,9 +68,18 @@ still reports a push notification (`aps-environment`) problem, run
 `npx expo prebuild --platform ios --clean` to regenerate the iOS project.
 
 Apple ties an app's identifier to one developer team. If Xcode says
-`ai.limitful.app` is not available, change `ios.bundleIdentifier` in `app.json`
-to one of your own, such as `com.yourname.limitful`, run
-`npx expo prebuild --platform ios --clean`, and build again. Keep the same one
+`ai.limitful.app` is not available, make `mobile/.env.local` (git ignores it)
+with a name of your own:
+
+```sh
+LIMITFUL_APPLE_ID=yourname
+LIMITFUL_APPLE_TEAM_ID=XXXXXXXXXX   # optional
+```
+
+The app's identifier becomes `com.yourname.limitful`. Any unique name works; if
+you give an email address, the part before `@` is used. The team ID saves
+choosing your team in Xcode after each prebuild. Then run
+`npx expo prebuild --platform ios --clean` and build again. Keep the same name
 from then on: with a different one your phone installs a second, empty app.
 
 ## Checking changes
