@@ -68,10 +68,18 @@ still reports a push notification (`aps-environment`) problem, run
 `npx expo prebuild --platform ios --clean` to regenerate the iOS project.
 
 Apple ties an app's identifier to one developer team. If Xcode says
-`ai.limitful.app` is not available, change `ios.bundleIdentifier` in `app.json`
-to one of your own, such as `com.yourname.limitful` (any unique name in that
-form, using letters, digits, hyphens and periods, not your Apple ID's email), run
-`npx expo prebuild --platform ios --clean`, and build again. Keep the same one
+`ai.limitful.app` is not available, make `mobile/.env.local` (git ignores it)
+with a name of your own:
+
+```sh
+LIMITFUL_APPLE_ID=yourname
+LIMITFUL_APPLE_TEAM_ID=XXXXXXXXXX   # optional
+```
+
+The app's identifier becomes `com.yourname.limitful`. Any unique name works; if
+you give an email address, the part before `@` is used. The team ID saves
+choosing your team in Xcode after each prebuild. Then run
+`npx expo prebuild --platform ios --clean` and build again. Keep the same name
 from then on: with a different one your phone installs a second, empty app.
 
 ## Checking changes
