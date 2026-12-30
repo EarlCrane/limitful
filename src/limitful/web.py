@@ -352,6 +352,10 @@ class Library:
         recordings = len(self._with_store(lambda store: store.export_audio()))
         try:
             waiting = self.start_transcribing()["waiting"]
+            # A star can arrive with no audio to transcribe, so nothing else would have
+            # the recap of its day written again.
+            if not waiting and config.provider() and self._with_store(lambda store: store.days_to_recap()):
+                self.start_digest()
         except RuntimeError:
             waiting = None  # something else is running; the next background round picks these up
         return {"recordings": recordings, "waiting": waiting}

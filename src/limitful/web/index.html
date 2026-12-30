@@ -490,6 +490,9 @@
   .recap .headline { margin: 0; font-family: var(--voice); font-size: 1.45rem; line-height: 1.3; text-wrap: balance; }
   .recap ul { margin: 0.8rem 0 0; padding-left: 1.1rem; color: var(--muted); line-height: 1.55; }
   .recap li + li { margin-top: 0.3rem; }
+  .recap .moments { margin: 0.9rem 0 0; }
+  .recap .moments ul { margin-top: 0; }
+  .recap .moments + ul { border-top: 1px solid color-mix(in srgb, var(--muted) 25%, transparent); padding-top: 0.7rem; }
   .recap .stale { margin: 0.9rem 0 0; font-size: 0.88rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
   .recap .oops { margin: 0.6rem 0 0; color: var(--bad); font-size: 0.9rem; }
   .remind { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 3.5rem; align-items: start; }
@@ -2272,6 +2275,20 @@ function whoRow(speaker, colour) {
   return row;
 }
 
+/* The moments starred that day, each a link to the line it is on. */
+function starredBlock(forDay, moments) {
+  if (!moments?.length) return [];
+  const kinds = { todo: "To do", important: "Important" };
+  return [el("div", { className: "moments" },
+    el("p", { className: "kicker", textContent: "Starred moments" }),
+    el("ul", {}, ...moments.map((m) => {
+      const at = m.line_id
+        ? el("a", { href: `#${forDay}/${m.line_id}`, textContent: m.time })
+        : el("span", { textContent: m.time });
+      return el("li", {}, at, kinds[m.kind] ? el("b", { textContent: ` ${kinds[m.kind]}` }) : "", ` ${m.gist}`);
+    })))];
+}
+
 /* The day's recap sits above its conversations: what the day was about, then its threads. */
 async function showRecap(box, forDay) {
   let state;
@@ -2294,6 +2311,7 @@ async function showRecap(box, forDay) {
     if (!r) { box.replaceChildren(write("Write a recap of this day")); return; }
     box.replaceChildren(
       el("p", { className: "headline", textContent: r.headline }),
+      ...starredBlock(forDay, r.starred),
       el("ul", {}, ...r.points.map((point) => el("li", { textContent: point }))));
     if (r.stale && state.can_write) box.append(el("p", { className: "stale" }, "This day has changed since the recap was written. ", write("Write it again")));
   };

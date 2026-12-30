@@ -168,6 +168,15 @@ The Reminders page shows suggestions grouped by day, each with a link that
 plays the moment it came up. Keep one and it moves to your to-do list; tick it
 off when it is done.
 
+A recap always covers the day's starred moments. Under its headline, **Starred
+moments** lists one entry per star: the time (click it to go to the line), a
+sentence on what was starred, and "To do" or "Important" when that can be told.
+If the model leaves a star out, the words around it are shown instead. A star
+that syncs after the recap was written, or whose words are transcribed later,
+has the recap written again with the next summaries. A day without stars shows
+nothing extra, and, as before, a day needs two summarised conversations to have
+a recap at all.
+
 ## Ask
 
 | Ask, with links to the lines behind the answer | Reminders, found in what was said |
@@ -611,7 +620,7 @@ The assistant gets nine tools, and every one only reads:
 | Tool | What it answers |
 |---|---|
 | `limitful_overview` | What the Lifelog holds, and the most recent days |
-| `limitful_get_day` | A day's recap, conversations with their notes, and open reminders |
+| `limitful_get_day` | A day's recap and starred moments, conversations with their notes, and open reminders |
 | `limitful_list_conversations` | The conversations in a range of dates |
 | `limitful_read_conversation` | A conversation's transcript, 250 lines at a time |
 | `limitful_search_lines` | Lines containing given words or names |
