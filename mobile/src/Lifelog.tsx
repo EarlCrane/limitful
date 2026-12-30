@@ -1,7 +1,7 @@
 import Feather from "@expo/vector-icons/Feather";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Brand, Button, forest, gold, IconButton, pale, paper, Signal, ui, type Colours, type IconName } from "./brand";
-import { Calendar, Timeline, type Day } from "./Timeline";
+import { Calendar, Timeline } from "./Timeline";
 import { clock, displayDay, midnight } from "./dates";
 import { Player } from "./Player";
 import { computerLine, pendantLine } from "./words";
@@ -9,6 +9,7 @@ import { Paths } from "expo-file-system";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { archive, type Reminder, type Snapshot } from "./archive";
+import { calendar as merged, type Calendar as Day, dayKey, type Group, groups, type Line, onlyHere, overlaps } from "./day";
 import type { Status } from "./engine";
 import type { Clip, Task } from "./library";
 import { install, installed, transcribe } from "./media";
@@ -43,7 +44,10 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   const [tasks, setTasks] = useState<Task[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [days, setDays] = useState<{ day: string; saved: boolean }[]>([]);
-  const [snapshot, setSnapshot] = useState<Snapshot>();
+  // What is saved of one day, and which day that is, so one date never shows another's words.
+  const [loadedDay, setLoadedDay] = useState<{ day: string; data: Snapshot }>();
+  const [talk, setTalk] = useState("");
+  const [waiting, setWaiting] = useState<Set<number>>(new Set());
   const [day, setDay] = useState("");
   const [unread, setUnread] = useState("");
   const [answer, setAnswer] = useState<Awaited<ReturnType<ReturnType<typeof archive>["ask"]>>>();
@@ -70,7 +74,7 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   }, [status?.received]);
   useEffect(() => {
     if (!linked) {
-      setDays([]); setReminders([]); setSnapshot(undefined); setAnswer(undefined); setDay(""); setNotice("");
+      setDays([]); setReminders([]); setLoadedDay(undefined); setTalk(""); setAnswer(undefined); setDay(""); setNotice("");
       if (tab === "Archive" || tab === "Ask") setTab("Lifelog");
       return;
     }
@@ -88,11 +92,14 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
     if (!local) return;
     let active = true;
     (async () => {
-      const calendar = await local.library.dates();
+      const calendar = merged(await local.library.dates(), linked ? await linked.listing() : []);
       const current = chosen ?? midnight(calendar[0]?.start ?? Date.now());
-      const rows = await local.library.clips(tab === "Lifelog" ? query.trim() : "", limit, current);
+      // A day shown with the computer's words needs all of its recordings, to know which are left over.
+      const whole = linked && !query.trim();
+      const rows = await local.library.clips(tab === "Lifelog" ? query.trim() : "", whole ? 2000 : limit, current);
+      const unsent = await local.library.unsent();
       if (!active) return;
-      setDates(calendar); setClips(rows); setLoaded(true);
+      setDates(calendar); setClips(rows); setWaiting(unsent); setLoaded(true);
       select(prev => rows.find(row => row.id === prev?.id) ?? prev);
       const list = await local.library.tasks();
       if (active) setTasks(list);
@@ -104,20 +111,6 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
     })().catch(failed);
     return () => { active = false; };
   }, [local, linked, refresh, version, tab, query, limit, day, chosen, status?.lastSyncMs, pass]);
-
-  // The open day: what is saved straight away, then what the computer has now.
-  useEffect(() => {
-    setUnread("");
-    if (!linked || !day) return;
-    let active = true;
-    (async () => {
-      const saved = await linked.day(day);
-      if (active && saved) setSnapshot(saved);
-      const latest = await linked.open(day);
-      if (active) { setSnapshot(latest); redraw(); }
-    })().catch(e => { if (active) setUnread("Could not load this day. " + message(e)); });
-    return () => { active = false; };
-  }, [linked, day, version]);
 
   const running = useRef(false);
   const enabled = useRef(saved.speech);
@@ -138,20 +131,41 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (editing) setEditing(false);
-      else if (selected || day) { select(undefined); setDay(""); }
+      else if (selected) select(undefined);
+      else if (talk) setTalk("");
+      else if (day) setDay("");
       else if (searching) { setSearching(false); setQuery(""); }
       else if (tab !== "Lifelog") show("Lifelog");
       else return false;
       return true;
     });
     return () => sub.remove();
-  }, [editing, selected, day, searching, tab]);
+  }, [editing, selected, talk, day, searching, tab]);
 
   const current = chosen ?? midnight(dates[0]?.start ?? Date.now());
-  const choose = (ms: number) => { setChosen(ms); setLimit(50); };
+  const choose = (ms: number) => { setChosen(ms); setLimit(50); setTalk(""); };
+  // The day whose words are wanted from the computer: the Lifelog's date, or the one open in Archive.
+  const wanted = !linked ? "" : tab === "Archive" ? day : tab === "Lifelog" && !query.trim() && loaded ? dayKey(current) : "";
+  const snapshot = loadedDay?.day === wanted ? loadedDay.data : undefined;
+  const parts = useMemo(() => snapshot ? groups(snapshot.lines, snapshot.talks) : [], [snapshot]);
+  const opened = parts.find(part => part.key === talk);
+  // What is saved straight away, then what the computer has now.
+  useEffect(() => {
+    setUnread("");
+    if (!linked || !wanted) return;
+    let active = true;
+    const put = (data: Snapshot) => { if (active) setLoadedDay({ day: wanted, data }); };
+    (async () => {
+      const saved = await linked.day(wanted);
+      if (saved) put(saved);
+      put(await linked.open(wanted));
+      if (active) redraw();
+    })().catch(e => { if (active) setUnread("Could not load this day. " + message(e)); });
+    return () => { active = false; };
+  }, [linked, wanted, version]);
   const show = (next: Tab) => {
     Keyboard.dismiss();
-    setTab(next); select(undefined); setDay(""); setQuery(""); setLimit(50); setSearching(false);
+    setTab(next); select(undefined); setDay(""); setTalk(""); setQuery(""); setLimit(50); setSearching(false);
     if (next === "Lifelog") setChosen(undefined);
   };
   const body = [ui.copy, { color: c.ink }];
@@ -216,11 +230,41 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
       </Pressable>
       {done && remove && <IconButton icon="trash-2" size={17} label="Remove reminder" color={c.muted} onPress={remove} />}
     </View>;
+  const spoken = (line: Line, i: number) => <View key={i} style={{gap: 5}}>
+    <Text style={small}>{clock(line.start)}  {line.speaker?.name}</Text>
+    <Text selectable style={[ui.voice, {color: c.ink, fontSize: 20, lineHeight: 28}]}>{line.text}</Text>
+  </View>;
+  const renameField = (on: string, id: number) => <TextInput style={input} placeholder="Rename and press Return"
+    placeholderTextColor={c.muted} returnKeyType="done" onSubmitEditing={e => {
+      const name = e.nativeEvent.text.trim();
+      if (name && linked) linked.rename(on, id, name).then(again).catch(failed);
+    }} />;
+  const nameOf = (part: Group) => part.title || part.lines[0].text.slice(0, 70);
+  const play = (clip: Clip) => { Keyboard.dismiss(); setEditing(false); setAutoplay(true); select(clip); };
+  const theDay = !wanted || tab !== "Lifelog" ? undefined : <View style={{gap: 20, paddingBottom: 26}}>
+    {!!snapshot?.recap && <View style={[rule, {gap: 8}]}>
+      <Text style={heading}>{snapshot.recap.headline}</Text>
+      {snapshot.recap.points.map((point, i) => <Text key={i} style={body}>•  {point}</Text>)}
+    </View>}
+    {!snapshot && <Text style={small}>{unread || "Loading…"}</Text>}
+    {snapshot && !parts.length && <Text style={small}>Your computer has nothing for this day.</Text>}
+    {parts.map(part => <Pressable key={part.key} accessibilityRole="button" style={[rule, {gap: 6}]}
+      onPress={() => { Keyboard.dismiss(); setTalk(part.key); }}>
+      <Text style={[ui.small, {color: c.accent, fontFamily: "Medium"}]}>{clock(part.start)}
+        <Text style={{color: c.muted, fontFamily: "Outfit"}}>   ·   {part.lines.length} {part.lines.length === 1 ? "line" : "lines"}{part.kind === "podcast" ? "   ·   Podcast" : ""}</Text>
+      </Text>
+      <Text style={heading} numberOfLines={2}>{nameOf(part)}</Text>
+      {!!part.event && <Text style={small}>{part.event}</Text>}
+      {!!part.summary.length && <Text style={[ui.copy, {color: c.muted}]} numberOfLines={3}>{part.summary.join(" ")}</Text>}
+    </Pressable>)}
+    {onlyHere(clips, snapshot?.lines ?? [], waiting).length > 0 &&
+      <Text style={[ui.eyebrow, {color: c.accent}]}>Only on this phone</Text>}
+  </View>;
   const busy = status && ["syncing", "looking", "connecting"].includes(status.pendant);
   const paused = !busy && status?.pausedMs != null;
   const connected = !paused && status?.pendant === "idle" && !!status.lastSyncMs;
   const backup = linked && status ? computerLine(status) : null;
-  const detail = !!selected || !!day;
+  const detail = !!selected || !!opened || !!day;
   const caption = saved.demo ? "Sample recordings" : status ? pendantLine(status, Date.now()) : "Starting";
   const device = <Pressable accessibilityRole="button" accessibilityLabel="Pendant" accessibilityHint={caption}
     onPress={settings} style={[ui.row, { minHeight: 44 }]}>
@@ -236,7 +280,11 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   const top = <View style={[ui.screen, { backgroundColor: forest, paddingTop: 7, paddingBottom: detail ? 8 : 19, gap: 0 }]}>
     <View style={ui.between}>
       {detail ? <Pressable accessibilityRole="button" accessibilityLabel={"Back to " + tab} style={[ui.row, { minHeight: 44 }]}
-        onPress={() => { select(undefined); setDay(""); setEditing(false); }}>
+        onPress={() => {
+          // A recording played from a conversation goes back to that conversation.
+          if (selected) select(undefined); else { setTalk(""); setDay(""); }
+          setEditing(false);
+        }}>
         <Feather name="arrow-left" size={20} color={gold} /><Text style={[ui.label, {color: paper}]}>{tab}</Text>
       </Pressable> : <Brand />}
       {device}
@@ -299,12 +347,22 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
         {!!speech && !downloading && <Text style={small}>{speech}</Text>}
         {speechControl}
       </View>
+    </ScrollView> : opened && tab === "Lifelog" ? <ScrollView contentContainerStyle={ui.screen} keyboardShouldPersistTaps="handled">
+      <Text style={small}>{displayDay(opened.start)}   ·   {clock(opened.start)}</Text>
+      <Text style={heading}>{nameOf(opened)}</Text>
+      {!!opened.summary.length && <Text style={body}>{opened.summary.join("\n")}</Text>}
+      {clips.filter(clip => overlaps(clip, opened)).sort((a, b) => a.start - b.start).map(clip =>
+        <Button key={clip.id} quiet colours={c} icon="play" label={"Play this phone's audio from " + clock(clip.start)}
+          onPress={() => play(clip)} />)}
+      {opened.lines.map(spoken)}
+      {!!opened.id && renameField(wanted, opened.id)}
     </ScrollView> : tab === "Lifelog" ? <>
       {!!speech && !downloading && <Text style={[...small, {paddingHorizontal: 22, paddingTop: 8}]}>{speech}</Text>}
-      <Timeline c={c} clips={clips} dates={dates} current={current} query={query.trim()} ready={loaded}
+      <Timeline c={c} clips={theDay ? onlyHere(clips, snapshot?.lines ?? [], waiting) : clips} header={theDay}
+        dates={dates} current={current} query={query.trim()} ready={loaded}
         settings={settings} latest={() => setChosen(undefined)}
         open={(item, play) => { Keyboard.dismiss(); setEditing(false); setAutoplay(play); select(item); }}
-        more={clips.length === limit ? () => setLimit(limit + 50) : undefined} />
+        more={!theDay && clips.length === limit ? () => setLimit(limit + 50) : undefined} />
       {!speechOn && !searching && <View style={[ui.center, {paddingVertical: 5}]}>{speechControl}</View>}
     </> : <ScrollView contentContainerStyle={ui.screen} keyboardShouldPersistTaps="handled">
       {tab === "Reminders" ? <>
@@ -337,19 +395,15 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
         {snapshot?.talks.map(t => <View key={t.id} style={[rule, {gap: 12}]}>
           <Text style={heading}>{t.title}</Text>
           <Text style={body}>{t.summary.join("\n")}</Text>
-          <TextInput style={input} placeholder="Rename and press Return" placeholderTextColor={c.muted} returnKeyType="done"
-            onSubmitEditing={e => { const name = e.nativeEvent.text.trim(); if (name) linked.rename(day, t.id, name).then(again).catch(failed); }} />
+          {renameField(wanted, t.id)}
         </View>)}
-        {snapshot?.lines.map((line, i) => <View key={i} style={{gap: 5}}>
-          <Text style={small}>{clock(line.start)}  {line.speaker?.name}</Text>
-          <Text selectable style={[ui.voice, {color: c.ink, fontSize: 20, lineHeight: 28}]}>{line.text}</Text>
-        </View>)}
+        {snapshot?.lines.map(spoken)}
       </> : <>
         {field("Search your computer archive")}
         <Text style={small}>Opening a day saves it for offline reading. Search covers saved days and headlines. Find synced audio in Lifelog.</Text>
         <Button label="Open web client" icon="external-link" colours={c} quiet onPress={web} />
         {days.map(item => <Pressable key={item.day} style={[ui.between, rule, { minHeight: 48 }]} accessibilityRole="button"
-          onPress={() => { Keyboard.dismiss(); setSnapshot(undefined); setDay(item.day); }}>
+          onPress={() => { Keyboard.dismiss(); setDay(item.day); }}>
           <Text style={[ui.voice, {fontSize: 21, color: c.ink, flexShrink: 1}]}>{displayDay(new Date(item.day + "T12:00:00").getTime())}</Text>
           <Feather name="chevron-right" size={19} color={c.accent} />
         </Pressable>)}
