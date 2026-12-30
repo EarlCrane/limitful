@@ -143,3 +143,20 @@ test("local calendar counts full days, paginates clips and searches across midni
   expect((await library.clips("", 5, day)).map(c => c.start)).toEqual([next - 1, day]);
   expect(await library.clips("sample", 5, day)).toHaveLength(4);
 });
+
+test("the pendant, the computer and the person can all save at once", async () => {
+  const q = await prepare(database());
+  const pages = [0, 1, 2, 3].map(i => sample(i, time + i * 600000));
+  await Promise.all([q.save(pages.slice(0, 2)), q.restore(pages.slice(2)), q.library.add("Call Ana"), q.note("Sync")]);
+  expect(await q.library.clips("", 10)).toHaveLength(4);
+  expect(await q.library.tasks()).toHaveLength(1);
+  expect(await q.notes(10)).toHaveLength(1);
+});
+
+test("a save that fails does not hold up the next one", async () => {
+  const q = await prepare(database());
+  await q.db.execAsync("CREATE TRIGGER full BEFORE INSERT ON clips BEGIN SELECT RAISE(ABORT,'full'); END");
+  const [failed, added] = await Promise.allSettled([q.save([sample(0)]), q.library.add("Call Ana")]);
+  expect(failed.status).toBe("rejected");
+  expect(added.status).toBe("fulfilled");
+});
