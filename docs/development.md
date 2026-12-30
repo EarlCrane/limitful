@@ -14,7 +14,8 @@ All under `src/limitful/`.
 
 - `cli.py` and `__main__.py`: the commands, and the entry point the login item uses.
 - `protocol.py`: the wire format (protobuf-style messages over one BLE service).
-  The computer only uses it to read the pages the phone sends; `mobile/` is tested against it.
+  The computer only uses it to read the pages the phone sends; `mobile/` is tested against it,
+  and both read audio and button marks out of stored pages.
 - `usb.py`: `ble unpair` over the pendant's USB shell, the one thing the computer does to a pendant.
 - `store.py`: the SQLite store: raw pages, recordings, lines, conversations,
   speakers, reminders, day recaps, deleted stretches and chats.

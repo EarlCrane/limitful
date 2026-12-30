@@ -90,6 +90,7 @@ uv run limitful transcribe         # turn waiting audio into text
 uv run limitful free-pendant       # over USB: let a paired pendant move to your phone
 uv run limitful import export.zip  # bring in a Limitless data export
 uv run limitful ask "what did the dentist say about the crown?"
+uv run limitful stars              # moments marked with the pendant's button
 ```
 
 ## What leaves your computer or phone

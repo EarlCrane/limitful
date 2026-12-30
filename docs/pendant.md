@@ -6,7 +6,8 @@ Summarised from Limitless's help centre, which went offline with the service
 on December 1, 2026. The pendant has one button, on its side, and one light.
 
 - **Power on or off:** hold the button for two seconds.
-- **Mark a moment:** one quick press.
+- **Mark a moment:** one quick press. Limitful shows these as stars; see
+  [Marks in the stored pages](#marks-in-the-stored-pages).
 - **Factory reset and pairing mode:** press and release, then immediately press
   and hold. A purple light appears; keep holding until it goes out, then
   release. A blue light means it is ready to pair. This deletes any recordings
@@ -37,6 +38,30 @@ and keeps its audio. This was done on a real pendant (firmware 1.1.20), and the
    phone's Bluetooth settings. Otherwise it keeps trying its old key.
 3. Open the phone app near the pendant and accept the pairing request. No
    button press on the pendant is needed.
+
+## Marks in the stored pages
+
+A press is written into the flash pages along with the audio. This was worked
+out from one pendant's pages. Only one of the marks looked at was confirmed to
+be a press, so treat every meaning here as a guess.
+
+A page is a protobuf message: field 1 is the pendant's clock, field 2 the time
+since it started, and field 3 repeats. Each field 3 is a record holding a small
+number and one payload. Payload 2 is audio and payload 3 is a mark:
+
+| Field | Seen | Guess |
+|---|---|---|
+| 1 | 1 or 2 | what kind of event |
+| 2 | 1 | unknown |
+| 3 | 1, 2, 3, … | a count of presses |
+| 4 | 1 or 2, newer firmware only | unknown |
+| 6 | milliseconds since 1970 | when it happened |
+| 7 | 900 | a debounce or hold time in ms |
+
+Field 6 lines up with the words said at the press with no correction. A mark
+reaches the computer with its page, so a minute or two after the press when a
+phone relays it. Limitful keeps every field, so marks that turn out not to be
+presses can be told apart later.
 
 ## Hardware notes
 
