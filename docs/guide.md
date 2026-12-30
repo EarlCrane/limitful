@@ -43,12 +43,12 @@ Click the strip to jump to that moment; click a pin to go to the line.
 
 **Starred moments.** A quick press of the pendant's button marks a moment.
 After the next sync it shows as a star on the strip, on its conversation, and
-on the line said as you pressed, or the next one; the lines around it are
-shaded. The words run from 5 seconds before to 20 seconds after, longer while
+on the line said as you pressed, or the next one (the last one, if nothing
+followed); the lines around it are shaded. The words run from 5 seconds before to 20 seconds after, longer while
 the talking carries on, up to a minute. A star can arrive before its words and
 appears on them once they are transcribed. **Starred only**, above a day's
 conversations, hides the rest. **Starred** in the list of places (or the `s`
-key) lists every one, newest first, with what was said; click one to hear it.
+key) lists them, newest first, with what was said; click one to hear it.
 Stars during a pause are not kept, and deleting a conversation deletes its
 stars. For audio synced before stars were kept, run this once; it is safe to
 run again:
