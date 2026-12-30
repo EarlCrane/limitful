@@ -12,8 +12,8 @@ const dayLabel = (ms: number) => new Date(ms).toLocaleDateString([], {
   day: "numeric", month: "long", year: new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : "numeric",
 });
 
-export function Calendar({ c, current, dates, choose, search }: {
-  c: Colours; current: number; dates: Day[]; choose(ms: number): void; search(): void;
+export function Calendar({ c, current, dates, choose, search, starred }: {
+  c: Colours; current: number; dates: Day[]; choose(ms: number): void; search(): void; starred?(): void;
 }) {
   const [open, setOpen] = useState(false);
   const available = new Set(dates.map(d => midnight(d.start)));
@@ -25,7 +25,10 @@ export function Calendar({ c, current, dates, choose, search }: {
         <Text numberOfLines={1} adjustsFontSizeToFit style={[ui.title, { color: paper, flexShrink: 1 }]}>{dayLabel(current)}</Text>
         <Feather name="chevron-down" size={20} color={gold} />
       </Pressable>
-      <IconButton icon="search" label="Search recordings" color={paper} fill="#253a30" onPress={search} />
+      <View style={[ui.row, { gap: 8 }]}>
+        {starred && <IconButton icon="star" label="Starred moments" color={paper} fill="#253a30" onPress={starred} />}
+        <IconButton icon="search" label="Search recordings" color={paper} fill="#253a30" onPress={search} />
+      </View>
     </View>
     <View style={[ui.between, { gap: 4, marginTop: 14 }]}>
       {week(current, today).map(ms => {

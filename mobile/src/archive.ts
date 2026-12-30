@@ -1,6 +1,6 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { SQLiteDatabase } from "expo-sqlite";
-import type { Line, Listed as Day, Talk } from "./day";
+import type { Line, Listed as Day, Star, Talk } from "./day";
 import { pageId } from "./engine";
 import type { FlashPage } from "./pendant/protocol";
 import { fromBase64, toHex } from "./pendant/bytes";
@@ -8,8 +8,10 @@ import { client } from "./server";
 
 type Batch = { after: number; pages: { index: number; session: number; data: string; hash: string }[] };
 export type Hit = Line & { day: string };
-export type Recap = { headline: string; points: string[] };
-export type Snapshot = { talks: Talk[]; lines: Line[]; recap?: Recap | null };
+export type Recap = { headline: string; points: string[];
+  starred?: { time: string; line_id: number | null; gist: string; kind: string }[] };
+export type Snapshot = { talks: Talk[]; lines: Line[]; recap?: Recap | null; stars?: Star[] };
+export const STARS_SHOWN = 200;
 export type Reminder = { id: number; text: string; status: string; from: string };
 export const archiveSchema = `
   CREATE TABLE IF NOT EXISTS archive (
@@ -42,12 +44,14 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
     return row ? JSON.parse(row.body) : null;
   }
   async function download(day: string): Promise<Snapshot> {
-    const [lines, talks, recap] = await Promise.all([
+    const [lines, talks, recap, stars] = await Promise.all([
       request<Line[]>("/api/day/" + day), request<Talk[]>("/api/conversations/" + day),
       // A computer without recaps still has the day.
       request<{ recap: Recap | null }>("/api/recap/" + day).then(r => r.recap, () => null),
+      // Nor has one without stars.
+      request<Star[]>(`/api/stars?start=${day}&end=${day}&context=1`).catch(() => []),
     ]);
-    return { lines, talks, recap };
+    return { lines, talks, recap, stars };
   }
   return {
     async restore(keep: (pages: FlashPage[]) => Promise<void>, active: () => boolean) {
@@ -127,6 +131,19 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
         const needle = q.toLowerCase();
         return { saved: true, hits: rows.flatMap(row => (JSON.parse(row.body) as Snapshot).lines
           .filter(line => line.text.toLowerCase().includes(needle)).reverse().map(line => ({ ...line, day: row.day }))) };
+      }
+    },
+    /** Every starred moment, newest first: from the computer, or out of reach from the saved days. */
+    async starred(): Promise<{ stars: Star[]; saved: boolean }> {
+      try {
+        return { stars: await request<Star[]>("/api/stars?context=1&limit=" + STARS_SHOWN), saved: false };
+      } catch {
+        const rows = await db.getAllAsync<{ body: string }>(
+          "SELECT body FROM archive WHERE owner=? AND day!='' ORDER BY day DESC", owner);
+        const stars = rows.flatMap(row => (JSON.parse(row.body) as Snapshot).stars ?? []);
+        // A star near midnight is saved with one day only, but never trust that it was listed once.
+        const once = new Map(stars.map(star => [star.id, star]));
+        return { saved: true, stars: [...once.values()].sort((a, b) => b.ts - a.ts).slice(0, STARS_SHOWN) };
       }
     },
     /** The day as the computer has it now, saved for later. Out of reach, the saved copy. */
