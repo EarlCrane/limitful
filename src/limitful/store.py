@@ -380,7 +380,8 @@ def star_context(db: sqlite3.Connection, ts_ms: int, before_ms: int = STAR_BEFOR
 
     "lines" are the utterances from before_ms before to after_ms after, and on past that while
     speech continues with gaps under STAR_GAP_MS, no line starting more than extend_ms after.
-    "line" is the id of the line the star belongs on (the one at or just after it), or None.
+    "line" is the id of the line the star belongs on: the one at or just after it, else the last
+    one before it, or None when there are no lines.
     "conversation" is its id, or None. All empty when there are no lines yet.
     """
     rows = db.execute(
@@ -401,7 +402,7 @@ def star_context(db: sqlite3.Connection, ts_ms: int, before_ms: int = STAR_BEFOR
     if near:
         anchor = min(near, key=lambda u: abs(u["start"] - ts_ms))
     else:
-        anchor = containing[-1] if containing else later[0] if later else None
+        anchor = containing[-1] if containing else later[0] if later else lines[-1] if lines else None
 
     # The anchor line's conversation first: a star can fall just before a conversation starts.
     conversation = None

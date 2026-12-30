@@ -1228,6 +1228,7 @@ function starsOf(g) {
     : (g.id && s.conversation === g.id) || (s.ts >= g.start && s.ts <= g.end));
 }
 
+const STARS_MOST = 2000;  // as many as /api/stars returns at once
 /* Every starred moment, newest first, with what was said around it. */
 async function showStarred() {
   leaveWelcome();
@@ -1240,7 +1241,7 @@ async function showStarred() {
   $("search").value = "";
   strip.replaceChildren();
   let all;
-  try { all = await get("/api/stars?context=1"); }
+  try { all = await get(`/api/stars?context=1&limit=${STARS_MOST}`); }
   catch (err) {
     main.replaceChildren(el("p", { className: "empty", textContent: `Could not load starred moments. ${sentence(err.message)}` }));
     return;
@@ -1271,7 +1272,8 @@ async function showStarred() {
     moment.addEventListener("click", () => openDay(to ? dayKey(new Date(to.start)) : s.day, to?.id, null, true));
     nodes.push(moment);
   }
-  main.replaceChildren(el("p", { className: "tally", textContent: `${count(all.length, "starred moment")}, newest first.` }), ...nodes);
+  const cut = all.length === STARS_MOST ? " Older ones are not shown here; `limitful stars` lists them all." : "";
+  main.replaceChildren(el("p", { className: "tally", textContent: `${count(all.length, "starred moment")}, newest first.${cut}` }), ...nodes);
 }
 
 function lineButton(u, showDay) {
@@ -2513,7 +2515,10 @@ function people() {
 }
 
 /* From when to when a conversation's lines run, as the server deletes it. */
-const spanOf = (g) => { const last = g.own[g.own.length - 1]; return [g.start, Math.max(g.end, last ? last.start : g.end)]; };
+const spanOf = (g) => {  // its stars too, which can fall just outside what was said
+  const last = g.own[g.own.length - 1], marked = starsOf(g).map((s) => s.ts);
+  return [Math.min(g.start, ...marked), Math.max(g.end, last ? last.start : g.end, ...marked)];
+};
 
 /* After deleting: stop what was playing if it went, and show the day as it now is.
    False if the reader has moved to another day meanwhile. */
@@ -2619,7 +2624,7 @@ function renderDay() {
   });
   // A few stray words with no title are not a conversation: fold runs of them into one quiet row,
   // unless they are all the day has.
-  const stray = (g) => !g.title && g.own.length <= 3 && g.own.reduce((n, u) => n + u.text.split(/\s+/).length, 0) < 25;
+  const stray = (g) => !starsOf(g).length && !g.title && g.own.length <= 3 && g.own.reduce((n, u) => n + u.text.split(/\s+/).length, 0) < 25;
   const fold = groups.some((g) => !stray(g));
   const longest = Math.max(1, ...groups.map((g) => g.end - g.start));
   const rows = [];

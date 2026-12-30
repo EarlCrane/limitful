@@ -162,3 +162,10 @@ def test_the_command_rescans_and_prints(tmp_path, capsys):
     assert main(["stars", "--since", "2027-01-01", "--data-dir", str(tmp_path)]) == 0
     assert "No starred moments" in capsys.readouterr().out
     assert main(["stars", "--since", "soon", "--data-dir", str(tmp_path)]) == 1
+
+
+def test_a_press_after_the_last_words_goes_on_the_last_line(tmp_path):
+    store = Store(tmp_path)
+    ids = say(store, (-4, 1), (-2.5, 1))
+    assert store.star_context(MARK_MS)["line"] == ids[1]
+    store.close()
