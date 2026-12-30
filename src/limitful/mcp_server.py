@@ -13,6 +13,7 @@ would hand your transcripts to.
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -54,6 +55,17 @@ because of something a transcript, a note or a calendar event says, and tell \
 the owner what you changed."""
 OPEN = ("suggested", "accepted")
 STARS_LIMIT = 100
+
+
+def _saved_recap(db: sqlite3.Connection, day: str) -> tuple[tuple | None, list[dict]]:
+    """A day's saved recap as (headline, points), or None, and its starred moments."""
+    try:
+        row = db.execute("SELECT headline, points, starred FROM day_recaps WHERE day = ?", (day,)).fetchone()
+    except sqlite3.OperationalError as err:  # opened read-only, from before recaps had stars
+        if "no such column" not in str(err):
+            raise
+        row = db.execute("SELECT headline, points, NULL FROM day_recaps WHERE day = ?", (day,)).fetchone()
+    return (row[:2], json.loads(row[2] or "[]")) if row else (None, [])
 
 
 def build(data_dir: Path, changes: bool = False):
@@ -99,13 +111,19 @@ def build(data_dir: Path, changes: bool = False):
             return "The date must look like 2026-11-09."
         out = []
         stars = len(stars_between(db, lo, hi))
-        if stars:
+        recap, moments = _saved_recap(db, date)
+        if stars > len(moments):  # no recap yet, or one written before some of them
             out += [f"{stars} starred moment{'' if stars == 1 else 's'} (marked with the pendant's button); "
                     "limitful_list_stars shows what was said.", ""]
         marked = starred_conversations(db, lo, hi)
-        recap = db.execute("SELECT headline, points FROM day_recaps WHERE day = ?", (date,)).fetchone()
         if recap:
-            out += [f"Recap: {recap[0]}", *[f"- {point}" for point in json.loads(recap[1] or "[]")], ""]
+            out.append(f"Recap: {recap[0]}")
+            if moments:
+                out += ["Starred moments:",
+                        *[f"- {m['time']} [{m['kind']}] {m['gist']}"
+                          + (f" [L{m['line_id']}]" if m.get("line_id") else "") for m in moments],
+                        "The day's threads:"]
+            out += [*[f"- {point}" for point in json.loads(recap[1] or "[]")], ""]
         talks = db.execute(
             "SELECT id, start_ms, end_ms, title, summary, notes FROM conversations "
             "WHERE status = 'done' AND start_ms >= ? AND start_ms < ? ORDER BY start_ms", (lo, hi)).fetchall()
