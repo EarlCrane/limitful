@@ -110,7 +110,7 @@ export function library(db: SQLiteDatabase) {
     /** Everything this phone keeps, gone. Nothing is remembered as deleted, so the pendant may offer its copies again. */
     async eraseAll() {
       await db.withExclusiveTransactionAsync(async tx => {
-        for (const table of ["pages", "parts", "clips", "tasks", "removed", "notes", "work", "archive", "cursors", "actions"]) {
+        for (const table of ["pages", "parts", "clips", "tasks", "removed", "notes", "work", "archive", "listing", "cursors", "actions"]) {
           await tx.runAsync(`DELETE FROM ${table}`);
         }
       });
