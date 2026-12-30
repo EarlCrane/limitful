@@ -11,6 +11,11 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-29
 
+- The day's recap now covers starred moments. A **Starred moments** block sits
+  under the headline, one entry per star with its time, what was starred and
+  whether it is something to do, each linking to its line; `limitful_get_day`
+  shows the same. A star that syncs after a recap was written has it written
+  again. ([@EarlCrane])
 - Starred moments: a quick press of the pendant's button now shows in Limitful,
   as a star on the day's strip, on the conversation and on the line, with the
   words around it shaded. A day can be kept to its starred conversations, a new

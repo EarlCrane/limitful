@@ -157,3 +157,21 @@ def test_starred_moments_are_listed_and_marked(lifelog):
     assert f"[L{first}] 09:00 Karen: we should keep" in every and "[L" not in bare
     assert "2 starred moments" in day and "Report and template | starred: 1" in day
     assert "| starred: 1" in talks and none == "No starred moments in that range."
+
+
+def test_a_days_starred_moments_follow_its_headline(lifelog):
+    data_dir, first, _second = lifelog
+    ask = [("limitful_get_day", {"date": "2026-11-13"})]
+    _tools, ((_error, plain),) = _talk(data_dir, ask)
+    assert "Starred moments" not in plain
+
+    store = Store(data_dir)
+    store.db.execute("UPDATE day_recaps SET starred = ?", (json.dumps(
+        [{"time": "09:00:01", "line_id": first, "gist": "Keep the report short.", "kind": "todo"}]),))
+    store.db.commit()
+    store.close()
+    _tools, ((error, text),) = _talk(data_dir, ask)
+    assert not error
+    assert ("Recap: A short planning day\nStarred moments:\n"
+            f"- 09:00:01 [todo] Keep the report short. [L{first}]\nThe day's threads:\n"
+            "- The report was scoped.") in text
