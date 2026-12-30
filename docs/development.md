@@ -13,7 +13,8 @@ The screenshots in the guide and on the website, and the link-preview image, are
 All under `src/limitful/`.
 
 - `cli.py` and `__main__.py`: the commands, and the entry point the login item uses.
-- `protocol.py`: the wire format (protobuf-style messages over one BLE service).
+- `protocol.py`: the wire format (protobuf-style messages over one BLE service),
+  and reading audio and button marks out of stored pages.
 - `client.py`: connect, set the clock, read storage status, download pages.
 - `usb.py`: readings over the pendant's USB shell, and the one `ble unpair` command.
 - `store.py`: the SQLite store: raw pages, recordings, lines, conversations,

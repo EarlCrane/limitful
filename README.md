@@ -84,6 +84,7 @@ uv run limitful watch              # do both every two minutes, and free synced 
 uv run limitful autostart on       # macOS: run from login, no terminal needed
 uv run limitful import export.zip  # bring in a Limitless data export
 uv run limitful ask "what did the dentist say about the crown?"
+uv run limitful stars              # moments marked with the pendant's button
 ```
 
 ## What leaves your computer
