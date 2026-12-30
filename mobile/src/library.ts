@@ -74,6 +74,12 @@ export function library(db: SQLiteDatabase) {
       return db.getAllAsync<Clip>(`SELECT * FROM clips WHERE instr(lower(title || ' ' || coalesce(transcript,'')),lower(?)) > 0
         ORDER BY start DESC, id DESC LIMIT ?`, query, limit);
     },
+    /** Recordings with audio the computer has not been given yet. */
+    async unsent() {
+      const rows = await db.getAllAsync<{ clip: number }>(
+        "SELECT DISTINCT clip FROM parts JOIN pages ON page=pages.id WHERE uploaded_ms IS NULL AND clip IS NOT NULL");
+      return new Set(rows.map(row => row.clip));
+    },
     audio(id: number) {
       return db.getAllAsync<{ data: Uint8Array }>(`SELECT data FROM parts JOIN pages ON page=pages.id
         WHERE clip=? ORDER BY position`, id);

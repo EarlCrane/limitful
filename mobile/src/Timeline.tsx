@@ -1,12 +1,12 @@
 import Feather from "@expo/vector-icons/Feather";
-import { useState } from "react";
+import { type ReactElement, useState } from "react";
 import { FlatList, Modal, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type Colours, forest, gold, green, IconButton, pale, paper, Signal, ui } from "./brand";
 import { clock, displayDay, elapsed, midnight, week } from "./dates";
+import type { Calendar as Day } from "./day";
 import type { Clip } from "./library";
 
-export type Day = { start: number; total: number; duration: number };
 const count = (n: number) => n + (n === 1 ? " recording" : " recordings");
 const dayLabel = (ms: number) => new Date(ms).toLocaleDateString([], {
   day: "numeric", month: "long", year: new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : "numeric",
@@ -56,7 +56,7 @@ export function Calendar({ c, current, dates, choose, search }: {
               style={[ui.between, { paddingVertical: 17, borderBottomColor: c.line, borderBottomWidth: 1 }]}>
               <View style={{ flex: 1 }}>
                 <Text style={[ui.label, { color: c.ink }]}>{midnight(item.start) === today ? "Today" : displayDay(item.start)}</Text>
-                <Text style={[ui.small, { color: c.muted }]}>{count(item.total)}</Text>
+                <Text style={[ui.small, { color: c.muted }]}>{item.note ?? count(item.total)}</Text>
               </View>
               {midnight(item.start) === current && <Feather name="check" size={20} color={c.accent} />}
             </Pressable>} />
@@ -65,19 +65,21 @@ export function Calendar({ c, current, dates, choose, search }: {
   </>;
 }
 
-export function Timeline({ c, clips, dates, current, query, open, more, ready, settings, latest }: {
+export function Timeline({ c, clips, dates, current, query, open, more, ready, settings, latest, header }: {
   c: Colours; clips: Clip[]; dates: Day[]; current: number; query: string; open(clip: Clip, play: boolean): void;
   more?(): void; ready: boolean; settings(): void; latest(): void;
+  /** The computer's account of the day, above what only this phone has. */
+  header?: ReactElement;
 }) {
   const stats = dates.find(day => midnight(day.start) === current);
   const today = midnight(Date.now()) === current;
   return <FlatList key={current} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
     data={clips} keyExtractor={item => String(item.id)} contentContainerStyle={[ui.screen, {gap: 0, paddingTop: 23}]}
-    ListHeaderComponent={stats && !query ? <View style={[ui.between, {marginBottom: 22}]}>
+    ListHeaderComponent={header ?? (stats && !query ? <View style={[ui.between, {marginBottom: 22}]}>
       <Text style={[ui.eyebrow, {color: c.muted}]}>{today ? "Today" : new Date(current).toLocaleDateString([], {weekday: "long"})}</Text>
       <Text style={[ui.small, {color: c.muted}]}>{count(stats.total)}  ·  {elapsed(stats.duration / 1000)}</Text>
-    </View> : undefined}
-    ListEmptyComponent={ready ? <View style={[ui.center, {paddingTop: 32, gap: 12}]}>
+    </View> : undefined)}
+    ListEmptyComponent={ready && !header ? <View style={[ui.center, {paddingTop: 32, gap: 12}]}>
       <Signal compact />
       <Text style={[ui.heading, {color: c.ink, textAlign: "center"}]}>
         {query ? "No matches" : dates.length ? "No recordings this day" : "Your first recording"}

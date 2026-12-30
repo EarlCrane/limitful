@@ -1,15 +1,14 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { SQLiteDatabase } from "expo-sqlite";
+import type { Line, Listed as Day, Talk } from "./day";
 import { pageId } from "./engine";
 import type { FlashPage } from "./pendant/protocol";
 import { fromBase64, toHex } from "./pendant/bytes";
 import { client } from "./server";
 
 type Batch = { after: number; pages: { index: number; session: number; data: string; hash: string }[] };
-type Day = { day: string; lines: number; talks: number; headline: string | null };
-type Talk = { id: number; title: string; start: number; end: number; summary: string[] };
-type Line = { start: number; text: string; speaker?: { name: string } };
-export type Snapshot = { talks: Talk[]; lines: Line[] };
+export type Recap = { headline: string; points: string[] };
+export type Snapshot = { talks: Talk[]; lines: Line[]; recap?: Recap | null };
 export type Reminder = { id: number; text: string; status: string; from: string };
 export const archiveSchema = `
   CREATE TABLE IF NOT EXISTS archive (
@@ -41,10 +40,12 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
     return row ? JSON.parse(row.body) : [];
   }
   async function download(day: string): Promise<Snapshot> {
-    const [lines, talks] = await Promise.all([
+    const [lines, talks, recap] = await Promise.all([
       request<Line[]>("/api/day/" + day), request<Talk[]>("/api/conversations/" + day),
+      // A computer without recaps still has the day.
+      request<{ recap: Recap | null }>("/api/recap/" + day).then(r => r.recap, () => null),
     ]);
-    return { lines, talks };
+    return { lines, talks, recap };
   }
   return {
     async restore(keep: (pages: FlashPage[]) => Promise<void>, active: () => boolean) {
@@ -100,6 +101,7 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
         if (active()) await store(day, current.get(day)!, snapshot);
       }
     },
+    listing,
     /** Newest first. A search reads the text of saved days and the headlines of the rest. */
     async days(q: string): Promise<{ day: string; saved: boolean }[]> {
       const rows = await db.getAllAsync<{ day: string; found: number }>(
@@ -118,6 +120,8 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
       const row = await db.getFirstAsync<{ signature: string; body: string; refreshed: number }>(
         "SELECT signature,body,refreshed FROM archive WHERE owner=? AND day=?", owner, day);
       const listed = (await listing()).find(item => item.day === day);
+      // A date the computer does not have is empty, and is not saved as if it did.
+      if (!listed && !row) return { lines: [], talks: [] };
       const signature = listed ? JSON.stringify(listed) : "";
       if (row && row.signature === signature && row.refreshed > Date.now() - 300000) return JSON.parse(row.body);
       try {

@@ -5,6 +5,10 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md). Each change names who wrote it.
 
+## 2026-12-29: the phone's Lifelog shows what the computer has
+
+- Signed in to a computer, the app's Lifelog lays out each day as the web page does: the recap, the conversations with their summaries, and who said what. Every day the computer has is on the calendar, and Archive lists them all at once. Recordings the computer does not have yet are listed below as "Only on this phone". Rebuild the app to get it; the computer needs no update.
+
 ## 2026-12-29
 
 - Starred moments: a quick press of the pendant's button now shows in Limitful,

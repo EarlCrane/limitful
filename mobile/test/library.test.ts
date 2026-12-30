@@ -68,7 +68,7 @@ test("archive reads offline, sends queued edits and isolates sessions", async ()
   const linked = archive(db, "https://example.com", "abc");
   const replies = [
     [{id:1, text:"Bring bread", status:"accepted"}], [{day:"2026-11-01", lines:1, talks:0}],
-    [{text:"Dentist"}], [], {}, [{id:1, text:"Bring bread", status:"done"}], [],
+    [{text:"Dentist"}], [], {recap:null}, {}, [{id:1, text:"Bring bread", status:"done"}], [],
   ];
   const fetch = vi.fn(async () => Response.json(replies.shift()));
   vi.stubGlobal("fetch",fetch);
@@ -106,6 +106,8 @@ test("every day is listed at once and loads when opened, then reads offline", as
     reachable = false;
     expect((await linked.open("2026-11-01")).lines[0].text).toBe("2026-11-01");
     await expect(linked.open("2026-11-02")).rejects.toThrow();
+    expect((await linked.open("2030-01-01")).lines).toEqual([]);
+    expect((await linked.days("")).map(d => d.day)).not.toContain("2030-01-01");
   } finally { vi.unstubAllGlobals(); }
 });
 
