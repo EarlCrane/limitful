@@ -17,6 +17,10 @@ To get them, pull and run `uv sync`. What is planned is in the
   password or token. The first read of an outbox includes what you had already
   kept. ([@EarlCrane])
 
+## 2026-12-29: the phone's Lifelog shows what the computer has
+
+- Signed in to a computer, the app's Lifelog lays out each day as the web page does: the recap, the conversations with their summaries, and who said what. Every day the computer has is on the calendar, and Archive lists them all at once. Search asks the computer as well as the phone. Recordings on the phone that the day does not already cover are listed below it. Starred moments show on conversations and lines, in the day's recap, and in a list of their own; a day can show only those. Rebuild the app to get it; the computer needs no update. ([@EarlCrane])
+
 ## 2026-12-29
 
 - The day's recap now covers starred moments. A **Starred moments** block sits

@@ -1,20 +1,23 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { SQLiteDatabase } from "expo-sqlite";
-import { pageId } from "./engine";
+import type { Line, Listed as Day, Star, Talk } from "./day";
+import { pageId, SignedOut, Unreachable } from "./engine";
 import type { FlashPage } from "./pendant/protocol";
 import { fromBase64, toHex } from "./pendant/bytes";
 import { client } from "./server";
 
 type Batch = { after: number; pages: { index: number; session: number; data: string; hash: string }[] };
-type Day = { day: string; lines: number; talks: number; headline: string | null };
-type Talk = { id: number; title: string; start: number; end: number; summary: string[] };
-type Line = { start: number; text: string; speaker?: { name: string } };
-export type Snapshot = { talks: Talk[]; lines: Line[] };
+export type Hit = Line & { day: string };
+export type Recap = { headline: string; points: string[];
+  starred?: { time: string; line_id: number | null; gist: string; kind: string }[] };
+export type Snapshot = { talks: Talk[]; lines: Line[]; recap?: Recap | null; stars?: Star[] };
+export const STARS_SHOWN = 200;
 export type Reminder = { id: number; text: string; status: string; from: string };
 export const archiveSchema = `
   CREATE TABLE IF NOT EXISTS archive (
     owner TEXT, day TEXT, signature TEXT, body TEXT, refreshed INTEGER, PRIMARY KEY(owner,day)
   );
+  CREATE TABLE IF NOT EXISTS listing (owner TEXT PRIMARY KEY, body TEXT);
   CREATE TABLE IF NOT EXISTS cursors (owner TEXT PRIMARY KEY, after INTEGER);
   CREATE TABLE IF NOT EXISTS actions (owner TEXT, id INTEGER, status TEXT, PRIMARY KEY(owner,id));
 `;
@@ -33,6 +36,22 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
   async function load<T>(day: string): Promise<T | null> {
     const row = await db.getFirstAsync<{ body: string }>("SELECT body FROM archive WHERE owner=? AND day=?", owner, day);
     return row && JSON.parse(row.body);
+  }
+  /** Every day the computer has, as last heard, whether or not its text is saved here. */
+  /** Null until the computer has answered once: not knowing is not the same as having no days. */
+  async function listing(): Promise<Day[] | null> {
+    const row = await db.getFirstAsync<{ body: string }>("SELECT body FROM listing WHERE owner=?", owner);
+    return row ? JSON.parse(row.body) : null;
+  }
+  async function download(day: string): Promise<Snapshot> {
+    const [lines, talks, recap, stars] = await Promise.all([
+      request<Line[]>("/api/day/" + day), request<Talk[]>("/api/conversations/" + day),
+      // A computer without recaps still has the day.
+      request<{ recap: Recap | null }>("/api/recap/" + day).then(r => r.recap, () => null),
+      // Nor has one without stars.
+      request<Star[]>(`/api/stars?start=${day}&end=${day}&context=1`).catch(() => []),
+    ]);
+    return { lines, talks, recap, stars };
   }
   return {
     async restore(keep: (pages: FlashPage[]) => Promise<void>, active: () => boolean) {
@@ -53,7 +72,7 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
         await db.runAsync("INSERT OR REPLACE INTO cursors VALUES (?,?)", owner, after);
       }
     },
-    async refresh(active: () => boolean) {
+    async refresh(active: () => boolean, listed?: () => void) {
       for (const { id, status } of await actions()) {
         if (!active()) return;
         await request("/api/reminders/" + id, { status });
@@ -68,6 +87,9 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
         }
       }
       const days = await request<Day[]>("/api/days");
+      if (!active()) return;
+      await db.runAsync("INSERT OR REPLACE INTO listing VALUES (?,?)", owner, JSON.stringify(days));
+      listed?.();
       const cached = await db.getAllAsync<{ day: string; signature: string; refreshed: number }>(
         "SELECT day,signature,refreshed FROM archive WHERE owner=? AND day!='' ORDER BY refreshed", owner);
       const current = new Map(days.map(day => [day.day, JSON.stringify(day)]));
@@ -81,15 +103,70 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
       if (oldest && !changed.includes(oldest.day)) changed.push(oldest.day);
       for (const day of changed.slice(0, 10)) {
         if (!active()) return;
-        const [lines, talks] = await Promise.all([
-          request<Line[]>("/api/day/" + day), request<Talk[]>("/api/conversations/" + day),
-        ]);
-        if (active()) await store(day, current.get(day)!, { lines, talks });
+        const snapshot = await download(day);
+        if (active()) await store(day, current.get(day)!, snapshot);
       }
     },
-    days: (q: string) => db.getAllAsync<{ day: string }>(
-      "SELECT day FROM archive WHERE owner=? AND day!='' AND instr(lower(body),lower(?))>0 ORDER BY day DESC", owner, q),
+    listing,
+    /** Newest first. A search reads the text of saved days and the headlines of the rest. */
+    async days(q: string): Promise<{ day: string; saved: boolean }[]> {
+      const rows = await db.getAllAsync<{ day: string; found: number }>(
+        "SELECT day, instr(lower(body),lower(?))>0 AS found FROM archive WHERE owner=? AND day!=''", q, owner);
+      const saved = new Set(rows.map(row => row.day));
+      const found = new Set(q ? rows.filter(row => row.found).map(row => row.day) : saved);
+      const needle = q.toLowerCase();
+      for (const { day, headline } of await listing() ?? []) {
+        if (!q || headline?.toLowerCase().includes(needle)) found.add(day);
+      }
+      return [...found].sort().reverse().map(day => ({ day, saved: saved.has(day) }));
+    },
     day: (day: string) => load<Snapshot>(day),
+    /** Lines holding these words, newest first: from the computer, or out of reach from the saved days. */
+    async search(q: string): Promise<{ hits: Hit[]; saved: boolean }> {
+      try {
+        return { hits: await request<Hit[]>("/api/search?q=" + encodeURIComponent(q)), saved: false };
+      } catch {
+        const rows = await db.getAllAsync<{ day: string; body: string }>(
+          "SELECT day,body FROM archive WHERE owner=? AND day!='' AND instr(lower(body),lower(?))>0 ORDER BY day DESC", owner, q);
+        const needle = q.toLowerCase();
+        return { saved: true, hits: rows.flatMap(row => (JSON.parse(row.body) as Snapshot).lines
+          .filter(line => line.text.toLowerCase().includes(needle)).reverse().map(line => ({ ...line, day: row.day }))) };
+      }
+    },
+    /** Every starred moment, newest first: from the computer, or out of reach from the saved days. */
+    async starred(): Promise<{ stars: Star[]; saved: boolean }> {
+      try {
+        return { stars: await request<Star[]>("/api/stars?context=1&limit=" + STARS_SHOWN), saved: false };
+      } catch (error) {
+        // A computer that answered and refused, say one from before stars, is not out of reach.
+        if (!(error instanceof Unreachable || error instanceof SignedOut)) throw error;
+        const rows = await db.getAllAsync<{ body: string }>(
+          "SELECT body FROM archive WHERE owner=? AND day!='' ORDER BY day DESC", owner);
+        const stars = rows.flatMap(row => (JSON.parse(row.body) as Snapshot).stars ?? []);
+        // A star near midnight is saved with one day only, but never trust that it was listed once.
+        const once = new Map(stars.map(star => [star.id, star]));
+        return { saved: true, stars: [...once.values()].sort((a, b) => b.ts - a.ts).slice(0, STARS_SHOWN) };
+      }
+    },
+    /** The day as the computer has it now, saved for later. Out of reach, the saved copy. */
+    async open(day: string): Promise<Snapshot> {
+      const row = await db.getFirstAsync<{ signature: string; body: string; refreshed: number }>(
+        "SELECT signature,body,refreshed FROM archive WHERE owner=? AND day=?", owner, day);
+      const all = await listing();
+      const listed = all?.find(item => item.day === day);
+      // A date the computer says it does not have is empty, and is not saved as if it did.
+      if (all && !listed && !row) return { lines: [], talks: [] };
+      const signature = listed ? JSON.stringify(listed) : "";
+      if (row && row.signature === signature && row.refreshed > Date.now() - 300000) return JSON.parse(row.body);
+      try {
+        const snapshot = await download(day);
+        if (listed || row || snapshot.lines.length) await store(day, signature, snapshot);
+        return snapshot;
+      } catch (error) {
+        if (row) return JSON.parse(row.body);
+        throw error;
+      }
+    },
     async reminders() {
       const pending = new Map((await actions()).map(a => [a.id, a.status]));
       return (await load<Reminder[]>("") ?? []).map(item => ({ ...item, status: pending.get(item.id) ?? item.status }));
