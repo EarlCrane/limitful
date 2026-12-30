@@ -32,16 +32,21 @@ field}. Payload 2 is audio; 8 looks like motion sensor readings, 10 firmware
 log text, 6 and 11 statistics, 5, 9, 12 and 13 small state flags. Payload 3 is
 a mark, a message of varints:
 
-* 1: 1 or 2. Guess: the kind of event. Kept as Mark.kind.
+* 1: the kind, kept as Mark.kind. 1 is a button press (one was watched). 2 is
+  some other event, not identified. 3 was seen once, just after a start-up and
+  before the clock was set.
 * 2: always 1. Unknown.
-* 3: counts up with each press. Kept as Mark.count.
-* 4: 1 or 2, only from newer firmware. Unknown.
-* 6: when it happened, ms since the Unix epoch. Matched a press against the
-  words said at that moment.
-* 7: always 900. Guess: a debounce or hold time in ms.
+* 3: presses (kind 1) since the pendant started; a mark of another kind repeats
+  the number so far. Kept as Mark.count.
+* 4: likewise for kind 2: how many since the pendant started. Absent until the
+  first.
+* 5: only on the kind 3 mark. Unknown.
+* 6: when it happened, ms since the Unix epoch; before the clock is set, ms
+  since start-up. Matched a press against the words said at that moment.
+* 7: 900, on kind 1 only. Guess: a debounce or hold time in ms.
+* 8: 800, on kind 2 only. Unknown.
 
-Not every mark is known to be a button press, so all fields are kept in
-Mark.raw to tell them apart later.
+All fields are kept in Mark.raw.
 """
 
 from __future__ import annotations
