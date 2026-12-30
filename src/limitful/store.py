@@ -319,6 +319,8 @@ def _resolve_times(rows: list[tuple]) -> list[int]:
 # The window of speech that goes with a star: this long before and after it, then on
 # while the talking carries on, but never past STAR_LIMIT_MS.
 STAR_BEFORE_MS = 5_000
+# The kinds of mark shown as stars: a press, and one not yet identified (see protocol.py).
+STAR_KINDS = (1, 2)
 STAR_AFTER_MS = 20_000
 STAR_LIMIT_MS = 60_000
 STAR_GAP_MS = 6_000
@@ -486,6 +488,8 @@ class Store:
 
     def _star_time(self, mark: Mark, page_ms: int | None) -> int | None:
         """When a mark happened, or None if it cannot be told yet or is not to be kept."""
+        if mark.kind not in STAR_KINDS:
+            return None
         ts = mark.ts_ms if mark.has_own_time else page_ms
         if ts is None or self._was_paused(ts) or (page_ms is not None and self._was_paused(page_ms)):
             return None

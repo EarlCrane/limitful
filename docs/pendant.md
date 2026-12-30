@@ -42,8 +42,8 @@ and keeps its audio. This was done on a real pendant (firmware 1.1.20), and the
 ## Marks in the stored pages
 
 A press is written into the flash pages along with the audio. This was worked
-out from one pendant's pages. Only one of the marks looked at was confirmed to
-be a press, so treat every meaning here as a guess.
+out from the marks in one pendant's stored pages, a few dozen of them, and one
+press that was watched. Treat the meanings as guesses.
 
 A page is a protobuf message: field 1 is the pendant's clock, field 2 the time
 since it started, and field 3 repeats. Each field 3 is a record holding a small
@@ -51,17 +51,19 @@ number and one payload. Payload 2 is audio and payload 3 is a mark:
 
 | Field | Seen | Guess |
 |---|---|---|
-| 1 | 1 or 2 | what kind of event |
-| 2 | 1 | unknown |
-| 3 | 1, 2, 3, … | a count of presses |
-| 4 | 1 or 2, newer firmware only | unknown |
-| 6 | milliseconds since 1970 | when it happened |
-| 7 | 900 | a debounce or hold time in ms |
+| 1 | 1, 2, and 3 once | the kind: 1 is a button press, 2 an unidentified event, 3 something at start-up |
+| 2 | always 1 | unknown |
+| 3 | counts up | presses since the pendant started |
+| 4 | counts up | kind 2 events since the pendant started |
+| 6 | milliseconds since 1970 | when it happened (since start-up if the clock was not set) |
+| 7 | 900, kind 1 only | a debounce or hold time in ms |
+| 8 | 800, kind 2 only | unknown |
 
-Field 6 lines up with the words said at the press with no correction. A mark
-reaches the computer with its page, so a minute or two after the press when a
-phone relays it. Limitful keeps every field, so marks that turn out not to be
-presses can be told apart later.
+Field 6 lines up with the words said at the press with no correction. Both
+counters go back to zero when the pendant restarts. A mark reaches the computer
+with its page, so a minute or so after the press when a phone relays it.
+Limitful shows kinds 1 and 2 as stars and keeps every field, so they can be
+told apart once kind 2 is understood.
 
 ## Hardware notes
 

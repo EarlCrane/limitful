@@ -169,3 +169,13 @@ def test_a_press_after_the_last_words_goes_on_the_last_line(tmp_path):
     ids = say(store, (-4, 1), (-2.5, 1))
     assert store.star_context(MARK_MS)["line"] == ids[1]
     store.close()
+
+
+def test_only_presses_and_the_unidentified_kind_are_stars(tmp_path):
+    store = Store(tmp_path)
+    store.add_page(page(mark_page(kind=2)))
+    store.add_page(page(mark_page(at=114_957, count=1, clock=114_957, kind=3), 1))  # at start-up
+    store.add_page(page(flash_page(MARK_MS, [opus_frame(1)], uptime_ms=200_000), 2))
+    store.export_audio()
+    assert [s["kind"] for s in store.stars(0, FAR)] == [2] and store.rescan_stars() == 1
+    store.close()
