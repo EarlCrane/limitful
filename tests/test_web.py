@@ -1122,6 +1122,9 @@ def test_tasks_over_http(site):
     assert json.loads(site("/api/reminders")[2])[0]["links"][0]["key"] == "PER-312"
     assert site("/api/tasks/outbox")[0] == 400 and site("/api/tasks/outbox?system=jira&since=x")[0] == 400
     assert site("/api/reminders", JSON, b'{"text": 4}')[0] == 400
+    for address in ("/api/reminders", f"/api/reminders/{added}/link", "/api/webhook"):
+        for kind in ("text/plain", "application/octet-stream"):  # what another website could send
+            assert site(address, {"Content-Type": kind}, b"{}")[0] == 415
     assert json.loads(site("/api/webhook")[2])["url"] == ""
     body = json.dumps({"url": "https://x.invalid/h", "secret": "0123456789abcdef", "events": ["star.created"]}).encode()
     reply = site("/api/webhook", JSON, body)

@@ -2192,8 +2192,10 @@ async function showReminders() {
     return b;
   };
   const source = (r) => {
-    const go = el("a", { href: `#${r.day}`, textContent: r.from });
-    go.addEventListener("click", (e) => { e.preventDefault(); openDay(r.day, r.line?.id, r.conversation, true); });
+    // One added by hand or by an app was not said anywhere, so there is nowhere to go.
+    const loose = r.conversation == null && !r.line && r.source !== "star";
+    const go = loose ? el("span", { textContent: r.from }) : el("a", { href: `#${r.day}`, textContent: r.from });
+    if (!loose) go.addEventListener("click", (e) => { e.preventDefault(); openDay(r.day, r.line?.id, r.conversation, true); });
     const box = el("div", { className: "from" }, icon("ask", 14), go);
     box.append(linkChips(r));
     if (r.line) box.append(el("q", { textContent: r.line.text.length > 150 ? `${r.line.text.slice(0, 150)}…` : r.line.text }));

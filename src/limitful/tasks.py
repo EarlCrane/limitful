@@ -73,10 +73,15 @@ def candidates(db: sqlite3.Connection, system: str, since: int = 0, limit: int =
         if "no such" not in str(err):
             raise
         raise ValueError("this Lifelog is from before tasks; open it with `limitful serve` once") from None
-    names = [n for (n,) in db.execute(
-        "SELECT name FROM speakers WHERE name NOT LIKE 'Speaker %' AND name NOT IN ('Podcast', 'Someone else')")]
+    names = _names(db)
     return {"system": system, "items": [_item(db, row, names) for row in rows],
             "cursor": rows[-1][1] if rows else since}
+
+
+def _names(db: sqlite3.Connection) -> list[str]:
+    """The people the owner has named."""
+    return [n for (n,) in db.execute(
+        "SELECT name FROM speakers WHERE name NOT LIKE 'Speaker %' AND name NOT IN ('Podcast', 'Someone else')")]
 
 
 def candidate(db: sqlite3.Connection, reminder_id: int) -> dict | None:
@@ -85,7 +90,7 @@ def candidate(db: sqlite3.Connection, reminder_id: int) -> dict | None:
         "SELECT r.id, r.seq, r.text, r.status, r.source, r.conversation_id, c.title, r.utterance_id, "
         "r.star_ts_ms, r.created_ms FROM reminders r LEFT JOIN conversations c ON c.id = r.conversation_id "
         "WHERE r.id = ?", (reminder_id,)).fetchone()
-    return _item(db, row, []) if row else None
+    return _item(db, row, _names(db)) if row else None
 
 
 def _item(db: sqlite3.Connection, row: tuple, names: list[str]) -> dict:

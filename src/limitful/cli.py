@@ -1195,7 +1195,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--config", action="store_true",
                    help="print what to paste into the app's MCP settings, and stop")
     p.add_argument("--allow-changes", action="store_true",
-                   help="also let the app set a reminder's status and rename a conversation; without it, it can only read")
+                   help="also let the app add, link and set reminders and rename a conversation; without it, it can only read")
     p.set_defaults(func=_cmd_mcp)
 
     p = sub.add_parser("notes", help="write notes for a day's conversations: what each came to, and what is still to do")

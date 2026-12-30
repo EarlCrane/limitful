@@ -256,6 +256,30 @@ def test_a_star_tells_the_webhook_once(store):
     assert [json.loads(c[1])["event"] for c in calls] == ["star.created"]
 
 
+def test_both_events_for_one_star_carry_the_same_key_and_person(store):
+    hook(store, "reminder.accepted", "star.created")
+    say(store, 10, "Karen wants the paint", 1)
+    press(store, 10, seen=9_000_000_000_000)
+    store.add_star_reminders()
+    calls = []
+    webhook.deliver(store, lambda *a: calls.append(a), now_ms=9_100_000_000_000)
+    sent = [json.loads(c[1]) for c in calls]
+    assert sorted(s["event"] for s in sent) == ["reminder.accepted", "star.created"]
+    assert {s["idempotency_key"] for s in sent} == {"limitful:reminder:1"}
+    assert len({s["event_id"] for s in sent}) == 2 and sent[0]["task"]["person"] == "Karen"
+
+
+def test_two_marks_over_the_same_words_make_one_task(store):
+    say(store, 10, "buy paint")
+    press(store, 9)
+    press(store, 10)
+    assert store.add_star_reminders() == 1
+    (rid,) = store.db.execute("SELECT id FROM reminders").fetchone()
+    store.set_reminder_status(rid, "dismissed")
+    press(store, 8)  # its partner, arriving late
+    assert store.add_star_reminders() == 0 and keys(store) == []
+
+
 def test_a_failed_send_is_tried_again_later_and_then_given_up(store):
     hook(store, "reminder.accepted")
     store.add_reminder("Task")

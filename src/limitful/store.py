@@ -2500,6 +2500,10 @@ class Store:
             if len(words) > 200:
                 words = words[:200].rstrip() + "…"
             text = words or f"Starred moment at {datetime.fromtimestamp(ts / 1000):%H:%M on %Y-%m-%d}"
+            # Two marks close together over the same words are one thing to do.
+            if self.db.execute("SELECT 1 FROM reminders WHERE source = 'star' AND text = ? "
+                               "AND ABS(star_ts_ms - ?) <= ?", (text, ts, STAR_LIMIT_MS)).fetchone():
+                continue
             self.add_reminder(text, context["conversation"], context["line"], "star", star_ts_ms=ts)
             made += 1
             if since and seen >= since:

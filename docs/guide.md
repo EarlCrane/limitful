@@ -638,18 +638,19 @@ on to the model that app uses, so connect only apps you would hand your
 transcripts to. A hosted assistant sees every line it reads.
 
 **Letting it act.** As set up above, nothing is changed through it. To let
-the assistant keep, finish or dismiss a reminder and rename a conversation,
-add `--allow-changes`:
+the assistant add, link, keep, finish or dismiss a reminder and rename a
+conversation, add `--allow-changes`:
 
 ```
 uv run limitful mcp --config --allow-changes
 ```
 
-That adds two tools, `limitful_set_reminder` and
-`limitful_rename_conversation`. Each change can be put back, from the
-assistant or on the Lifelog page, and nothing can be deleted this way. The
+That adds four tools, `limitful_add_reminder`, `limitful_link_reminder`,
+`limitful_set_reminder` and `limitful_rename_conversation`. None can delete
+anything: a status or title can be changed back, and an added reminder can be
+dismissed. The
 assistant is told to change things only when you ask. A transcript is still
-text a model reads, so keep the app's own confirmation for these two tools
+text a model reads, so keep the app's own confirmation for these tools
 switched on if it has one.
 
 ## Sending tasks to other tools
@@ -663,7 +664,8 @@ back to.
 came from a star or from your assistant. Finished and dismissed ones do not.
 Each starred moment becomes a kept reminder once its words are transcribed, so
 pressing the button is enough. A star with nothing said around it becomes
-"Starred moment at 10:51 on 2026-12-04".
+"Starred moment at 10:51 on 2026-12-04". Two marks within a
+minute of each other over the same words make one reminder.
 
 **The contract.**
 
@@ -714,11 +716,13 @@ at least 16 characters, and choose "a reminder is kept" or "a starred moment
 becomes a reminder". Both send the task's words and the lines around it to that
 address, and nowhere else: redirects are not followed and no proxy is used.
 Nothing from before you turned it on is sent. Each POST carries
-`{"event", "idempotency_key", "created_ms", "task"}` and the headers
+`{"event", "event_id", "idempotency_key", "created_ms", "task"}` and the headers
 `X-Limitful-Timestamp` and `X-Limitful-Signature`, which is `sha256=` followed
 by the HMAC-SHA256, with your secret, of the timestamp, a full stop and the body
 exactly as sent. Failed sends are retried, waiting longer each time, and given
-up after twelve tries. Sending happens only while `limitful serve` or
+up after twelve tries. With both events on, a starred moment is sent twice,
+once as each, with the same `idempotency_key`: dedupe on that, as for the
+outbox. Sending happens only while `limitful serve` or
 `limitful watch` is running. It can be set up only on the computer itself, not
 from a phone.
 
@@ -824,7 +828,7 @@ that your computer holds the only copy, so back up the data folder.
 | `--provider`, `--llm-model` | `digest`, `notes`, `watch`, `ask` | Use another summary writer or model for this run |
 | `--redo` | `notes` | Write notes again for conversations that have them |
 | `--data-dir` | `mcp` | Serve another Lifelog than the default |
-| `--allow-changes` | `mcp` | Let the app set reminders and rename conversations too |
+| `--allow-changes` | `mcp` | Let the app add, link and set reminders and rename conversations too |
 | `--interval`, `--no-transcribe` | `watch` | Seconds between attempts; download only |
 | `--port` | `serve`, `autostart` | Port for the Lifelog |
 

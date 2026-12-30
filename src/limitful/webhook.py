@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import http.client
 import json
 import threading
 import time
@@ -103,19 +104,20 @@ def deliver(store: Store, send=post, now_ms: int | None = None) -> int:
     saved = settings()
     if not saved:
         return 0
-    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    clock = (lambda: int(time.time() * 1000)) if now_ms is None else (lambda: now_ms)
     due = store.db.execute(
         "SELECT id, event, key, reminder_id, star_ts_ms, created_ms, attempts FROM webhook_queue "
         "WHERE sent_ms IS NULL AND attempts < ? AND next_try_ms <= ? ORDER BY id LIMIT 50",
-        (MAX_ATTEMPTS, now_ms)).fetchall()
+        (MAX_ATTEMPTS, clock())).fetchall()
     sent = 0
     for qid, event, key, reminder_id, _star_ts, created, attempts in due:
         if event not in saved["events"]:
             continue
+        now = clock()  # read for each: the ones before may have taken a while
         # Claimed first, so that two running copies of Limitful do not both send it.
         claimed = store.db.execute(
             "UPDATE webhook_queue SET next_try_ms = ? WHERE id = ? AND next_try_ms <= ? AND sent_ms IS NULL",
-            (now_ms + 2 * TIMEOUT_S * 1000, qid, now_ms)).rowcount
+            (now + 2 * TIMEOUT_S * 1000, qid, now)).rowcount
         store.db.commit()
         if not claimed:
             continue
@@ -124,20 +126,21 @@ def deliver(store: Store, send=post, now_ms: int | None = None) -> int:
             store.db.execute("DELETE FROM webhook_queue WHERE id = ?", (qid,))
             store.db.commit()
             continue
-        body = json.dumps({"event": event, "idempotency_key": key, "created_ms": created, "task": item},
+        body = json.dumps({"event": event, "event_id": key, "idempotency_key": item["idempotency_key"],
+                           "created_ms": created, "task": item},
                           ensure_ascii=False).encode()
-        stamp = str(now_ms // 1000)
+        stamp = str(now // 1000)
         try:
             send(saved["url"], body, {
                 "Content-Type": "application/json", "User-Agent": "Limitful", "X-Limitful-Event": event,
                 "X-Limitful-Timestamp": stamp, "X-Limitful-Signature": signature(saved["secret"], stamp, body)})
-        except (OSError, ValueError) as err:
+        except (OSError, ValueError, http.client.HTTPException) as err:
             wait = min(_FIRST_WAIT_MS * 2 ** attempts, _LONGEST_WAIT_MS)
             why = f"HTTP {err.code}" if isinstance(err, urllib.error.HTTPError) else str(err)[:200]
             store.db.execute("UPDATE webhook_queue SET attempts = attempts + 1, next_try_ms = ?, error = ? "
-                             "WHERE id = ?", (now_ms + wait, why, qid))
+                             "WHERE id = ?", (now + wait, why, qid))
         else:
-            store.db.execute("UPDATE webhook_queue SET sent_ms = ?, error = NULL WHERE id = ?", (now_ms, qid))
+            store.db.execute("UPDATE webhook_queue SET sent_ms = ?, error = NULL WHERE id = ?", (now, qid))
             sent += 1
         store.db.commit()
     return sent
