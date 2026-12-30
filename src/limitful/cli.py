@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 from datetime import datetime, timedelta
@@ -17,7 +18,7 @@ from . import __version__, config
 from .client import Pendant, PendantError, pair, scan
 from .protocol import PAGE_SECONDS
 from .turns import turn_options
-from .store import Store
+from .store import Store, starred
 from .transcribe import DEFAULT_MODEL
 from .watch import watch
 
@@ -219,6 +220,41 @@ async def _cmd_pause(args) -> int:
         return 0
     finally:
         store.close()
+
+
+async def _cmd_stars(args) -> int:
+    try:
+        since = int(datetime.strptime(args.since, "%Y-%m-%d").timestamp() * 1000) if args.since else 0
+    except ValueError:
+        print("--since must look like 2026-11-09", file=sys.stderr)
+        return 1
+    store = Store(args.data_dir)
+    try:
+        if args.rescan:
+            total = store.rescan_stars(
+                lambda done, of: print(f"\r  {done:,} of {of:,} pages", end="", file=sys.stderr, flush=True))
+            # To stderr, so --json stays clean.
+            print(f"\rRead {store.page_count():,} stored pages: {total} starred moment(s).", file=sys.stderr)
+        found = starred(store.db, since, 2**62)
+    finally:
+        store.close()
+    stamp = lambda ms: datetime.fromtimestamp(ms / 1000).strftime("%Y-%m-%d %H:%M:%S")  # noqa: E731
+    if args.json:
+        print(json.dumps([{"time": stamp(s["ts"]), "ts": s["ts"], "count": s["count"], "kind": s["kind"],
+                           "raw": s["raw"], "conversation": s["conversation"], "title": s["title"],
+                           "line": s["line"], "lines": s["lines"]} for s in found], indent=2))
+        return 0
+    if not found:
+        print("No starred moments." + ("" if args.rescan else
+                                       " `limitful stars --rescan` finds those in audio synced before."))
+    for star in found:
+        print(f"{stamp(star['ts'])}  {star['title'] or ''}".rstrip())
+        for line in star["lines"]:
+            mark = "*" if line["id"] == star["line"] else " "
+            print(f"  {mark} {stamp(line['start'])[11:]}  {line['text']}")
+        if not star["lines"]:
+            print("    (no words around it)")
+    return 0
 
 
 async def _cmd_unpair(args) -> int:
@@ -1009,6 +1045,13 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=text)
         data_args(p)
         p.set_defaults(func=_cmd_pause)
+
+    p = sub.add_parser("stars", help="list the moments marked with the pendant's button")
+    data_args(p)
+    p.add_argument("--since", metavar="YYYY-MM-DD", help="only those from this day on")
+    p.add_argument("--json", action="store_true", help="as JSON, with every field of each mark")
+    p.add_argument("--rescan", action="store_true", help="first rebuild them from the stored pages")
+    p.set_defaults(func=_cmd_stars)
 
     p = sub.add_parser("unpair", help="make the pendant forget this computer (keeps its recordings)")
     p.add_argument("--timeout", type=float, default=8.0, help="scan time in seconds")

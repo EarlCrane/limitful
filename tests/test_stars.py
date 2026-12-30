@@ -1,7 +1,9 @@
 """Moments marked with the pendant's button: parsing, keeping and finding the words around them."""
 
+import json
 from datetime import datetime
 
+from limitful.cli import main
 from limitful.forget import forget
 from limitful.protocol import FlashPage, extract_marks
 from limitful.store import Store
@@ -143,3 +145,20 @@ def test_retiming_imported_lines_leaves_stars_where_they_were(tmp_path):
     store.retime_recording("x", [(1.0 + i / 3, w) for i, w in enumerate("does it take a long time".split())])
     assert stars(store) == [(MARK_MS, 5, 1)]
     store.close()
+
+
+def test_the_command_rescans_and_prints(tmp_path, capsys):
+    store = Store(tmp_path)
+    store.add_page(page(mark_page()))
+    say(store, (0, 3))
+    store.db.execute("DELETE FROM stars")
+    store.commit()
+    store.close()
+    assert main(["stars", "--rescan", "--json", "--data-dir", str(tmp_path)]) == 0
+    out, err = capsys.readouterr()
+    (found,) = json.loads(out)
+    assert found["ts"] == MARK_MS and found["raw"]["7"] == 900 and found["lines"][0]["text"] == "said"
+    assert "1 starred moment" in err
+    assert main(["stars", "--since", "2027-01-01", "--data-dir", str(tmp_path)]) == 0
+    assert "No starred moments" in capsys.readouterr().out
+    assert main(["stars", "--since", "soon", "--data-dir", str(tmp_path)]) == 1

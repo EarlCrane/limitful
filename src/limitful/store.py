@@ -416,6 +416,29 @@ def star_context(db: sqlite3.Connection, ts_ms: int, before_ms: int = STAR_BEFOR
             "at": anchor["start"] if anchor else ts_ms, "lines": lines}
 
 
+def starred(db: sqlite3.Connection, start_ms: int, end_ms: int, limit: int | None = None) -> list[dict]:
+    """The stars in a range, newest first, each with its context and its conversation's title."""
+    out = []
+    for star in reversed(stars_between(db, start_ms, end_ms, limit)):
+        context = star_context(db, star["ts"])
+        title = None
+        if context["conversation"] is not None:
+            (title,) = db.execute("SELECT title FROM conversations WHERE id = ?",
+                                  (context["conversation"],)).fetchone()
+        out.append({**star, **context, "title": title})
+    return out
+
+
+def starred_conversations(db: sqlite3.Connection, start_ms: int, end_ms: int) -> dict[int, list[int]]:
+    """{conversation id: when its stars were} for stars in or just around a range. A star
+    belongs to the conversation of the line it is on, which can start a little after it."""
+    out: dict[int, list[int]] = {}
+    for star in starred(db, start_ms - STAR_LIMIT_MS, end_ms + STAR_LIMIT_MS):
+        if star["conversation"] is not None:
+            out.setdefault(star["conversation"], []).insert(0, star["ts"])
+    return out
+
+
 class Store:
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
@@ -2089,6 +2112,7 @@ class Store:
         ).fetchall()
         events = self.events_between(rows[0][1], max(row[2] for row in rows)) if rows else []
         wearers = self._wearers()
+        marked = starred_conversations(self.db, lo_ms, hi_ms)
         out = []
         for cid, start_ms, end_ms, title, summary, notes, kind, kind_by in rows:
             said = self._conversation_lines(start_ms, end_ms, wearers)
@@ -2108,6 +2132,7 @@ class Store:
                 "summary": points,
                 "kind": kind, "kind_by": kind_by,
                 "podcast_lines": on_air,
+                "stars": marked.get(cid, []),  # when the moments marked in it were
                 # Not asked about once the person has said the whole conversation is talk.
                 "suggest": [] if (kind, kind_by) == ("talk", "you") else podcast.suggest(said, bool(wearers)),
                 "notes": json.loads(notes) if notes is not None else None,  # None: not written yet
