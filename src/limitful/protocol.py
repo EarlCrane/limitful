@@ -35,7 +35,7 @@ log text, 6 and 11 statistics, 5, 9, 12 and 13 small state flags. Payload 3 is
 a mark, a message of varints:
 
 * 1: the kind, kept as Mark.kind. 1 is a button press (one was watched). 2 is
-  some other event, not identified. 3 was seen once, just after a start-up and
+  not identified; these tend to come in pairs (see docs/pendant.md). 3 was seen once, just after a start-up and
   before the clock was set.
 * 2: always 1. Unknown.
 * 3: presses (kind 1) since the pendant started; a mark of another kind repeats
