@@ -20,6 +20,33 @@ Shape of the protocol:
   time since boot (field 2, ms), followed by 0x1a wrappers whose 0x12 subfields
   contain Opus packets. Until the clock is set, field 1 equals field 2.
 * Fields holding zero are omitted, so the first page after a reset has no index.
+
+Marks ("stars") made with the pendant's button
+----------------------------------------------
+
+Reverse engineered from one pendant's stored pages; every meaning below is a
+best guess, and only the first few are backed by a press that was seen to happen.
+
+A flash page repeats field 3, a "record": {1: a small number, plus one payload
+field}. Payload 2 is audio; 8 looks like motion sensor readings, 10 firmware
+log text, 6 and 11 statistics, 5, 9, 12 and 13 small state flags. Payload 3 is
+a mark, a message of varints:
+
+* 1: the kind, kept as Mark.kind. 1 is a button press (one was watched). 2 is
+  not understood; these tend to come in pairs (see docs/pendant.md). 3 was
+  seen once, just after a start-up and before the clock was set.
+* 2: always 1. Unknown.
+* 3: presses (kind 1) since the pendant started; a mark of another kind repeats
+  the number so far. Kept as Mark.count.
+* 4: likewise for kind 2: how many since the pendant started. Absent until the
+  first.
+* 5: only on the kind 3 mark. Unknown.
+* 6: when it happened, ms since the Unix epoch; before the clock is set, ms
+  since start-up. Matched a press against the words said at that moment.
+* 7: 900, on kind 1 only. Guess: a debounce or hold time in ms.
+* 8: 800, on kind 2 only. Unknown.
+
+All fields are kept in Mark.raw.
 """
 
 from __future__ import annotations
@@ -363,6 +390,82 @@ def _extract_opus_recursive(data: bytes, start: int, end: int, frames: list[byte
             _, pos = decode_varint(data, pos)
         else:
             break
+
+
+# --- marks (the button) -------------------------------------------------------
+
+# A mark's time outside this range cannot be a time since 1970 in ms.
+MIN_MARK_MS = 1_000_000_000_000
+MAX_MARK_MS = 10_000_000_000_000
+
+
+@dataclass(frozen=True)
+class Mark:
+    ts_ms: int  # the mark's own time, else the page clock (which may itself be unset)
+    count: int
+    kind: int
+    raw: dict  # field number -> value: an int, or hex text for anything else
+
+    @property
+    def has_own_time(self) -> bool:
+        return MIN_MARK_MS <= self.raw.get(6, 0) < MAX_MARK_MS
+
+
+def _fields(data: bytes, start: int, end: int):
+    """(field, wire type, value or (start, end)) for each field of a message.
+
+    Stops at the first thing that is malformed or runs past `end`.
+    """
+    pos = start
+    while pos < end:
+        tag, pos = decode_varint(data, pos)
+        field, wire = tag >> 3, tag & 0x07
+        if not field or pos > end:
+            return
+        if wire == 0:
+            if pos >= end:
+                return
+            value, pos = decode_varint(data, pos)
+            if pos > end or data[pos - 1] & 0x80:  # cut off in the middle
+                return
+            yield field, wire, value
+        elif wire == 2:
+            length, pos = decode_varint(data, pos)
+            if length > end - pos:
+                return
+            yield field, wire, (pos, pos + length)
+            pos += length
+        elif wire in (1, 5):
+            size = 8 if wire == 1 else 4
+            if size > end - pos:
+                return
+            yield field, wire, (pos, pos + size)
+            pos += size
+        else:
+            return
+
+
+def extract_marks(page_data: bytes) -> list[Mark]:
+    """The marks in a flash page. Never raises: damaged data gives fewer marks."""
+    marks: list[Mark] = []
+    clock = parse_page_timestamp_ms(page_data)
+    for field, wire, span in _fields(page_data, 0, len(page_data)):
+        if field != 3 or wire != 2:
+            continue
+        for payload, payload_wire, inner in _fields(page_data, *span):
+            if payload != 3 or payload_wire != 2:
+                continue
+            raw = {
+                number: value if kind == 0 else page_data[value[0] : value[1]].hex()
+                for number, kind, value in _fields(page_data, *inner)
+            }
+            if not raw:
+                continue
+            number = lambda key: raw[key] if isinstance(raw.get(key), int) and raw[key] < 2**63 else 0  # noqa: E731
+            own = number(6)
+            marks.append(Mark(own if MIN_MARK_MS <= own < MAX_MARK_MS else clock,
+                              number(3), number(1), raw))
+    return marks
 
 
 # --- device status ------------------------------------------------------------

@@ -6,7 +6,8 @@ Summarised from Limitless's help centre, which went offline with the service
 on December 1, 2026. The pendant has one button, on its side, and one light.
 
 - **Power on or off:** hold the button for two seconds.
-- **Mark a moment:** one quick press.
+- **Mark a moment:** one quick press. Limitful shows these as stars; see
+  [Marks in the stored pages](#marks-in-the-stored-pages).
 - **Factory reset and pairing mode:** press and release, then immediately press
   and hold. A purple light appears; keep holding until it goes out, then
   release. A blue light means it is ready to pair. This deletes any recordings
@@ -43,6 +44,38 @@ survived:
 
 The steps were done by hand on the real pendant. The buttons that now do them
 have only been run against a simulated one.
+
+## Marks in the stored pages
+
+A press is written into the flash pages along with the audio. This was worked
+out from the marks in one pendant's stored pages, a few dozen of them, and one
+press that was watched. Treat the meanings as guesses.
+
+A page is a protobuf message: field 1 is the pendant's clock, field 2 the time
+since it started, and field 3 repeats. Each field 3 is a record holding a small
+number and one payload. Payload 2 is audio and payload 3 is a mark:
+
+| Field | Seen | Guess |
+|---|---|---|
+| 1 | 1, 2, and 3 once | the kind: 1 is a button press, 2 an unidentified event, 3 something at start-up |
+| 2 | always 1 | unknown |
+| 3 | counts up | presses since the pendant started |
+| 4 | counts up | kind 2 events since the pendant started |
+| 6 | milliseconds since 1970 | when it happened (since start-up if the clock was not set) |
+| 7 | 900, kind 1 only | a debounce or hold time in ms |
+| 8 | 800, kind 2 only | unknown |
+
+Kind 2 is not understood. The marks tend to come in pairs, sometimes seconds
+apart and sometimes hours, and the page holding the second is often much older
+than the mark, as if nothing was being recorded in between. A pair may also be
+two thoughts marked one after the other, so both are shown: a star is a point
+to go back and look at, and an extra one costs little.
+
+Field 6 lines up with the words said at the press with no correction. Both
+counters go back to zero when the pendant restarts. A mark reaches the computer
+with its page, so a minute or so after the press when a phone relays it.
+Limitful shows kinds 1 and 2 as stars and keeps every field, so they can be
+told apart once kind 2 is understood.
 
 ## Hardware notes
 

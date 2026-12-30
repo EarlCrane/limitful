@@ -42,6 +42,7 @@ from . import hosted as hosted_mod
 from . import phone as phone_mod
 from .turns import turn_options
 from . import upkeep
+from .store import STAR_LIMIT_MS, starred
 from . import whisper_server
 from .podcast import NOT_PODCAST_SQL
 
@@ -64,6 +65,7 @@ _MAX_PAGES_UPLOAD = 8 << 20  # one batch of flash pages from the phone app
 _CALENDAR_EVERY_S = 30 * 60  # syncing by itself re-reads the calendar at most this often
 # Imported lines can sit a second or two after their audio; start playback early.
 _IMPORT_LEAD_MS = 1500
+_STARS_DEFAULT, _STARS_MOST = 500, 2000  # how many starred moments one request returns
 
 
 def _day_of(ms: int) -> str:
@@ -1417,9 +1419,38 @@ class Library:
                 _SELECT + "WHERE u.start_ms >= ? AND u.start_ms < ? ORDER BY u.start_ms, u.id",
                 (lo, hi),
             ).fetchall()
+            # A star just outside the day can still have words inside it.
+            stars = starred(db, lo - STAR_LIMIT_MS, hi + STAR_LIMIT_MS)
         finally:
             db.close()
-        return [_utterance(r) for r in rows]
+        on: dict[int, list[int]] = {}
+        for star in stars:
+            if star["line"] is not None:
+                on.setdefault(star["line"], []).insert(0, star["ts"])
+        near = {line["id"] for star in stars for line in star["lines"]}
+        # "stars": when this line was starred. "marked": it is part of what was said around a star.
+        return [dict(_utterance(r), stars=on.get(r[0], []), marked=r[0] in near) for r in rows]
+
+    def stars(self, start: str = "", end: str = "", limit: int = _STARS_DEFAULT, context: bool = False) -> list[dict]:
+        """Starred moments from the day `start` through the day `end`, newest first."""
+        lo = int(datetime.strptime(start, "%Y-%m-%d").timestamp() * 1000) if start else 0
+        hi = (int((datetime.strptime(end, "%Y-%m-%d") + timedelta(days=1)).timestamp() * 1000)
+              if end else 2**62)
+        limit = max(1, min(limit, _STARS_MOST))
+        db = self._db()
+        try:
+            out = []
+            for star in starred(db, lo, hi, limit):
+                entry = {key: star[key] for key in ("id", "ts", "count", "kind", "line", "conversation", "title")}
+                entry["day"] = _day_of(star["ts"])
+                if context:
+                    ids = [line["id"] for line in star["lines"]]
+                    entry["lines"] = [_utterance(r) for r in db.execute(
+                        _SELECT + f"WHERE u.id IN ({','.join('?' * len(ids))}) ORDER BY u.start_ms, u.id", ids)]
+                out.append(entry)
+        finally:
+            db.close()
+        return out
 
     def search(self, query: str, by: str | None = None) -> list[dict]:
         """Lines containing `query`, newest first. `by` keeps only what that named person said;
@@ -1710,6 +1741,13 @@ def make_handler(library: Library):
                     if not _DAY.match(day):
                         return self._text(HTTPStatus.BAD_REQUEST, "Day must be YYYY-MM-DD.")
                     return self._json(library.recap(day))
+                if path == "/api/stars":
+                    asked = parse_qs(url.query)
+                    start, end, limit, context = (asked.get(name, [""])[0]
+                                                  for name in ("start", "end", "limit", "context"))
+                    if any(day and not _DAY.match(day) for day in (start, end)):
+                        return self._text(HTTPStatus.BAD_REQUEST, "Days must be YYYY-MM-DD.")
+                    return self._json(library.stars(start, end, int(limit or _STARS_DEFAULT), context == "1"))
                 if path == "/api/reminders":
                     done = parse_qs(url.query).get("done", ["0"])[0] == "1"
                     return self._json(library.reminders(include_done=done))

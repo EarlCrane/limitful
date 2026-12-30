@@ -12,7 +12,7 @@ from limitful.store import Store
 from limitful.transcribe import Utterance
 from limitful.web import make_server
 
-from wire import flash_page, opus_frame
+from wire import flash_page, mark_page, opus_frame
 
 T0 = int(datetime(2026, 11, 13, 9, 7, 0).timestamp() * 1000)
 
@@ -1081,3 +1081,31 @@ def test_whisper_server_settings_are_checked_against_a_real_connection(site):
         url = f"http://127.0.0.1:{probe.getsockname()[1]}/v1"
     status, _h, body = site("/api/settings", JSON, json.dumps({"transcriber": "external", "whisper_url": url}).encode())
     assert status == 400 and b"could not reach the Whisper server" in body and config.load() == {}
+
+
+def test_starred_moments(site, tmp_path):
+    store = Store(tmp_path)
+    store.add_page(FlashPage(index=50, session=1, seq=0, data=mark_page(at=T0 + 100)))
+    store.add_page(FlashPage(index=51, session=1, seq=0, data=mark_page(at=T0 + 7_200_000, count=6)))  # no words
+    store.commit()
+    store.close()
+
+    found = json.loads(site("/api/stars?start=2026-11-13&end=2026-11-13&context=1")[2])
+    assert [(s["ts"], s["count"]) for s in found] == [(T0 + 7_200_000, 6), (T0 + 100, 5)]  # newest first
+    quiet, said = found
+    assert quiet["lines"] == [] and quiet["line"] is None and quiet["conversation"] is None
+    assert [u["text"] for u in said["lines"]] == ["buy 100% oat_milk", "call Joseph"] and said["lines"][0]["audio"]
+    assert (said["line"], said["conversation"], said["title"], said["day"]) == (
+        said["lines"][0]["id"], 1, "Shopping and a call", "2026-11-13")
+
+    assert "lines" not in json.loads(site("/api/stars?limit=1")[2])[0]
+    assert len(json.loads(site("/api/stars?limit=1")[2])) == 1
+    assert json.loads(site("/api/stars?end=2026-11-12")[2]) == []
+    for bad in ("start=yesterday", "limit=ten", "end=2026-13-40"):
+        assert site(f"/api/stars?{bad}")[0] == 400
+
+    lines = json.loads(site("/api/day/2026-11-13")[2])
+    assert [u["stars"] for u in lines] == [[T0 + 100], [], [], []]
+    assert [u["marked"] for u in lines] == [True, True, False, False]
+    (talk,) = json.loads(site("/api/conversations/2026-11-13")[2])
+    assert talk["stars"] == [T0 + 100]
