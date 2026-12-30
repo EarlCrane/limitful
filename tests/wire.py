@@ -56,12 +56,12 @@ MARK_MS = 1_798_585_763_785
 
 
 def mark_page(at: int | None = MARK_MS, count: int = 5, clock: int | None = None,
-              uptime: int | None = None) -> bytes:
+              uptime: int | None = None, kind: int = 1) -> bytes:
     """A flash page holding one mark, timed `at` (None: without a time of its own)."""
-    if at == MARK_MS and count == 5:
+    if at == MARK_MS and count == 5 and kind == 1:
         body = MARK
     else:
-        body = vi(0x08, 1) + vi(0x10, 1) + vi(0x18, count) + vi(0x20, 2) + (b"" if at is None else vi(0x30, at)) + vi(0x38, 900)
+        body = vi(0x08, kind) + vi(0x10, 1) + vi(0x18, count) + vi(0x20, 2) + (b"" if at is None else vi(0x30, at)) + vi(0x38, 900)
     clock = clock if clock is not None else at or MARK_MS
     uptime = clock % 100_000_000 if uptime is None else uptime
     return vi(0x08, clock) + vi(0x10, uptime) + ld(0x1A, vi(0x08, 1) + ld(0x1A, body))
