@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { calendar, dayKey, fold, groups, onlyHere } from "../src/day";
+import { calendar, dayKey, fold, groups, onlyHere, type Star, starredLine, starsOf } from "../src/day";
 
 const at = (minute: number) => new Date(2026, 10, 3, 9, minute).getTime();
 const line = (minute: number, text: string) => ({ start: at(minute), end: at(minute) + 5000, text });
@@ -28,4 +28,20 @@ test("stray words between conversations fold into one row, unless they are all t
   const out = fold(groups([line(0, "um"), line(10, "yes"), line(20, "so")], talk));
   expect(out.map(item => Array.isArray(item) ? item.length : item.key)).toEqual([2, "c7"]);
   expect(fold(groups([line(0, "um")], [])).every(item => !Array.isArray(item))).toBe(true);
+});
+
+const star = (minute: number, on: number | null, conversation: number | null = null): Star =>
+  ({ id: minute, ts: at(minute), line: on, conversation, title: null, day: "2026-11-03", lines: [] });
+
+test("a star goes with its line, else its conversation or the time it was pressed", () => {
+  const all = groups([{ ...line(0, "um"), id: 1 }, { ...line(10, "c"), id: 2 }],
+    [{ id: 7, title: "Plans", start: at(10), end: at(12), summary: [] }]);
+  expect(all.map(g => starsOf(g, [star(30, 1), star(11, null), star(40, null, 7)]).map(s => s.id))).toEqual([[30], [11, 40]]);
+  expect(starredLine({ ...star(30, 1), lines: [{ ...line(0, "um"), id: 1 }, line(1, "later")] })?.text).toBe("um");
+});
+
+test("a starred stray is not folded away", () => {
+  const all = groups([{ ...line(0, "um"), id: 1 }, line(10, "yes"), line(20, "so")],
+    [{ id: 7, title: "Plans", start: at(20), end: at(21), summary: [] }]);
+  expect(fold(all, [star(5, 1)]).map(item => Array.isArray(item) ? "fold" : item.key.slice(0, 1))).toEqual(["l", "fold", "c"]);
 });

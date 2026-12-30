@@ -68,7 +68,7 @@ test("archive reads offline, sends queued edits and isolates sessions", async ()
   const linked = archive(db, "https://example.com", "abc");
   const replies = [
     [{id:1, text:"Bring bread", status:"accepted"}], [{day:"2026-11-01", lines:1, talks:0}],
-    [{text:"Dentist"}], [], {recap:null}, {}, [{id:1, text:"Bring bread", status:"done"}], [],
+    [{text:"Dentist"}], [], {recap:null}, [], {}, [{id:1, text:"Bring bread", status:"done"}], [],
   ];
   const fetch = vi.fn(async () => Response.json(replies.shift()));
   vi.stubGlobal("fetch",fetch);
@@ -197,4 +197,25 @@ test("a save that fails does not hold up the next one", async () => {
   const [failed, added] = await Promise.allSettled([q.save([sample(0)]), q.library.add("Call Ana")]);
   expect(failed.status).toBe("rejected");
   expect(added.status).toBe("fulfilled");
+});
+
+test("starred moments are saved with their day, and listed from saved days offline", async () => {
+  const { db } = await prepare(database());
+  const linked = archive(db, "https://example.com", "abc");
+  const stars = [{ id: 1, ts: 5, line: null, conversation: null, title: null, day: "2026-11-01", lines: [] }];
+  let reachable = true, knows = true;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (!reachable) throw new Error("offline");
+    if (url.includes("/api/stars")) return knows ? Response.json(stars) : new Response("Not found", { status: 404 });
+    return Response.json(url.includes("/api/day/") ? [{ text: "a" }] : []);
+  }));
+  try {
+    expect((await linked.open("2026-11-01")).stars).toEqual(stars);
+    expect(await linked.starred()).toEqual({ stars, saved: false });
+    reachable = false;
+    expect(await linked.starred()).toEqual({ stars, saved: true });
+    reachable = true; knows = false; // a computer from before stars still has the day
+    const day = await linked.open("2026-11-02");
+    expect([day.lines.length, day.stars]).toEqual([1, []]);
+  } finally { vi.unstubAllGlobals(); }
 });

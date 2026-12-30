@@ -1,6 +1,11 @@
 /** One day as the computer's web page lays it out, and how the phone's own recordings fit into it. */
 
-export type Line = { start: number; end: number; text: string; speaker?: { name: string } | null };
+/** `stars`: when this line was starred. `marked`: it is part of what was said around a star. */
+export type Line = { start: number; end: number; text: string; speaker?: { name: string } | null;
+  id?: number; stars?: number[]; marked?: boolean };
+/** A moment marked with the pendant's button, with the words around it. */
+export type Star = { id: number; ts: number; line: number | null; conversation: number | null; title: string | null;
+  day: string; lines: Line[] };
 export type Talk = { id: number; title: string; start: number; end: number; summary: string[];
   kind?: string; event?: { title: string } | null };
 export type Listed = { day: string; lines: number; talks: number; headline: string | null };
@@ -52,9 +57,19 @@ export function groups(lines: Line[], talks: Talk[]): Group[] {
   return out.sort((a, b) => a.start - b.start);
 }
 
+/** The stars that belong to a group, by the web page's rule. */
+export function starsOf(group: Group, stars: Star[]) {
+  return stars.filter(star => star.line ? group.lines.some(line => line.id === star.line)
+    : (!!group.id && star.conversation === group.id) || (star.ts >= group.start && star.ts <= group.end));
+}
+
+/** The line a star was pressed on, else the last thing said before it. */
+export const starredLine = (star: Star): Line | undefined =>
+  star.lines.find(line => line.id === star.line) ?? star.lines[star.lines.length - 1];
+
 /** As the web page folds them: a few stray words under no title are not a conversation. */
-export function fold(all: Group[]): (Group | Group[])[] {
-  const stray = (g: Group) => !g.title && g.lines.length <= 3 &&
+export function fold(all: Group[], stars: Star[] = []): (Group | Group[])[] {
+  const stray = (g: Group) => !starsOf(g, stars).length && !g.title && g.lines.length <= 3 &&
     g.lines.reduce((n, line) => n + line.text.split(/\s+/).length, 0) < 25;
   if (all.every(stray)) return all; // unless they are all the day has
   const out: (Group | Group[])[] = [];

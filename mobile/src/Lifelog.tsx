@@ -8,8 +8,9 @@ import { computerLine, pendantLine } from "./words";
 import { Paths } from "expo-file-system";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AppState, BackHandler, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { archive, type Hit, type Reminder, type Snapshot } from "./archive";
-import { calendar as merged, type Calendar as Day, dayKey, fold, type Group, groups, type Line, onlyHere, overlaps } from "./day";
+import { archive, type Hit, type Reminder, type Snapshot, STARS_SHOWN } from "./archive";
+import { calendar as merged, type Calendar as Day, dayKey, fold, type Group, groups, type Line, onlyHere, overlaps,
+  type Star, starredLine, starsOf } from "./day";
 import type { Status } from "./engine";
 import type { Clip, Task } from "./library";
 import { install, installed, transcribe } from "./media";
@@ -50,6 +51,9 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   const [found, setFound] = useState<{ q: string; hits: Hit[]; saved: boolean }>();
   const [seek, setSeek] = useState(0); // a found line, to open its conversation once its day is in
   const [unfolded, setUnfolded] = useState("");
+  const [starring, setStarring] = useState(false); // the list of every starred moment
+  const [starList, setStarList] = useState<{ stars: Star[]; saved: boolean }>();
+  const [starredOnly, setStarredOnly] = useState(false);
   const [waiting, setWaiting] = useState<Set<number>>(new Set());
   const [day, setDay] = useState("");
   const [unread, setUnread] = useState("");
@@ -77,7 +81,7 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   }, [status?.received]);
   useEffect(() => {
     if (!linked) {
-      setDays([]); setReminders([]); setLoadedDay(undefined); setTalk(""); setAnswer(undefined); setDay(""); setNotice("");
+      setDays([]); setReminders([]); setLoadedDay(undefined); setTalk(""); setStarring(false); setStarList(undefined); setAnswer(undefined); setDay(""); setNotice("");
       if (tab === "Archive" || tab === "Ask") setTab("Lifelog");
       return;
     }
@@ -137,16 +141,17 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
       else if (selected) select(undefined);
       else if (talk) setTalk("");
       else if (day) setDay("");
+      else if (starring) setStarring(false);
       else if (searching) { setSearching(false); setQuery(""); }
       else if (tab !== "Lifelog") show("Lifelog");
       else return false;
       return true;
     });
     return () => sub.remove();
-  }, [editing, selected, talk, day, searching, tab]);
+  }, [editing, selected, talk, day, starring, searching, tab]);
 
   const current = chosen ?? midnight(dates[0]?.start ?? Date.now());
-  const choose = (ms: number) => { setChosen(ms); setLimit(50); setTalk(""); };
+  const choose = (ms: number) => { setChosen(ms); setLimit(50); setTalk(""); setStarredOnly(false); setSeek(0); };
   // The day whose words are wanted from the computer: the Lifelog's date, or the one open in Archive.
   const wanted = !linked ? "" : tab === "Archive" ? day : tab === "Lifelog" && !query.trim() && loaded ? dayKey(current) : "";
   const snapshot = loadedDay?.day === wanted ? loadedDay.data : undefined;
@@ -177,14 +182,22 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
     return () => { active = false; clearTimeout(timer); };
   }, [linked, sought]);
   useEffect(() => {
+    if (!linked || !starring) return;
+    let active = true;
+    linked.starred().then(result => { if (active) setStarList(result); }).catch(failed);
+    return () => { active = false; };
+  }, [linked, starring, pass]);
+  useEffect(() => {
     if (!seek || !snapshot) return;
     const part = parts.find(item => item.lines.some(line => line.start === seek));
     if (part) { setTalk(part.key); setSeek(0); }
   }, [seek, snapshot, parts]);
   const left = useMemo(() => onlyHere(clips, snapshot?.lines ?? [], waiting), [clips, snapshot, waiting]);
+  const stars = snapshot?.stars ?? [];
   const show = (next: Tab) => {
     Keyboard.dismiss();
     setTab(next); select(undefined); setDay(""); setTalk(""); setQuery(""); setLimit(50); setSearching(false);
+    setStarring(false); setStarredOnly(false);
     if (next === "Lifelog") setChosen(undefined);
   };
   const body = [ui.copy, { color: c.ink }];
@@ -249,8 +262,9 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
       </Pressable>
       {done && remove && <IconButton icon="trash-2" size={17} label="Remove reminder" color={c.muted} onPress={remove} />}
     </View>;
-  const spoken = (line: Line, i: number) => <View key={i} style={{gap: 5}}>
-    <Text style={small}>{clock(line.start)}  {line.speaker?.name}</Text>
+  const star = <Feather name="star" size={13} color={gold} accessibilityLabel="Starred" />;
+  const spoken = (line: Line, i: number) => <View key={i} style={[{gap: 5}, line.marked && {borderLeftWidth: 3, borderLeftColor: gold, paddingLeft: 12}]}>
+    <Text style={small}>{!!line.stars?.length && <>{star} </>}{clock(line.start)}  {line.speaker?.name}</Text>
     <Text selectable style={[ui.voice, {color: c.ink, fontSize: 20, lineHeight: 28}]}>{line.text}</Text>
   </View>;
   const renameField = (on: string, id: number) => <TextInput style={input} placeholder="Rename and press Return"
@@ -262,7 +276,7 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   const play = (clip: Clip) => { Keyboard.dismiss(); setEditing(false); setAutoplay(true); select(clip); };
   const row = (part: Group) => <Pressable key={part.key} accessibilityRole="button" style={[rule, {gap: 6}]}
     onPress={() => { Keyboard.dismiss(); setTalk(part.key); }}>
-    <Text style={[ui.small, {color: c.accent, fontFamily: "Medium"}]}>{clock(part.start)}
+    <Text style={[ui.small, {color: c.accent, fontFamily: "Medium"}]}>{starsOf(part, stars).length > 0 && <>{star} </>}{clock(part.start)}
       <Text style={{color: c.muted, fontFamily: "Outfit"}}>   ·   {part.lines.length} {part.lines.length === 1 ? "line" : "lines"}{part.kind === "podcast" ? "   ·   Podcast" : ""}</Text>
     </Text>
     <Text style={heading} numberOfLines={2}>{nameOf(part)}</Text>
@@ -273,6 +287,36 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
     Keyboard.dismiss(); setSearching(false); setQuery("");
     choose(new Date(hit.day + "T00:00:00").getTime()); setSeek(hit.start);
   };
+  // A star with no words in any conversation still has its place in the day.
+  const moment = (item: Star, when: string, open?: () => void) => <Pressable key={"s" + item.id} style={[rule, {gap: 5}]}
+    accessibilityRole={open ? "button" : undefined} disabled={!open} onPress={open}>
+    <Text style={[ui.small, {color: c.accent}]}>{star} {when}{item.title ? "   ·   " + item.title : ""}</Text>
+    {item.lines.map((line, i) => <Text key={i} numberOfLines={3} style={line.id === item.line ? body : [ui.copy, {color: c.muted}]}>
+      {line.speaker ? line.speaker.name + ": " : ""}{line.text}
+    </Text>)}
+    {!item.lines.length && <Text style={small}>No words around it. They may still be on the way.</Text>}
+  </Pressable>;
+  const openStar = (item: Star) => {
+    const line = starredLine(item);
+    setStarring(false);
+    choose(new Date((line ? dayKey(line.start) : item.day) + "T00:00:00").getTime());
+    if (line) setSeek(line.start);
+  };
+  const openLine = (id: number) => {
+    const part = parts.find(item => item.lines.some(line => line.id === id));
+    if (part) setTalk(part.key);
+  };
+  const loose = stars.filter(item => !parts.some(part => starsOf(part, [item]).length));
+  const listed = starredOnly ? parts.filter(part => starsOf(part, stars).length) : fold(parts, stars);
+  const timeline = [
+    ...listed.map(item => ({ at: Array.isArray(item) ? item[0].start : item.start, item })),
+    ...loose.map(item => ({ at: item.ts, item })),
+  ].sort((a, b) => a.at - b.at).map(({ item }) => !Array.isArray(item) && "ts" in item ? moment(item, clock(item.ts)) :
+    !Array.isArray(item) ? row(item) : unfolded === item[0].key ? item.map(row) :
+      <Pressable key={item[0].key} accessibilityRole="button" style={[rule, {gap: 4}]} onPress={() => setUnfolded(item[0].key)}>
+        <Text style={[ui.small, {color: c.accent}]}>{clock(item[0].start)}   ·   {item.length} short {item.length === 1 ? "moment" : "moments"}</Text>
+        <Text style={small} numberOfLines={1}>{item.flatMap(part => part.lines.map(line => line.text)).join(" · ")}</Text>
+      </Pressable>);
   const results = found?.q === sought ? found : undefined;
   const above = !linked || tab !== "Lifelog" ? undefined : sought ? <View style={{gap: 16, paddingBottom: 26}}>
     {!results && <Text style={small}>Searching…</Text>}
@@ -287,16 +331,23 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   </View> : !wanted ? undefined : <View style={{gap: 20, paddingBottom: 26}}>
     {!!snapshot?.recap && <View style={[rule, {gap: 8}]}>
       <Text style={heading}>{snapshot.recap.headline}</Text>
+      {!!snapshot.recap.starred?.length && <>
+        <Text style={[ui.eyebrow, {color: c.accent}]}>Starred moments</Text>
+        {snapshot.recap.starred.map((item, i) => <Pressable key={i} disabled={!item.line_id} onPress={() => openLine(item.line_id!)}
+          accessibilityRole={item.line_id ? "button" : undefined}>
+          <Text style={body}>{star} <Text style={{color: c.accent}}>{item.time}</Text>
+            {item.kind === "todo" ? "  To do" : item.kind === "important" ? "  Important" : ""}  {item.gist}</Text>
+        </Pressable>)}
+      </>}
       {snapshot.recap.points.map((point, i) => <Text key={i} style={body}>•  {point}</Text>)}
     </View>}
     {!snapshot && <Text style={small}>{unread || "Loading…"}</Text>}
-    {snapshot && !parts.length && <Text style={small}>{notice ? "Nothing saved for this day." : "Your computer has nothing for this day."}</Text>}
-    {fold(parts).map(item => !Array.isArray(item) ? row(item) : unfolded === item[0].key ? item.map(row) :
-      <Pressable key={item[0].key} accessibilityRole="button" style={[rule, {gap: 4}]} onPress={() => setUnfolded(item[0].key)}>
-        <Text style={[ui.small, {color: c.accent}]}>{clock(item[0].start)}   ·   {item.length} short {item.length === 1 ? "moment" : "moments"}</Text>
-        <Text style={small} numberOfLines={1}>{item.flatMap(part => part.lines.map(line => line.text)).join(" · ")}</Text>
-      </Pressable>)}
-    {left.length > 0 && <Text style={[ui.eyebrow, {color: c.accent}]}>
+    {snapshot && !parts.length && !stars.length && <Text style={small}>{notice ? "Nothing saved for this day." : "Your computer has nothing for this day."}</Text>}
+    {(stars.length > 0 || starredOnly) && <Button quiet colours={c} icon="star" onPress={() => setStarredOnly(!starredOnly)}
+      label={starredOnly ? "Show everything" : "Starred only (" + stars.length + ")"} />}
+    {starredOnly && !timeline.length && <Text style={small}>No starred moments on this day.</Text>}
+    {timeline}
+    {!starredOnly && left.length > 0 && <Text style={[ui.eyebrow, {color: c.accent}]}>
       {left.every(clip => waiting.has(clip.id)) ? "Only on this phone" : "Other recordings on this phone"}
     </Text>}
   </View>;
@@ -304,7 +355,7 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   const paused = !busy && status?.pausedMs != null;
   const connected = !paused && status?.pendant === "idle" && !!status.lastSyncMs;
   const backup = linked && status ? computerLine(status) : null;
-  const detail = !!selected || !!opened || !!day;
+  const detail = !!selected || !!opened || !!day || starring;
   const caption = saved.demo ? "Sample recordings" : status ? pendantLine(status, Date.now()) : "Starting";
   const device = <Pressable accessibilityRole="button" accessibilityLabel="Pendant" accessibilityHint={caption}
     onPress={settings} style={[ui.row, { minHeight: 44 }]}>
@@ -322,7 +373,7 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
       {detail ? <Pressable accessibilityRole="button" accessibilityLabel={"Back to " + tab} style={[ui.row, { minHeight: 44 }]}
         onPress={() => {
           // A recording played from a conversation goes back to that conversation.
-          if (selected) select(undefined); else { setTalk(""); setDay(""); }
+          if (selected) select(undefined); else if (talk || day) { setTalk(""); setDay(""); } else setStarring(false);
           setEditing(false);
         }}>
         <Feather name="arrow-left" size={20} color={gold} /><Text style={[ui.label, {color: paper}]}>{tab}</Text>
@@ -333,7 +384,8 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
       searching ? <View style={[ui.row, {marginTop: 14}]}>
         <View style={{flex: 1}}>{field("Search all recordings")}</View>
         <IconButton label="Close search" icon="x" color={paper} onPress={() => { setSearching(false); setQuery(""); }} />
-      </View> : <Calendar c={c} dates={dates} current={current} choose={choose} search={() => setSearching(true)} />)}
+      </View> : <Calendar c={c} dates={dates} current={current} choose={choose} search={() => setSearching(true)}
+        starred={linked ? () => { setStarList(undefined); setStarring(true); } : undefined} />)}
   </View>;
   const nav = <SafeAreaView edges={["bottom"]} style={{backgroundColor: c.panel, borderTopColor: c.line, borderTopWidth: 1}}>
     <View style={[ui.between, { gap: 0, paddingVertical: 8 }]}>
@@ -394,11 +446,20 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
       {clips.filter(clip => overlaps(clip, opened)).sort((a, b) => a.start - b.start).map(clip =>
         <Button key={clip.id} quiet colours={c} icon="play" label={"Play this phone's audio from " + clock(clip.start)}
           onPress={() => play(clip)} />)}
+      {starsOf(opened, stars).filter(item => !item.line).map(item =>
+        <Text key={item.id} style={small}>{star} Starred at {clock(item.ts)}</Text>)}
       {opened.lines.map(spoken)}
       {!!opened.id && renameField(wanted, opened.id)}
+    </ScrollView> : starring && tab === "Lifelog" ? <ScrollView contentContainerStyle={ui.screen}>
+      <Text style={heading}>Starred</Text>
+      {!starList && <Text style={small}>Loading…</Text>}
+      {starList?.saved && <Text style={small}>Your computer is out of reach, so only saved days are listed.</Text>}
+      {starList && !starList.stars.length && <Text style={small}>Nothing is starred yet. Press the pendant's button once to mark a moment; it appears here after the next sync.</Text>}
+      {starList?.stars.length === STARS_SHOWN && <Text style={small}>The newest {STARS_SHOWN} are listed.</Text>}
+      {starList?.stars.map(item => moment(item, displayDay(item.ts) + "   ·   " + clock(item.ts), () => openStar(item)))}
     </ScrollView> : tab === "Lifelog" ? <>
       {!!speech && !downloading && <Text style={[...small, {paddingHorizontal: 22, paddingTop: 8}]}>{speech}</Text>}
-      <Timeline c={c} clips={above && !sought ? left : clips} header={above}
+      <Timeline c={c} clips={above && !sought ? starredOnly ? [] : left : clips} header={above}
         dates={dates} current={current} query={query.trim()} ready={loaded}
         settings={settings} latest={() => setChosen(undefined)}
         open={(item, play) => { Keyboard.dismiss(); setEditing(false); setAutoplay(play); select(item); }}
