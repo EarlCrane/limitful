@@ -1,7 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { SQLiteDatabase } from "expo-sqlite";
 import type { Line, Listed as Day, Star, Talk } from "./day";
-import { pageId } from "./engine";
+import { pageId, SignedOut, Unreachable } from "./engine";
 import type { FlashPage } from "./pendant/protocol";
 import { fromBase64, toHex } from "./pendant/bytes";
 import { client } from "./server";
@@ -137,7 +137,9 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
     async starred(): Promise<{ stars: Star[]; saved: boolean }> {
       try {
         return { stars: await request<Star[]>("/api/stars?context=1&limit=" + STARS_SHOWN), saved: false };
-      } catch {
+      } catch (error) {
+        // A computer that answered and refused, say one from before stars, is not out of reach.
+        if (!(error instanceof Unreachable || error instanceof SignedOut)) throw error;
         const rows = await db.getAllAsync<{ body: string }>(
           "SELECT body FROM archive WHERE owner=? AND day!='' ORDER BY day DESC", owner);
         const stars = rows.flatMap(row => (JSON.parse(row.body) as Snapshot).stars ?? []);

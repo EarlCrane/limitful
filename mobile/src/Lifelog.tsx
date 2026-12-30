@@ -54,6 +54,7 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   const [starring, setStarring] = useState(false); // the list of every starred moment
   const [starList, setStarList] = useState<{ stars: Star[]; saved: boolean }>();
   const [starredOnly, setStarredOnly] = useState(false);
+  const [starTrouble, setStarTrouble] = useState("");
   const [waiting, setWaiting] = useState<Set<number>>(new Set());
   const [day, setDay] = useState("");
   const [unread, setUnread] = useState("");
@@ -184,7 +185,9 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   useEffect(() => {
     if (!linked || !starring) return;
     let active = true;
-    linked.starred().then(result => { if (active) setStarList(result); }).catch(failed);
+    setStarTrouble("");
+    linked.starred().then(result => { if (active) setStarList(result); })
+      .catch(e => { if (active) setStarTrouble("Could not load starred moments. " + message(e)); });
     return () => { active = false; };
   }, [linked, starring, pass]);
   useEffect(() => {
@@ -452,7 +455,7 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
       {!!opened.id && renameField(wanted, opened.id)}
     </ScrollView> : starring && tab === "Lifelog" ? <ScrollView contentContainerStyle={ui.screen}>
       <Text style={heading}>Starred</Text>
-      {!starList && <Text style={small}>Loading…</Text>}
+      {!starList && <Text style={small}>{starTrouble || "Loading…"}</Text>}
       {starList?.saved && <Text style={small}>Your computer is out of reach, so only saved days are listed.</Text>}
       {starList && !starList.stars.length && <Text style={small}>Nothing is starred yet. Press the pendant's button once to mark a moment; it appears here after the next sync.</Text>}
       {starList?.stars.length === STARS_SHOWN && <Text style={small}>The newest {STARS_SHOWN} are listed.</Text>}

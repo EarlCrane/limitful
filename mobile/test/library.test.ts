@@ -215,6 +215,7 @@ test("starred moments are saved with their day, and listed from saved days offli
     reachable = false;
     expect(await linked.starred()).toEqual({ stars, saved: true });
     reachable = true; knows = false; // a computer from before stars still has the day
+    await expect(linked.starred()).rejects.toThrow("Not found");
     const day = await linked.open("2026-11-02");
     expect([day.lines.length, day.stars]).toEqual([1, []]);
   } finally { vi.unstubAllGlobals(); }
