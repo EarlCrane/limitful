@@ -56,6 +56,27 @@ where each open reminder came up. Pointing at a conversation lights up its
 stretch of the strip, and pointing at the strip names the conversation there.
 Click the strip to jump to that moment; click a pin to go to the line.
 
+**Starred moments.** A quick press of the pendant's button marks a moment.
+After the next sync it shows as a star on the strip, on its conversation, and
+on the line said as you pressed, or the next one; the lines around it are
+shaded. The words run from 5 seconds before to 20 seconds after, longer while
+the talking carries on, up to a minute. A star can arrive before its words and
+appears on them once they are transcribed. **Starred only**, above a day's
+conversations, hides the rest. **Starred** in the list of places (or the `s`
+key) lists every one, newest first, with what was said; click one to hear it.
+Stars during a pause are not kept, and deleting a conversation deletes its
+stars. For audio synced before stars were kept, run this once; it is safe to
+run again:
+
+```sh
+uv run limitful stars --rescan
+```
+
+`uv run limitful stars` lists them in the terminal, with `--since 2026-11-09`
+to narrow it and `--json` for every field the pendant sent. What the pendant
+records for a press was worked out by watching one, so treat the list as a best
+guess: see [The pendant](pendant.md#marks-in-the-stored-pages).
+
 **A conversation.** Open one and it shows its **Notes**: what it came to, and
 an outline of what it covered, each topic opening the transcript where it
 begins. Switch to **Transcript** to read it all, under its section headings,
@@ -74,8 +95,8 @@ carries on through the conversation, with a timeline to jump around in. The
 title stays in view as you scroll, and the whole thing can be copied as
 Markdown.
 
-**Getting around.** The places are listed down the left: Lifelog, Ask, People
-and Reminders, with Settings at the foot. On a narrow screen they are tabs
+**Getting around.** The places are listed down the left: Lifelog, Starred, Ask,
+People and Reminders, with Settings at the foot. On a narrow screen they are tabs
 along the top. On a day, the arrows beside its date step
 through the days with recordings, and Calendar between them opens a calendar, each day shaded
 by how much was said, with its recap shown as you point at it. The search box
@@ -112,7 +133,7 @@ given stay.
 
 **Quick find.** Click the search box, or press ⌘K (Ctrl+K on Linux and Windows) or `/` anywhere, for one box
 that goes places. Type a date ("yesterday", "12 nov", "thursday", "march
-2025") to open that day, the start of "reminders", "ask" or "settings" to go
+2025") to open that day, the start of "reminders", "starred", "ask" or "settings" to go
 there, or any words to see the first lines that contain them, with lines
 close in meaning underneath if that index is built. Arrow keys move, Enter
 opens, and the last row hands what you typed to Ask as a question, unsent.
@@ -587,7 +608,7 @@ claude mcp add limitful -- /path/to/limitful/.venv/bin/python3 -m limitful mcp
 with the path that `--config` printed. The app starts the server itself when
 it needs it; the Lifelog page does not have to be open.
 
-The assistant gets eight tools, and every one only reads:
+The assistant gets nine tools, and every one only reads:
 
 | Tool | What it answers |
 |---|---|
@@ -599,6 +620,7 @@ The assistant gets eight tools, and every one only reads:
 | `limitful_search_meaning` | Moments about a subject, once that index is built |
 | `limitful_list_reminders` | Reminders, open or otherwise |
 | `limitful_list_people` | The people you have named |
+| `limitful_list_stars` | The moments you marked with the pendant's button, with what was said |
 
 Whatever a tool returns goes to the app that asked and
 on to the model that app uses, so connect only apps you would hand your

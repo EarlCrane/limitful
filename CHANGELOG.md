@@ -7,6 +7,14 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-29
 
+- Starred moments: a quick press of the pendant's button now shows in Limitful,
+  as a star on the day's strip, on the conversation and on the line, with the
+  words around it shaded. A day can be kept to its starred conversations, a new
+  **Starred** page (the `s` key) lists them all, `limitful stars` prints them,
+  and assistants get a read-only `limitful_list_stars` tool. For audio already
+  synced, run `limitful stars --rescan` once. The meaning of what the pendant
+  records was worked out from its stored pages and is partly guesswork.
+  ([@EarlCrane])
 - Speaker turns (experimental, off by default): instead of judging who is
   talking one line at a time, Limitful can find where the voice changes in a
   recording and judge each stretch as a whole. Turn it on in Settings, Voices,
