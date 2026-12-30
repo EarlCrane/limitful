@@ -8,7 +8,10 @@ from datetime import datetime
 import pytest
 
 from limitful import mcp_server
+from limitful.protocol import FlashPage
 from limitful.store import Store
+
+from wire import mark_page
 
 T0 = int(datetime(2026, 11, 13, 9, 0, 0).timestamp() * 1000)
 
@@ -70,7 +73,7 @@ def test_an_app_can_read_the_lifelog_and_nothing_else(lifelog):
     ])
     assert sorted(tool.name for tool in tools) == [
         "limitful_get_day", "limitful_list_conversations", "limitful_list_people", "limitful_list_reminders",
-        "limitful_overview", "limitful_read_conversation", "limitful_search_lines", "limitful_search_meaning"]
+        "limitful_list_stars", "limitful_overview", "limitful_read_conversation", "limitful_search_lines", "limitful_search_meaning"]
     # Every tool says it only reads, and describes what it is for.
     assert all(tool.annotations.read_only_hint and not tool.annotations.destructive_hint and tool.description
                for tool in tools)
@@ -110,7 +113,7 @@ def test_with_changes_allowed_an_app_can_set_a_reminder_and_rename_a_conversatio
         ("limitful_get_day", {"date": "2026-11-13"}),
     ], "--allow-changes")
     acting = {tool.name: tool for tool in tools if not tool.annotations.read_only_hint}
-    assert sorted(acting) == ["limitful_rename_conversation", "limitful_set_reminder"] and len(tools) == 10
+    assert sorted(acting) == ["limitful_rename_conversation", "limitful_set_reminder"] and len(tools) == 11
     assert not any(tool.annotations.destructive_hint for tool in tools)  # nothing here deletes
     assert not any(failed for failed, _text in replies)
     kept, again, missing, renamed, nowhere, day = [text for _failed, text in replies]
@@ -130,3 +133,27 @@ def test_with_changes_allowed_an_app_can_set_a_reminder_and_rename_a_conversatio
     assert refused[0][0]
     entry = json.loads(mcp_server.describe(data_dir, ["/x/python", "-m", "limitful"], True))["mcpServers"]["limitful"]
     assert entry["args"][-1] == "--allow-changes"
+
+
+def test_starred_moments_are_listed_and_marked(lifelog):
+    data_dir, first, second = lifelog
+    store = Store(data_dir)
+    store.add_page(FlashPage(index=1, session=1, seq=0, data=mark_page(at=T0 + 500)))
+    store.add_page(FlashPage(index=2, session=1, seq=0, data=mark_page(at=T0 + 3_600_000, count=6)))  # no words
+    store.commit()
+    store.close()
+    _tools, replies = _talk(data_dir, [
+        ("limitful_list_stars", {}),
+        ("limitful_list_stars", {"start_date": "2026-11-13", "context": False}),
+        ("limitful_get_day", {"date": "2026-11-13"}),
+        ("limitful_list_conversations", {}),
+        ("limitful_list_stars", {"end_date": "2026-11-12"}),
+    ])
+    assert not any(failed for failed, _text in replies)
+    every, bare, day, talks, none = [text for _failed, text in replies]
+    assert "2 starred moments" in every and "no words around it" in every
+    assert every.index("10:00:00") < every.index("09:00:00")  # newest first
+    assert f'conversation 7 "Report and template" | lines L{first}, L{second}' in every
+    assert f"[L{first}] 09:00 Karen: we should keep" in every and "[L" not in bare
+    assert "2 starred moments" in day and "Report and template | starred: 1" in day
+    assert "| starred: 1" in talks and none == "No starred moments in that range."

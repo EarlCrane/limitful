@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 from datetime import datetime
@@ -12,7 +13,7 @@ import time
 from pathlib import Path
 
 from . import __version__, config
-from .store import Store
+from .store import Store, starred
 from .transcribe import DEFAULT_MODEL
 
 
@@ -152,6 +153,43 @@ async def _cmd_free_pendant(args) -> int:
     print("Done. The pendant has forgotten what it was paired with, and keeps its recordings.")
     print("Open Limitful on your phone near it, and accept the pairing request.")
     return 0
+
+
+async def _cmd_stars(args) -> int:
+    try:
+        since = int(datetime.strptime(args.since, "%Y-%m-%d").timestamp() * 1000) if args.since else 0
+    except ValueError:
+        print("--since must look like 2026-11-09", file=sys.stderr)
+        return 1
+    store = Store(args.data_dir)
+    try:
+        if args.rescan:
+            total = store.rescan_stars(
+                lambda done, of: print(f"\r  {done:,} of {of:,} pages", end="", file=sys.stderr, flush=True))
+            # To stderr, so --json stays clean.
+            print(f"\rRead {store.page_count():,} stored pages: {total} starred moment(s).", file=sys.stderr)
+        found = starred(store.db, since, 2**62)
+    finally:
+        store.close()
+    stamp = lambda ms: datetime.fromtimestamp(ms / 1000).strftime("%Y-%m-%d %H:%M:%S")  # noqa: E731
+    if args.json:
+        print(json.dumps([{"time": stamp(s["ts"]), "ts": s["ts"], "count": s["count"], "kind": s["kind"],
+                           "raw": s["raw"], "conversation": s["conversation"], "title": s["title"],
+                           "line": s["line"], "lines": s["lines"]} for s in found], indent=2))
+        return 0
+    if not found:
+        print("No starred moments." + ("" if args.rescan else
+                                       " `limitful stars --rescan` finds those in audio synced before."))
+    for star in found:
+        print(f"{stamp(star['ts'])}  {star['title'] or ''}".rstrip())
+        for line in star["lines"]:
+            mark = "*" if line["id"] == star["line"] else " "
+            print(f"  {mark} {stamp(line['start'])[11:]}  {line['text']}")
+        if not star["lines"]:
+            print("    (no words around it)")
+    return 0
+
+
 
 
 def _print_segments(segments) -> None:
@@ -618,6 +656,13 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("export", help="write the audio your phone handed over as Ogg Opus files")
     data_args(p)
     p.set_defaults(func=_cmd_export)
+
+    p = sub.add_parser("stars", help="list the moments marked with the pendant's button")
+    data_args(p)
+    p.add_argument("--since", metavar="YYYY-MM-DD", help="only those from this day on")
+    p.add_argument("--json", action="store_true", help="as JSON, with every field of each mark")
+    p.add_argument("--rescan", action="store_true", help="first rebuild them from the stored pages")
+    p.set_defaults(func=_cmd_stars)
 
     p = sub.add_parser("transcribe", help="turn new audio into text (locally, unless Deepgram is chosen)")
     data_args(p)

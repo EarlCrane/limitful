@@ -27,6 +27,7 @@ from typing import Callable
 
 from . import search as search_mod
 from .digest import CLAUDE_MODEL, OLLAMA_HOST, OLLAMA_MODEL, DigestError
+from .store import starred_conversations
 
 MAX_TURNS = 14          # model turns in one answer, tool calls included
 SEARCH_LIMIT = 40
@@ -331,9 +332,11 @@ class Lookup:
             return "No titled conversations in that range."
         shown = rows[:200]
         booked = {cid: self._event(a, b) for cid, a, b, *_rest in shown}
+        marked = starred_conversations(self.db, lo, hi)
         body = [f"conversation {cid} | {_stamp(a)} to {_stamp(b)[11:]} | {n} lines | {title}"
                 + (f" | sections: {sections}" if sections else "")
                 + (f" | calendar: {booked[cid]}" if booked[cid] else "")
+                + (f" | starred: {len(marked[cid])}" if cid in marked else "")
                 for cid, a, b, title, n, sections in shown]
         note = [] if len(rows) == len(shown) else [f"({len(rows) - len(shown)} more; narrow the dates)"]
         return "\n".join([f"{len(rows)} conversations:", *body, *note])
