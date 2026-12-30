@@ -145,7 +145,8 @@ def _forget_span(store: Store, start_ms: int, end_ms: int, days: set[str]) -> Fo
         db.execute("DELETE FROM transcriptions WHERE segment = ?", (path,))
         db.execute("DELETE FROM added WHERE path = ?", (path,))  # its key stays in `imports`: it is not added again
         db.execute("DELETE FROM segments WHERE path = ?", (path,))
-    if from_pendant:
+    starred = db.execute("DELETE FROM stars WHERE ts_ms BETWEEN ? AND ?", (start_ms, end_ms)).rowcount
+    if from_pendant or starred:
         # Sync keeps nothing recorded during a pause; this stretch is now one, for good.
         db.execute("INSERT INTO pauses (start_ms, end_ms) VALUES (?, ?)", (start_ms, end_ms))
     db.execute("DELETE FROM day_recaps WHERE day IN (?, ?)", (day(start_ms), day(end_ms)))  # it may say what was deleted
