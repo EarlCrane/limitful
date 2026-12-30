@@ -84,6 +84,31 @@ test("archive reads offline, sends queued edits and isolates sessions", async ()
   } finally { vi.unstubAllGlobals(); }
 });
 
+test("every day is listed at once and loads when opened, then reads offline", async () => {
+  const { db } = await prepare(database());
+  const linked = archive(db, "https://example.com", "abc");
+  const all = Array.from({ length: 12 }, (_, i) => ({ day: `2026-11-${String(i + 1).padStart(2, "0")}`, lines: 1, talks: 0,
+    headline: i ? null : "Dentist" }));
+  let reachable = true;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (!reachable) throw new Error("offline");
+    return Response.json(url.endsWith("/api/days") ? all : url.includes("/api/day/") ? [{ text: url.slice(-10) }] : []);
+  }));
+  try {
+    const listed = vi.fn();
+    await linked.refresh(() => true, listed);
+    expect(listed).toHaveBeenCalled();
+    const days = await linked.days("");
+    expect(days.map(d => d.day)).toEqual(all.map(d => d.day).reverse());
+    expect(days.filter(d => !d.saved).map(d => d.day)).toEqual(["2026-11-02", "2026-11-01"]);
+    expect((await linked.days("dentist")).map(d => d.day)).toEqual(["2026-11-01"]);
+    expect((await linked.open("2026-11-01")).lines[0].text).toBe("2026-11-01");
+    reachable = false;
+    expect((await linked.open("2026-11-01")).lines[0].text).toBe("2026-11-01");
+    await expect(linked.open("2026-11-02")).rejects.toThrow();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 test("restored pages are checked, never reuploaded and resume from a committed cursor", async () => {
   const q = await prepare(database());
   const linked = archive(q.db, "https://example.com", "abc");

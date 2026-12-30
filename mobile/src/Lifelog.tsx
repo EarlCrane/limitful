@@ -42,9 +42,10 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
   const [title, setTitle] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
-  const [days, setDays] = useState<{ day: string }[]>([]);
+  const [days, setDays] = useState<{ day: string; saved: boolean }[]>([]);
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [day, setDay] = useState("");
+  const [unread, setUnread] = useState("");
   const [answer, setAnswer] = useState<Awaited<ReturnType<ReturnType<typeof archive>["ask"]>>>();
   const [asking, setAsking] = useState(false);
   const [notice, setNotice] = useState("");
@@ -74,7 +75,7 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
       return;
     }
     let active = true;
-    linked.refresh(() => active).then(async () => {
+    linked.refresh(() => active, () => update(v => v + 1)).then(async () => {
       if (active && saved.restore && local) {
         await linked.restore(local.restore, () => active && AppState.currentState === "active" && Paths.availableDiskSpace > 1024 ** 3);
       }
@@ -96,13 +97,27 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
       const list = await local.library.tasks();
       if (active) setTasks(list);
       if (!linked) return;
-      const [dates, items, details] = await Promise.all([
-        linked.days(tab === "Archive" ? query.trim() : ""), linked.reminders(), day ? linked.day(day) : null,
+      const [dates, items] = await Promise.all([
+        linked.days(tab === "Archive" ? query.trim() : ""), linked.reminders(),
       ]);
-      if (active) { setDays(dates); setReminders(items); setSnapshot(details ?? undefined); }
+      if (active) { setDays(dates); setReminders(items); }
     })().catch(failed);
     return () => { active = false; };
   }, [local, linked, refresh, version, tab, query, limit, day, chosen, status?.lastSyncMs, pass]);
+
+  // The open day: what is saved straight away, then what the computer has now.
+  useEffect(() => {
+    setUnread("");
+    if (!linked || !day) return;
+    let active = true;
+    (async () => {
+      const saved = await linked.day(day);
+      if (active && saved) setSnapshot(saved);
+      const latest = await linked.open(day);
+      if (active) { setSnapshot(latest); redraw(); }
+    })().catch(e => { if (active) setUnread("Could not load this day. " + message(e)); });
+    return () => { active = false; };
+  }, [linked, day, version]);
 
   const running = useRef(false);
   const enabled = useRef(saved.speech);
@@ -318,6 +333,7 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
         </>}
       </> : day && linked ? <>
         <Text style={heading}>{displayDay(new Date(day + "T12:00:00").getTime())}</Text>
+        {!snapshot && <Text style={small}>{unread || "Loading…"}</Text>}
         {snapshot?.talks.map(t => <View key={t.id} style={[rule, {gap: 12}]}>
           <Text style={heading}>{t.title}</Text>
           <Text style={body}>{t.summary.join("\n")}</Text>
@@ -330,14 +346,14 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
         </View>)}
       </> : <>
         {field("Search your computer archive")}
-        <Text style={small}>Transcripts and summaries are saved for offline reading. Find synced audio in Lifelog.</Text>
+        <Text style={small}>Opening a day saves it for offline reading. Search covers saved days and headlines. Find synced audio in Lifelog.</Text>
         <Button label="Open web client" icon="external-link" colours={c} quiet onPress={web} />
         {days.map(item => <Pressable key={item.day} style={[ui.between, rule, { minHeight: 48 }]} accessibilityRole="button"
           onPress={() => { Keyboard.dismiss(); setSnapshot(undefined); setDay(item.day); }}>
           <Text style={[ui.voice, {fontSize: 21, color: c.ink, flexShrink: 1}]}>{displayDay(new Date(item.day + "T12:00:00").getTime())}</Text>
           <Feather name="chevron-right" size={19} color={c.accent} />
         </Pressable>)}
-        {!days.length && <Text style={small}>No matching days saved yet.</Text>}
+        {!days.length && <Text style={small}>{query.trim() ? "No matching days." : "No days yet."}</Text>}
       </>}
     </ScrollView>}
     {!detail && !searching && nav}
