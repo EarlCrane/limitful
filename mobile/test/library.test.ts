@@ -111,6 +111,17 @@ test("every day is listed at once and loads when opened, then reads offline", as
   } finally { vi.unstubAllGlobals(); }
 });
 
+test("a computer not yet heard from is out of reach, not empty", async () => {
+  const { db } = await prepare(database());
+  const linked = archive(db, "https://example.com", "abc");
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+  try {
+    expect(await linked.listing()).toBeNull();
+    await expect(linked.open("2026-11-01")).rejects.toThrow();
+    expect(await linked.search("dentist")).toEqual({ hits: [], saved: true });
+  } finally { vi.unstubAllGlobals(); }
+});
+
 test("restored pages are checked, never reuploaded and resume from a committed cursor", async () => {
   const q = await prepare(database());
   const linked = archive(q.db, "https://example.com", "abc");

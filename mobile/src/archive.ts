@@ -7,6 +7,7 @@ import { fromBase64, toHex } from "./pendant/bytes";
 import { client } from "./server";
 
 type Batch = { after: number; pages: { index: number; session: number; data: string; hash: string }[] };
+export type Hit = Line & { day: string };
 export type Recap = { headline: string; points: string[] };
 export type Snapshot = { talks: Talk[]; lines: Line[]; recap?: Recap | null };
 export type Reminder = { id: number; text: string; status: string; from: string };
@@ -35,9 +36,10 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
     return row && JSON.parse(row.body);
   }
   /** Every day the computer has, as last heard, whether or not its text is saved here. */
-  async function listing(): Promise<Day[]> {
+  /** Null until the computer has answered once: not knowing is not the same as having no days. */
+  async function listing(): Promise<Day[] | null> {
     const row = await db.getFirstAsync<{ body: string }>("SELECT body FROM listing WHERE owner=?", owner);
-    return row ? JSON.parse(row.body) : [];
+    return row ? JSON.parse(row.body) : null;
   }
   async function download(day: string): Promise<Snapshot> {
     const [lines, talks, recap] = await Promise.all([
@@ -109,24 +111,37 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
       const saved = new Set(rows.map(row => row.day));
       const found = new Set(q ? rows.filter(row => row.found).map(row => row.day) : saved);
       const needle = q.toLowerCase();
-      for (const { day, headline } of await listing()) {
+      for (const { day, headline } of await listing() ?? []) {
         if (!q || headline?.toLowerCase().includes(needle)) found.add(day);
       }
       return [...found].sort().reverse().map(day => ({ day, saved: saved.has(day) }));
     },
     day: (day: string) => load<Snapshot>(day),
+    /** Lines holding these words, newest first: from the computer, or out of reach from the saved days. */
+    async search(q: string): Promise<{ hits: Hit[]; saved: boolean }> {
+      try {
+        return { hits: await request<Hit[]>("/api/search?q=" + encodeURIComponent(q)), saved: false };
+      } catch {
+        const rows = await db.getAllAsync<{ day: string; body: string }>(
+          "SELECT day,body FROM archive WHERE owner=? AND day!='' AND instr(lower(body),lower(?))>0 ORDER BY day DESC", owner, q);
+        const needle = q.toLowerCase();
+        return { saved: true, hits: rows.flatMap(row => (JSON.parse(row.body) as Snapshot).lines
+          .filter(line => line.text.toLowerCase().includes(needle)).reverse().map(line => ({ ...line, day: row.day }))) };
+      }
+    },
     /** The day as the computer has it now, saved for later. Out of reach, the saved copy. */
     async open(day: string): Promise<Snapshot> {
       const row = await db.getFirstAsync<{ signature: string; body: string; refreshed: number }>(
         "SELECT signature,body,refreshed FROM archive WHERE owner=? AND day=?", owner, day);
-      const listed = (await listing()).find(item => item.day === day);
-      // A date the computer does not have is empty, and is not saved as if it did.
-      if (!listed && !row) return { lines: [], talks: [] };
+      const all = await listing();
+      const listed = all?.find(item => item.day === day);
+      // A date the computer says it does not have is empty, and is not saved as if it did.
+      if (all && !listed && !row) return { lines: [], talks: [] };
       const signature = listed ? JSON.stringify(listed) : "";
       if (row && row.signature === signature && row.refreshed > Date.now() - 300000) return JSON.parse(row.body);
       try {
         const snapshot = await download(day);
-        await store(day, signature, snapshot);
+        if (listed || row || snapshot.lines.length) await store(day, signature, snapshot);
         return snapshot;
       } catch (error) {
         if (row) return JSON.parse(row.body);

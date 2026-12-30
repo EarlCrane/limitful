@@ -52,6 +52,21 @@ export function groups(lines: Line[], talks: Talk[]): Group[] {
   return out.sort((a, b) => a.start - b.start);
 }
 
+/** As the web page folds them: a few stray words under no title are not a conversation. */
+export function fold(all: Group[]): (Group | Group[])[] {
+  const stray = (g: Group) => !g.title && g.lines.length <= 3 &&
+    g.lines.reduce((n, line) => n + line.text.split(/\s+/).length, 0) < 25;
+  if (all.every(stray)) return all; // unless they are all the day has
+  const out: (Group | Group[])[] = [];
+  for (const group of all) {
+    const last = out[out.length - 1];
+    if (!stray(group)) out.push(group);
+    else if (Array.isArray(last)) last.push(group);
+    else out.push([group]);
+  }
+  return out;
+}
+
 export function overlaps(clip: Span, span: { start: number; end: number }) {
   return clip.start < span.end + SLACK_MS && clip.start + clip.duration > span.start - SLACK_MS;
 }
