@@ -145,6 +145,8 @@ def _forget_span(store: Store, start_ms: int, end_ms: int, days: set[str]) -> Fo
         db.execute("DELETE FROM transcriptions WHERE segment = ?", (path,))
         db.execute("DELETE FROM added WHERE path = ?", (path,))  # its key stays in `imports`: it is not added again
         db.execute("DELETE FROM segments WHERE path = ?", (path,))
+    # A starred moment's reminder is made of its words.
+    db.execute("DELETE FROM reminders WHERE star_ts_ms BETWEEN ? AND ?", (start_ms, end_ms))
     starred = db.execute("DELETE FROM stars WHERE ts_ms BETWEEN ? AND ?", (start_ms, end_ms)).rowcount
     if from_pendant or starred:
         # Sync keeps nothing recorded during a pause; this stretch is now one, for good.

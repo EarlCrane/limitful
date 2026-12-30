@@ -15,6 +15,7 @@ from pathlib import Path
 from bleak.exc import BleakError
 
 from . import __version__, config
+from . import webhook
 from .client import Pendant, PendantError, pair, scan
 from .protocol import PAGE_SECONDS
 from .turns import turn_options
@@ -897,6 +898,32 @@ async def _cmd_transcribe(args) -> int:
         store.close()
 
 
+async def _cmd_tasks(args) -> int:
+    from . import tasks
+
+    store = Store(args.data_dir)
+    try:
+        store.add_star_reminders()
+        found = tasks.candidates(store.db, args.system, args.since, tasks.MAX_ITEMS)
+        # A file takes everything that is waiting, however many pages that is.
+        page = found
+        while len(page["items"]) == tasks.MAX_ITEMS:
+            page = tasks.candidates(store.db, args.system, page["cursor"], tasks.MAX_ITEMS)
+            found = {**page, "items": found["items"] + page["items"]}
+        created = dict(store.db.execute("SELECT id, created_ms FROM reminders"))
+        text = tasks.export(found, created, args.format)
+    except ValueError as err:
+        raise PendantError(str(err)) from None
+    finally:
+        store.close()
+    if args.out:
+        Path(args.out).write_bytes(text.encode())  # bytes, so that .ics keeps its line endings
+        print(f"Wrote {len(found['items'])} task(s) to {args.out}.", file=sys.stderr)
+    else:
+        sys.stdout.buffer.write(text.encode())
+    return 0
+
+
 async def _cmd_watch(args) -> int:
     store = Store(args.data_dir)
     cached: list = []
@@ -926,6 +953,7 @@ async def _cmd_watch(args) -> int:
     if args.provider or config.provider():
         summarizer = _summarizer(args)
 
+    webhook.start(args.data_dir)  # does nothing until one is set up in Settings
     print(f"Watching for the pendant every {args.interval:.0f} s. Data: {args.data_dir}")
     print("Synced audio is " + ("kept on" if args.keep else "freed from") + " the pendant. "
           "Press Ctrl-C to stop.")
@@ -984,6 +1012,7 @@ async def _cmd_serve(args) -> int:
     if args.sync_every:
         print(f"Syncing the pendant by itself every {int(args.sync_every)} seconds.")
     print("Press Ctrl-C to stop.")
+    webhook.start(args.data_dir)
     try:
         await asyncio.to_thread(server.serve_forever)
     finally:
@@ -1052,6 +1081,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true", help="as JSON, with every field of each mark")
     p.add_argument("--rescan", action="store_true", help="first rebuild them from the stored pages")
     p.set_defaults(func=_cmd_stars)
+
+    p = sub.add_parser("tasks", help="write the reminders waiting to be sent to another task system to a file")
+    p.add_argument("action", choices=["export"])
+    data_args(p)
+    p.add_argument("--system", required=True, help='which system\'s outbox, such as "jira" or "google-tasks"')
+    p.add_argument("--format", choices=["json", "csv", "ics"], default="json")
+    p.add_argument("--since", type=int, default=0, metavar="CURSOR", help="only what became a task after this cursor")
+    p.add_argument("--out", metavar="FILE", help="write here instead of to the terminal")
+    p.set_defaults(func=_cmd_tasks)
 
     p = sub.add_parser("unpair", help="make the pendant forget this computer (keeps its recordings)")
     p.add_argument("--timeout", type=float, default=8.0, help="scan time in seconds")

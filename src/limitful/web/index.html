@@ -472,6 +472,9 @@
   }
   /* What can be done with a reminder, under it in the list beside the day. */
   .acts { display: flex; flex-wrap: wrap; gap: 0.4rem; padding-bottom: 0.65rem; }
+  .chips { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; margin-left: 0.5rem; vertical-align: middle; }
+  .chip { font-size: 0.75rem; line-height: 1.5; padding: 0 0.45rem; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 999px; color: var(--accent); text-decoration: none; white-space: nowrap; }
+  .tick-line { display: block; margin: 0.35rem 0; }
   .acts small.failed { color: var(--bad); flex-basis: 100%; font-size: 0.8rem; }
   .acts .jump { border-style: dashed; }
   .recap { margin: 0 0 1.8rem; padding: 1.3rem 1.5rem 1.2rem; max-width: 46rem; border-left: 3px solid var(--mark); background: color-mix(in srgb, var(--accent) 5%, transparent); border-radius: 0 14px 14px 0; }
@@ -2020,6 +2023,48 @@ async function showDemoBar() {
   bar.replaceChildren("These conversations are made up, to show what Limitful does. ", remove);
 }
 
+/* Where else a reminder has been filed: "PER-312", linking there when an address was given. */
+function linkChips(r) {
+  if (!r.links?.length) return "";
+  return el("span", { className: "chips" }, ...r.links.map((link) => link.url
+    ? el("a", { className: "chip", href: link.url, target: "_blank", rel: "noopener noreferrer", title: `Open in ${link.system}`, textContent: link.key })
+    : el("span", { className: "chip", title: link.system, textContent: link.key })));
+}
+
+/* Sending new tasks to one address of the owner's, off until one is typed in. */
+function webhookPanel() {
+  const node = el("div", { className: "panel" });
+  const names = { "reminder.accepted": "A reminder is kept", "star.created": "A starred moment becomes a reminder" };
+  function draw(w) {
+    const url = el("input", { type: "url", id: "hookurl", value: w.url, placeholder: "https://…", autocomplete: "off", spellcheck: false });
+    const secret = el("input", { type: "password", id: "hooksecret", placeholder: w.has_secret ? "Saved. Type to replace it" : "At least 16 characters", autocomplete: "new-password" });
+    const boxes = Object.entries(names).map(([event, label]) =>
+      [event, el("input", { type: "checkbox", checked: w.events.includes(event) }), label]);
+    const note = el("p", { className: "note", role: "status" });
+    const send = async (body) => {
+      try { draw(await post("/api/webhook", body)); }
+      catch (err) { note.textContent = sentence(err.message); note.classList.add("failed"); }
+    };
+    const save = el("button", { className: "pill", textContent: "Save webhook" });
+    save.addEventListener("click", () => send({ url: url.value, secret: secret.value || null,
+      events: boxes.filter(([, box]) => box.checked).map(([event]) => event) }));
+    const off = el("button", { className: "pill", textContent: "Turn off" });
+    off.addEventListener("click", () => send({ url: "", events: [] }));
+    const state = !w.url ? "Off. Nothing is sent anywhere."
+      : `On. New items, with the words around them, are sent to ${w.url} while Limitful is running.`
+        + (w.waiting ? ` ${w.waiting} waiting to be sent.` : "") + (w.failed ? ` ${w.failed} given up on.` : "")
+        + (w.error ? ` Last problem: ${w.error}.` : "");
+    node.replaceChildren(el("p", { textContent: state }),
+      el("div", { className: "key" }, el("label", { htmlFor: "hookurl", textContent: "Send to this address" }), url),
+      el("div", { className: "key" }, el("label", { htmlFor: "hooksecret", textContent: "Signing secret" }), secret),
+      ...boxes.map(([, box, label]) => el("label", { className: "tick-line" }, box, ` ${label}`)),
+      el("div", { className: "row" }, save, ...(w.url ? [off] : [])), note);
+  }
+  get("/api/webhook").then(draw).catch(() => node.replaceChildren(
+    el("p", { className: "small", textContent: "The webhook can only be set up on the computer itself." })));
+  return node;
+}
+
 /* The actions that fit a reminder's state, as a row of buttons. `after` runs once it is saved. */
 function reminderActs(r, after, source) {
   const row = el("div", { className: "acts" });
@@ -2150,6 +2195,7 @@ async function showReminders() {
     const go = el("a", { href: `#${r.day}`, textContent: r.from });
     go.addEventListener("click", (e) => { e.preventDefault(); openDay(r.day, r.line?.id, r.conversation, true); });
     const box = el("div", { className: "from" }, icon("ask", 14), go);
+    box.append(linkChips(r));
     if (r.line) box.append(el("q", { textContent: r.line.text.length > 150 ? `${r.line.text.slice(0, 150)}…` : r.line.text }));
     return box;
   };
@@ -2215,7 +2261,7 @@ async function showReminders() {
     const finished = el("details", { className: "finished" }, el("summary", { textContent: `Done (${done.length})` }));
     for (const r of done) {
       const row = el("article", { className: "task was" });
-      row.append(round("check", "Not done after all", () => set(r, "accepted", row), "tick ticked"), el("div", {}, el("p", { textContent: r.text })));
+      row.append(round("check", "Not done after all", () => set(r, "accepted", row), "tick ticked"), el("div", {}, el("p", { textContent: r.text }), linkChips(r)));
       finished.append(row);
     }
     list.append(finished);
@@ -2503,7 +2549,7 @@ function followUps() {
         if (from) play(from);
       });
     }
-    list.append(el("li", {}, go, reminderActs(r, () => { renderDay(); countReminders(); }, jump)));
+    list.append(el("li", {}, go, linkChips(r), reminderActs(r, () => { renderDay(); countReminders(); }, jump)));
   }
   return [el("section", {}, el("h3", { textContent: "Reminders" }), list)];
 }
@@ -4479,7 +4525,10 @@ async function showSettings() {
     integrations: el("section", { className: "setup" },
       el("h2", {}, ...withIcon("link", "Integrations", 22)),
       el("p", { textContent: "Connect a calendar and each conversation shows the meeting it was: the event it overlaps, and who was invited. Transcription, summaries and Ask are told the event and who was invited, so names come out right; if you chose Deepgram or Claude, that goes to them with the conversation. Calendars are only read, and only the events since your Lifelog began are copied here. All-day events are left out." }),
-      calendarPanel(() => restate())),
+      calendarPanel(() => restate()),
+      el("h2", {}, ...withIcon("link", "Send tasks elsewhere", 22)),
+      el("p", { textContent: "Other tools can read your to-dos from this computer (see the guide, Sending tasks to other tools). Limitful can also tell one address of yours when there is a new one. No other service's password or token is kept here." }),
+      webhookPanel()),
     phone: el("section", { className: "setup" },
       el("h2", {}, ...withIcon("phone", "Phone", 22)),
       el("p", { textContent: "Read, search and ask from your phone, while this computer keeps doing the syncing and transcribing. Off until you switch it on." }),

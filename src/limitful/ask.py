@@ -384,8 +384,8 @@ class Lookup:
             return "Dates must look like 2026-11-08."
         # A reminder came up when its line was said, or when its conversation began.
         rows = self.db.execute(
-            "SELECT r.text, r.status, c.id, c.title, COALESCE(u.start_ms, c.start_ms) AS at, u.id, u.text "
-            "FROM reminders r JOIN conversations c ON c.id = r.conversation_id "
+            "SELECT r.text, r.status, c.id, c.title, COALESCE(u.start_ms, c.start_ms, r.created_ms) AS at, "
+            "u.id, u.text FROM reminders r LEFT JOIN conversations c ON c.id = r.conversation_id "
             "LEFT JOIN utterances u ON u.id = r.utterance_id "
             "WHERE at >= ? AND at < ? ORDER BY at DESC, r.id", (lo, hi)).fetchall()
         if status:
@@ -403,7 +403,8 @@ class Lookup:
         shown = rows[:limit]
         head = f"{len(rows)} {which}{about}" + (
             f". Showing the first {len(shown)}; narrow the dates or add a query." if len(shown) < len(rows) else ":")
-        body = [f"{_REMINDER_STATES.get(state, state)} | {_stamp(at)} | {text} | conversation {cid} \"{title or 'untitled'}\""
+        body = [f"{_REMINDER_STATES.get(state, state)} | {_stamp(at)} | {text} | "
+                + (f"conversation {cid} \"{title or 'untitled'}\"" if cid is not None else "no conversation")
                 + (f" | said in [L{uid}]: {said}" if uid else " | line not known")
                 for text, state, cid, title, at, uid, said in shown]
         return "\n".join([head, *body])

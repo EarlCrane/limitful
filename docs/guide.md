@@ -631,6 +631,7 @@ The assistant gets nine tools, and every one only reads:
 | `limitful_list_reminders` | Reminders, open or otherwise |
 | `limitful_list_people` | The people you have named |
 | `limitful_list_stars` | The moments you marked with the pendant's button, with what was said |
+| `limitful_list_task_candidates` | Reminders not yet in a given task system |
 
 Whatever a tool returns goes to the app that asked and
 on to the model that app uses, so connect only apps you would hand your
@@ -650,6 +651,79 @@ assistant or on the Lifelog page, and nothing can be deleted this way. The
 assistant is told to change things only when you ask. A transcript is still
 text a model reads, so keep the app's own confirmation for these two tools
 switched on if it has one.
+
+## Sending tasks to other tools
+
+Limitful has no client for Jira, Google Tasks or any other service, and keeps
+none of their passwords or tokens. It offers an **outbox** that another program
+(an assistant over MCP, or a script) reads, files the tasks from, and reports
+back to.
+
+**What waits there.** A reminder you have kept, and one still "suggested" that
+came from a star or from your assistant. Finished and dismissed ones do not.
+Each starred moment becomes a kept reminder once its words are transcribed, so
+pressing the button is enough. A star with nothing said around it becomes
+"Starred moment at 10:51 on 2026-12-04".
+
+**The contract.**
+
+```
+GET  /api/tasks/outbox?system=jira            everything not yet in "jira"
+GET  /api/tasks/outbox?system=jira&since=41   only what became a task after cursor 41
+POST /api/reminders/<id>/link                 {"system": "jira", "key": "PER-312", "url": "https://..."}
+POST /api/reminders                           {"text": "Call the plumber"}
+```
+
+POSTs are sent as `application/json`. The outbox answers
+`{"system", "items", "cursor"}`, up to 100 items (`limit=` up to 500). Each item
+has `idempotency_key` (`limitful:reminder:<id>`, never changed or reused),
+`id`, `cursor`, `text`, `status`, `source` (`conversation`, `star`, `agent` or
+`manual`), `conversation_id`, `conversation_title`, `line_id`, `line_time`,
+`star_time`, `context` (the lines around it), `due` and `person`. The last two
+are empty unless the words give a full calendar date, or name exactly one person
+you have named in Limitful.
+
+- **Linking is the acknowledgement.** A linked reminder leaves that system's
+  outbox and stays in the others'. Linking again with the same key changes
+  nothing.
+- **Delivery is at least once.** Before creating a task, look for its
+  `idempotency_key` in the other system, for example in a label or the
+  description.
+- **The cursor is a shortcut, not the record.** Read without `since` now and
+  then, so that anything you read but failed to file comes round again.
+- **The first read includes the backlog:** every star and every reminder you
+  had already kept, imported ones too. To start from now instead, read once
+  without filing anything, note the largest cursor (ask with `limit=500`, and
+  carry on from each answer's cursor until it is empty), and use it as `since`.
+
+**Over MCP** the same is `limitful_list_task_candidates`, then
+`limitful_link_reminder` and, to add one, `limitful_add_reminder`. The last two
+change the Lifelog, so they are only there with `--allow-changes`.
+
+**As a file:**
+
+```sh
+uv run limitful tasks export --system jira --format csv --out tasks.csv
+```
+
+`--format` is `json` (the outbox answer), `csv` or `ics` (iCalendar to-dos).
+Exporting marks nothing as sent.
+
+**Webhook (optional).** In Settings, Integrations, give an address, a secret of
+at least 16 characters, and choose "a reminder is kept" or "a starred moment
+becomes a reminder". Both send the task's words and the lines around it to that
+address, and nowhere else: redirects are not followed and no proxy is used.
+Nothing from before you turned it on is sent. Each POST carries
+`{"event", "idempotency_key", "created_ms", "task"}` and the headers
+`X-Limitful-Timestamp` and `X-Limitful-Signature`, which is `sha256=` followed
+by the HMAC-SHA256, with your secret, of the timestamp, a full stop and the body
+exactly as sent. Failed sends are retried, waiting longer each time, and given
+up after twelve tries. Sending happens only while `limitful serve` or
+`limitful watch` is running. It can be set up only on the computer itself, not
+from a phone.
+
+A possible next step, not built: reading a task's status back through its link,
+to mark the reminder done.
 
 ## The pendant, from the app
 

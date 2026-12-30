@@ -5,6 +5,18 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md). Each change names who wrote it.
 
+## 2026-12-30
+
+- Sending tasks to other tools. Reminders can now be added by hand or by an
+  assistant, and each starred moment becomes one. What is kept waits in an
+  **outbox** for each task system (`GET /api/tasks/outbox`,
+  `limitful_list_task_candidates`) until it is linked to the task made there,
+  which shows as a chip such as "PER-312". There is also
+  `limitful tasks export` (JSON, CSV or iCalendar) and an optional signed
+  webhook, off until you give it an address. Limitful holds no other service's
+  password or token. The first read of an outbox includes what you had already
+  kept. ([@EarlCrane])
+
 ## 2026-12-29
 
 - The day's recap now covers starred moments. A **Starred moments** block sits

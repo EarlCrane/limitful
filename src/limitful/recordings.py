@@ -207,7 +207,9 @@ def remove_recording(store: Store, path: str) -> None:
     days = {_day(start_ms)} | {_day(row[0]) for row in store.db.execute(
         "SELECT start_ms FROM utterances WHERE segment = ?", (path,))}
     for conversation in _own_conversations(store, path):
-        store.db.execute("DELETE FROM reminders WHERE conversation_id = ?", (conversation,))
+        store.db.execute("DELETE FROM reminders WHERE conversation_id = ? AND source IS NULL "
+                         "AND id NOT IN (SELECT reminder_id FROM reminder_links)", (conversation,))
+        store.db.execute("UPDATE reminders SET conversation_id = NULL WHERE conversation_id = ?", (conversation,))
         store.db.execute("DELETE FROM sections WHERE conversation_id = ?", (conversation,))
         store.db.execute("DELETE FROM conversations WHERE id = ?", (conversation,))
     store.db.execute(

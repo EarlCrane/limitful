@@ -57,12 +57,18 @@ def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _K
            ollama_model: Any = _KEEP, ollama_host: Any = _KEEP, claude_model: Any = _KEEP,
            voice_memos: Any = _KEEP, voice_memos_since: Any = _KEEP, calendar: Any = _KEEP,
            google_calendar: Any = _KEEP, whisper_url: Any = _KEEP, whisper_model: Any = _KEEP,
-           whisper_api_key: Any = _KEEP, speaker_turns_since: Any = _KEEP) -> dict:
+           whisper_api_key: Any = _KEEP, speaker_turns_since: Any = _KEEP, webhook: Any = _KEEP) -> dict:
     """Change the given settings and return the result. `None` clears a setting."""
     with _updating:  # two requests saving at once must not undo each other
         settings = _update(provider, api_key, led_brightness, transcriber, deepgram_api_key,
                            ollama_model, ollama_host, claude_model, whisper_url, whisper_model,
                            whisper_api_key, speaker_turns_since)
+        if webhook is not _KEEP:
+            if webhook:
+                settings["webhook"] = dict(webhook)
+            else:
+                settings.pop("webhook", None)
+            save(settings)
         if google_calendar is not _KEEP:
             if google_calendar:
                 settings["google_calendar"] = dict(google_calendar)
