@@ -1,6 +1,7 @@
 """Phone access: off by default, and behind a passcode when on."""
 
 import json
+from datetime import datetime
 import threading
 import urllib.error
 import urllib.request
@@ -323,3 +324,40 @@ def test_tls_phone_listener(sites, monkeypatch, tmp_path):
     with urllib.request.urlopen(req, context=context, timeout=5) as res:
         assert "Secure" in res.headers["Set-Cookie"]
         assert json.loads(res.read())["token"]
+
+
+def test_a_star_uploaded_with_no_audio_has_the_recap_written_again(sites, tmp_path, monkeypatch):
+    from limitful import config
+    from limitful.store import Store
+
+    from wire import mark_page, pendant_message, storage_buffer
+
+    local, remote = sites
+    open_up(local)
+    app = app_sign_in(remote())
+    at = int(datetime(2026, 11, 13, 9).timestamp() * 1000)
+    store = Store(tmp_path)
+    for n in range(2):
+        store.db.execute("INSERT INTO conversations (start_ms, end_ms, status, title, summary, engine) "
+                         "VALUES (?, ?, 'done', 'Talk', '[]', 'x')", (at + n * 600_000, at + n * 600_000 + 1000))
+    store.db.commit()
+
+    class Engine:
+        name = "fake"
+
+        def recap(self, text):
+            return {"headline": "Day", "points": []}
+
+    store.recap_day("2026-11-13", Engine())
+    store.close()
+    config.update(provider="ollama")
+    started = []
+    monkeypatch.setattr(remote.library, "start_digest", lambda: started.append(1))
+
+    def finish():
+        return call(remote(), "/api/pages/finish", {**app, **JSON}, b"{}")[0]
+
+    assert finish() == 200 and started == []  # nothing is due
+    body = pendant_message(storage_buffer(0, mark_page(at=at + 5000)))
+    assert call(remote(), "/api/pages", {**app, "Content-Type": "application/octet-stream"}, body)[0] == 200
+    assert finish() == 200 and started == [1]

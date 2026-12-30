@@ -14,6 +14,7 @@ import hashlib
 import json
 import sqlite3
 import time
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -119,7 +120,7 @@ CREATE TABLE IF NOT EXISTS day_recaps (
     headline  TEXT NOT NULL,
     points    TEXT NOT NULL,               -- JSON list
     engine    TEXT NOT NULL,
-    signature TEXT NOT NULL,               -- of the conversations it was written from
+    signature TEXT NOT NULL,               -- of the conversations and stars it was written from
     made_ms   INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS added (
@@ -165,6 +166,7 @@ REMINDER_STATUSES = ("suggested", "accepted", "done", "dismissed")
 
 # Columns added after the first release; applied to existing databases on open.
 _MIGRATIONS = [
+    ("day_recaps", "starred", "TEXT"),         # JSON list of the starred moments; NULL if there were none
     ("utterances", "embedding", "BLOB"),       # voice fingerprint, float32
     ("utterances", "speaker_id", "INTEGER"),
     ("utterances", "source", "TEXT"),          # imported conversation this line came from
@@ -399,6 +401,42 @@ def starred(db: sqlite3.Connection, start_ms: int, end_ms: int, limit: int | Non
             (title,) = db.execute("SELECT title FROM conversations WHERE id = ?",
                                   (context["conversation"],)).fetchone()
         out.append({**star, **context, "title": title})
+    return out
+
+
+# How much of a starred moment's words stand in for a gist the model did not write.
+_STAR_GIST_CHARS = 600
+
+
+def reconcile_stars(written: list[dict], stars: list[dict]) -> list[dict]:
+    """One recap entry for each star, in time order, whatever the model answered.
+
+    An entry of the model's is kept when it names a star nobody has claimed yet, by
+    its time and, to tell two in one second apart, its line. Entries for stars that
+    do not exist are dropped, and a star with no entry gets its own words instead.
+    The time and line always come from the store, never from the model.
+    """
+    claimed: dict[int, dict] = {}
+    for entry in written:
+        free = [i for i, star in enumerate(stars) if i not in claimed
+                and entry["time"] in (star["label"], star["time"])]
+        if free:
+            best = max(free, key=lambda i: (entry["time"] == stars[i]["label"],
+                                            entry["line_id"] == stars[i]["line_id"]))
+            claimed[best] = entry
+    out = []
+    for i, star in enumerate(stars):
+        if i in claimed:
+            gist, kind = claimed[i]["gist"], claimed[i]["kind"]
+        elif star["words"]:
+            gist, kind = star["words"], "important"  # a star says it mattered
+            if len(gist) > _STAR_GIST_CHARS:  # too long: start where the button was pressed
+                gist = star["pressed"]
+            if len(gist) > _STAR_GIST_CHARS:
+                gist = gist[:_STAR_GIST_CHARS].rstrip() + "…"
+        else:
+            gist, kind = "No words were transcribed around this star.", "other"
+        out.append({"time": star["time"], "line_id": star["line_id"], "gist": gist, "kind": kind})
     return out
 
 
@@ -1447,43 +1485,82 @@ class Store:
         """What a recap of `day` (local, YYYY-MM-DD) is written from.
 
         Returns the text handed to the model, a signature that changes when the
-        day's conversations do, and how many conversations there are.
+        day's conversations or stars do, and how many conversations there are.
         """
+        return self._recap_input(day)[:3]
+
+    def _recap_input(self, day: str) -> tuple[str, str, int, list[dict]]:
+        """day_material, and the day's stars it was made from."""
         start = datetime.strptime(day, "%Y-%m-%d")
         lo, hi = int(start.timestamp() * 1000), int((start + timedelta(days=1)).timestamp() * 1000)
         rows = self.db.execute(
             "SELECT id, start_ms, end_ms, title, summary FROM conversations "
             "WHERE status = 'done' AND start_ms >= ? AND start_ms < ? ORDER BY start_ms", (lo, hi)).fetchall()
-        parts = []
+        parts = []  # (when, text), so that stars fall between the conversations in time order
         for _cid, start_ms, end_ms, title, summary in rows:
             at = datetime.fromtimestamp(start_ms / 1000).strftime("%H:%M")
             minutes = max(1, round((end_ms - start_ms) / 60000))
             points = json.loads(summary) if summary else []
-            parts.append("\n".join([f"{at}, {minutes} min: {title}", *(f"- {point}" for point in points)]))
-        signature = hashlib.sha256(json.dumps([(r[0], r[3], r[4]) for r in rows]).encode()).hexdigest()[:16]
-        return "\n\n".join(parts), signature, len(rows)
+            parts.append((start_ms, "\n".join([f"{at}, {minutes} min: {title}",
+                                               *(f"- {point}" for point in points)])))
+        stars = self._day_stars(lo, hi)
+        parts += [(star["ts"], star["material"]) for star in stars]
+        signed = [(r[0], r[3], r[4]) for r in rows]
+        if stars:  # left out otherwise, so a day without stars keeps the signature it had
+            signed = [signed, [(star["ts"], star["line_id"], star["words"]) for star in stars]]
+        signature = hashlib.sha256(json.dumps(signed).encode()).hexdigest()[:16]
+        text = "\n\n".join(text for _at, text in sorted(parts, key=lambda part: part[0]))
+        return text, signature, len(rows), stars
+
+    def _day_stars(self, lo: int, hi: int) -> list[dict]:
+        """Each star from lo up to hi, with the words around it, as a recap needs them."""
+        out, seen = [], Counter()
+        for star in self.stars(lo, hi):
+            context = self.star_context(star["ts"])
+            clock = datetime.fromtimestamp(star["ts"] / 1000).strftime("%H:%M:%S")
+            seen[clock] += 1
+            label = clock if seen[clock] == 1 else f"{clock} ({seen[clock]})"
+            ids = [line["id"] for line in context["lines"]]
+            names = dict(self.db.execute(
+                "SELECT u.id, COALESCE(s.name, 'Speaker ' || NULLIF(u.source_speaker, '')) "
+                "FROM utterances u LEFT JOIN speakers s ON s.id = u.speaker_id "
+                f"WHERE u.id IN ({','.join('?' * len(ids))})", ids))
+            said = [f"{names[u['id']]}: {u['text']}" if names.get(u["id"]) else u["text"]
+                    for u in context["lines"]]
+            anchor = ids.index(context["line"]) if context["line"] else 0
+            marker = f"[STARRED {label}]" + (f" (line {context['line']})" if context["line"] else "")
+            out.append({"ts": star["ts"], "time": clock, "label": label, "line_id": context["line"],
+                        "words": " ".join(" ".join(u["text"] for u in context["lines"]).split()),
+                        "pressed": " ".join(" ".join(u["text"] for u in context["lines"][anchor:]).split()),
+                        "material": "\n".join([marker, *(said or ["(nothing transcribed yet)"])])})
+        return out
 
     def day_recap(self, day: str) -> dict | None:
         """The saved recap of a day, marked stale if the day has changed since."""
         row = self.db.execute(
-            "SELECT headline, points, signature, made_ms FROM day_recaps WHERE day = ?", (day,)).fetchone()
+            "SELECT headline, points, signature, made_ms, starred FROM day_recaps WHERE day = ?",
+            (day,)).fetchone()
         if row is None:
             return None
-        return {"headline": row[0], "points": json.loads(row[1]), "made": row[3],
-                "stale": row[2] != self.day_material(day)[1]}
+        recap = {"headline": row[0], "points": json.loads(row[1]), "made": row[3],
+                 "stale": row[2] != self.day_material(day)[1]}
+        if row[4]:
+            recap["starred"] = json.loads(row[4])
+        return recap
 
     def recap_day(self, day: str, summarizer: Summarizer) -> dict | None:
         """Write (or rewrite) the recap of one day. None if the day has too little in it."""
-        text, signature, count = self.day_material(day)
+        text, signature, count, stars = self._recap_input(day)
         if count < MIN_RECAP_CONVERSATIONS:
             return None
         date = datetime.strptime(day, "%Y-%m-%d")
         result = summarizer.recap(f"{date:%A, %B} {date.day}, {date.year}\n\n{text}")
+        starred = reconcile_stars(result.get("starred") or [], stars)
         self.db.execute(
-            "INSERT OR REPLACE INTO day_recaps (day, headline, points, engine, signature, made_ms) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO day_recaps (day, headline, points, engine, signature, made_ms, starred) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (day, result["headline"], json.dumps(result["points"]), summarizer.name, signature,
-             int(time.time() * 1000)))
+             int(time.time() * 1000), json.dumps(starred) if starred else None))
         self.db.commit()
         return self.day_recap(day)
 
