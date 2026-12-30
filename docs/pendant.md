@@ -65,10 +65,11 @@ number and one payload. Payload 2 is audio and payload 3 is a mark:
 | 7 | 900, kind 1 only | a debounce or hold time in ms |
 | 8 | 800, kind 2 only | unknown |
 
-Kind 2 is probably not a press of the same sort. The marks tend to come in
-pairs, sometimes seconds apart and sometimes hours, and the page holding the
-second is often much older than the mark, as if nothing was being recorded in
-between. A guess: something switched off and on again, such as a mute.
+Kind 2 is not understood. The marks tend to come in pairs, sometimes seconds
+apart and sometimes hours, and the page holding the second is often much older
+than the mark, as if nothing was being recorded in between. A pair may also be
+two thoughts marked one after the other, so both are shown: a star is a point
+to go back and look at, and an extra one costs little.
 
 Field 6 lines up with the words said at the press with no correction. Both
 counters go back to zero when the pendant restarts. A mark reaches the computer
