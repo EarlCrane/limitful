@@ -263,6 +263,16 @@
     border: 1.5px solid var(--paper); border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--mark);
   }
   #strip .pin:hover, #strip .pin:focus-visible { background: var(--accent); }
+  /* Moments marked with the pendant's button. */
+  .mk { display: inline-flex; vertical-align: -1px; color: var(--mark); }
+  .mk svg { fill: currentColor; }
+  h2 .mk, .hit .mk { margin-left: 0.4rem; }
+  .say .mk { margin-right: 0.2rem; }
+  .say.marked { background: color-mix(in srgb, var(--mark) 14%, transparent); border-radius: 3px; }
+  #strip button.mk {
+    position: absolute; top: -9px; width: 14px; height: 14px; margin-left: -7px; padding: 0; z-index: 3;
+    border: 0; background: none; cursor: pointer;
+  }
   .card.hot > summary h2 { color: var(--accent); }
   .card.hot > summary .len { background: var(--mark); }
   .part { display: flex; align-items: center; gap: 0.4rem; margin: 1.5rem 0 0.35rem var(--gutter); font-size: 0.85rem; font-weight: 600; color: var(--muted); }
@@ -1049,6 +1059,7 @@
 <nav id="rail" aria-label="Places">
   <a id="home" href="#" aria-label="Limitful: go to the latest day" title="Limitful (*limits apply)"><svg class="star" viewBox="4 8 124 124" width="28" height="28" aria-hidden="true"><use href="#wordmark"/></svg><svg class="wordmark" viewBox="4 8 624 124" height="27" aria-hidden="true"><use href="#wordmark"/></svg></a>
   <button id="life" aria-pressed="false"><span>Lifelog</span></button>
+  <button id="marks" aria-pressed="false" title="Starred moments (S)"><span>Starred</span></button>
   <button id="ask" aria-pressed="false"><span>Ask</span></button>
   <button id="who" aria-pressed="false"><span>People</span></button>
   <button id="remind" aria-pressed="false"><span id="remindLabel">Reminders</span><span id="remindCount" hidden></span></button>
@@ -1118,6 +1129,9 @@ let searching = false;
 let talks = [];       // summarised conversations of the day
 let reminding = false;
 let peopling = false;   // the People page is showing
+let starring = false;   // the Starred page is showing
+let dayStars = [];      // the starred moments of that day, each with the words around it
+let starredOnly = false;  // the day view shows only conversations with a star
 let configuring = false;
 let phoning = false;    // the Phone page is showing
 let asking = false;
@@ -1171,6 +1185,7 @@ const ICONS = {
   day: "M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z M4 10h16 M8 4v4 M16 4v4",
   check: "M5 12.5l4.5 4.5L19 7.5",
   x: "M6.5 6.5l11 11 M17.5 6.5l-11 11",
+  star: "M12 3.5l2.6 5.3 5.8.9-4.2 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.2-4.1 5.8-.9Z",
   find: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z M16.2 16.2 20.5 20.5",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z M12 7.5V12l3 2",
   stop: "M7 7h10v10H7Z",
@@ -1222,6 +1237,65 @@ function quietFor(ms) {
   if (min < 60) return `quiet for ${min} min`;
   const h = Math.floor(min / 60), m = min % 60;
   return `quiet for ${h} h${m ? ` ${m} min` : ""}`;
+}
+
+const starTitle = (ms) => `Starred at ${clockSec.format(new Date(ms))}`;
+const starMark = (ms, size = 14) => el("span", { className: "mk", title: starTitle(ms), ariaLabel: starTitle(ms), role: "img" }, icon("star", size));
+
+/* A day is its lines, its summarised conversations and its starred moments. */
+const loadDay = (key) => Promise.all([get(`/api/day/${key}`), get(`/api/conversations/${key}`),
+  get(`/api/stars?start=${key}&end=${key}&context=1`)]);
+
+/* The starred moments that belong to one of the day's conversations. */
+function starsOf(g) {
+  return dayStars.filter((s) => s.line ? g.own.some((u) => u.id === s.line)
+    : (g.id && s.conversation === g.id) || (s.ts >= g.start && s.ts <= g.end));
+}
+
+/* Every starred moment, newest first, with what was said around it. */
+async function showStarred() {
+  leaveWelcome();
+  document.title = "Lifelog, starred";
+  document.querySelector("header").classList.add("plain");
+  searching = reminding = peopling = configuring = asking = false;
+  starring = true;
+  visit("#starred");
+  $("title").textContent = "Starred";
+  $("search").value = "";
+  strip.replaceChildren();
+  let all;
+  try { all = await get("/api/stars?context=1"); }
+  catch (err) {
+    main.replaceChildren(el("p", { className: "empty", textContent: `Could not load starred moments. ${sentence(err.message)}` }));
+    return;
+  }
+  if (!starring) return;  // moved on while it loaded
+  if (!all.length) {
+    main.replaceChildren(el("p", { className: "empty", textContent: "Nothing is starred yet. Press the pendant's button once to mark a moment; it appears here after the next sync. For audio synced before, run: uv run limitful stars --rescan" }));
+    return;
+  }
+  const nodes = [];
+  let last = null;
+  for (const s of all) {
+    if (s.day !== last) {
+      last = s.day;
+      const a = el("a", { href: `#${s.day}`, textContent: longDay.format(new Date(dayStart(s.day))) });
+      a.addEventListener("click", (e) => { e.preventDefault(); openDay(s.day); });
+      nodes.push(el("h2", {}, a));
+    }
+    // The line it was pressed on, else the last thing said before it.
+    const to = s.lines.find((u) => u.id === s.line) || s.lines[s.lines.length - 1];
+    const moment = el("button", { className: "hit", title: to ? "Play this moment" : "Open this day" },
+      el("time", { textContent: clockSec.format(new Date(s.ts)) }),
+      el("div", {},
+        el("small", {}, s.title ? `in “${s.title}”` : "Starred moment", starMark(s.ts)),
+        ...s.lines.map((u) => el("p", { className: u.id === s.line ? "said" : "around" },
+          u.speaker ? `${u.speaker.name}: ${u.text}` : u.text)),
+        ...(s.lines.length ? [] : [el("p", { className: "around", textContent: "No words around it. They may still be on the way." })])));
+    moment.addEventListener("click", () => openDay(to ? dayKey(new Date(to.start)) : s.day, to?.id, null, true));
+    nodes.push(moment);
+  }
+  main.replaceChildren(el("p", { className: "tally", textContent: `${count(all.length, "starred moment")}, newest first.` }), ...nodes);
 }
 
 function lineButton(u, showDay) {
@@ -1944,7 +2018,7 @@ async function showPeople() {
   leaveWelcome();
   document.title = "Lifelog, people";
   document.querySelector("header").classList.add("plain");
-  searching = reminding = configuring = phoning = asking = false;
+  searching = reminding = configuring = phoning = asking = starring = false;
   peopling = true;
   for (const id of ["ask", "remind", "settings"]) $(id).setAttribute("aria-pressed", "false");
   $("who").setAttribute("aria-pressed", "true");
@@ -2006,7 +2080,7 @@ async function showReminders() {
   document.title = "Lifelog, reminders";
   document.querySelector("header").classList.add("plain");
   reminding = true;
-  peopling = false;
+  peopling = starring = false;
   configuring = phoning = false;
   asking = false;
   $("ask").setAttribute("aria-pressed", "false");
@@ -2418,7 +2492,7 @@ async function showWithout(gone) {
   gone.forEach((g) => openCards.delete(g.key));
   const at = day;
   days = await get("/api/days");
-  [lines, talks] = await Promise.all([get(`/api/day/${at}`), get(`/api/conversations/${at}`)]);
+  [lines, talks, dayStars] = await loadDay(at);
   if (!onDay(at)) return false;
   renderDay();
   countReminders();
@@ -2427,12 +2501,12 @@ async function showWithout(gone) {
 
 /* The row above a day's conversations: how many there are and "Open all"; or, after "Select",
    how many are ticked and "Delete…" for those. Deleting asks first, in place, as it does for one. */
-function pickTools(count, toggleAll, stray) {
+function pickTools(count, toggleAll, stray, ...toggles) {
   const row = el("div", { className: "tools" });
   const make = (text, className, act) => { const b = el("button", { className, textContent: text }); b.addEventListener("click", act); return b; };
   if (!picking) {
-    row.append(el("span", { textContent: count }), toggleAll,
-      make("Select", "copy", () => { picking = { day, keys: new Set(), watch: [], trouble: "" }; renderDay(); }));
+    row.append(el("span", { textContent: count }), toggleAll, ...toggles.filter(Boolean),
+      make("Select", "copy", () => { starredOnly = false; picking = { day, keys: new Set(), watch: [], trouble: "" }; renderDay(); }));
     return row;
   }
   const chosen = () => groups.filter((g) => picking.keys.has(g.key));
@@ -2528,21 +2602,38 @@ function renderDay() {
     if (parts && partOf(ms) !== part) { part = partOf(ms); rows.push(el("h3", { className: "part" }, ...withIcon(PART_ICONS[part], part, 15))); }
   };
   const flush = () => { if (run.length) { landmark(run[0].start); rows.push(scraps(run)); strays += run.length; run = []; } };
+  const starry = new Map(groups.map((g) => [g, starsOf(g)]));
+  let shownStarred = 0;
   for (const g of groups) {
+    if (starredOnly) {  // the rest stay in the page, out of sight, so a jump to one of their lines still works
+      const box = card(g, longest);
+      box.hidden = !starry.get(g).length;
+      if (!box.hidden) { landmark(g.start); shownStarred++; }
+      rows.push(box);
+      continue;
+    }
     if (fold && stray(g)) {
       if (run.length && partOf(g.start) !== partOf(run[0].start)) flush();  // a fold does not straddle two parts
       run.push(g);
     } else { flush(); landmark(g.start); rows.push(card(g, longest)); }
   }
   flush();
-  const real = groups.length - strays;
+  if (starredOnly && !shownStarred) {
+    rows.push(el("p", { className: "empty", textContent: dayStars.length
+      ? "Nothing was said around the starred moments of this day, or it is not transcribed yet."
+      : "No starred moments on this day." }));
+  }
+  const real = starredOnly ? shownStarred : groups.length - strays;
   const count = `${real} conversation${real === 1 ? "" : "s"}${strays ? `, ${strays} short moment${strays === 1 ? "" : "s"}` : ""}`;
+  const starToggle = dayStars.length || starredOnly ? el("button", { className: "copy", id: "starredonly",
+    textContent: starredOnly ? "Show everything" : `Starred only (${dayStars.length})`, ariaPressed: String(starredOnly) }) : null;
+  starToggle?.addEventListener("click", () => { starredOnly = !starredOnly; renderDay(); });
   const recap = el("section", { className: "recap", hidden: true });
   const talk = el("section", { className: "recap talk", hidden: true });
   const side = [talk, recap, ...followUps(), ...peopleList];
   const glance = el("aside", { className: "glance", ariaLabel: "This day at a glance" }, ...side);
   const grid = el("div", { className: "daygrid" },
-    el("div", { className: picking ? "talks picking" : "talks" }, pickTools(count, toggleAll, (g) => fold && stray(g)), ...rows),
+    el("div", { className: picking ? "talks picking" : "talks" }, pickTools(count, toggleAll, (g) => fold && stray(g), starToggle), ...rows),
     glance);
   main.replaceChildren(grid);
   // With nothing to put beside them, the conversations take the full width.
@@ -2606,9 +2697,10 @@ const along = (ms) => `${((ms - span.from) / (span.to - span.from)) * 100}%`;
 function drawStrip() {
   const midnight = dayStart(day);
   let from = midnight + 8 * HOUR_MS, to = midnight + 20 * HOUR_MS;
-  if (lines.length) {
-    from = Math.floor(lines[0].start / HOUR_MS) * HOUR_MS;
-    to = Math.ceil(lines.reduce((m, u) => Math.max(m, u.end), 0) / HOUR_MS) * HOUR_MS;
+  if (lines.length || dayStars.length) {
+    const said = [...lines.map((u) => [u.start, u.end]), ...dayStars.map((s) => [s.ts, s.ts + 1])];
+    from = Math.floor(said.reduce((m, [a]) => Math.min(m, a), Infinity) / HOUR_MS) * HOUR_MS;
+    to = Math.ceil(said.reduce((m, [, b]) => Math.max(m, b), 0) / HOUR_MS) * HOUR_MS;
     // Keep at least six hours in view so a short day does not become one fat bar.
     for (let grow = 0; to - from < 6 * HOUR_MS && grow < 12; grow++) { if (grow % 2) from -= HOUR_MS; else to += HOUR_MS; }
   }
@@ -2659,6 +2751,19 @@ function drawStrip() {
       pin.addEventListener("mouseenter", () => { lightUp(g); if ($("tip")) $("tip").hidden = true; });
       nodes.push(pin);
     }
+  }
+  // A star where each moment was marked, words or not.
+  for (const s of dayStars) {
+    const g = groups.find((x) => starsOf(x).includes(s));
+    const mark = el("button", { className: "mk", title: starTitle(s.ts), ariaLabel: starTitle(s.ts) }, icon("star", 14));
+    mark.style.left = along(s.ts);
+    mark.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (s.line && g) reveal(s.line, true); else if (g) { g.setOpen(true); $(`g${g.key}`).scrollIntoView({ block: "start" }); }
+    });
+    mark.addEventListener("mousemove", (e) => e.stopPropagation());
+    mark.addEventListener("mouseenter", () => { lightUp(g); if ($("tip")) $("tip").hidden = true; });
+    nodes.push(mark);
   }
   nodes.push(el("u", { id: "head", hidden: true }), el("div", { id: "tip", hidden: true }));
   strip.replaceChildren(...nodes);
@@ -2779,6 +2884,8 @@ function card(g, longest = 0) {
   if (longest) length.style.width = `${Math.max(6, 100 * (g.end - g.start) / longest)}%`;
   const heading = el("h2", { textContent: title, className: g.title ? "" : "untitled" });
   const about = el("p", { className: "meta", textContent: meta.join(", ") });
+  const marked = starsOf(g);
+  if (marked.length) heading.append(starMark(marked[0].ts, 16));
   if (g.id) heading.append(renameButton(g, heading, about));  // runs of lines with no summary have nothing to rename
   const box = el("details", { className: "card", id: `g${g.key}` },
     el("summary", {},
@@ -2859,6 +2966,8 @@ function renameButton(g, heading, about) {
 /* One thing somebody said, set inline so a speaker's turn reads as a paragraph. Click to play. */
 function saying(u) {
   const node = el("span", { className: "say", id: `u${u.id}`, textContent: u.text, title: clockSec.format(new Date(u.start)) });
+  if (u.marked) node.classList.add("marked");
+  if (u.stars?.length) node.prepend(starMark(u.stars[0], 13));
   if (!u.audio) { node.classList.add("mute"); return node; }
   node.tabIndex = 0;
   node.setAttribute("role", "button");
@@ -3026,14 +3135,14 @@ function reveal(id, mark) {
 }
 
 /* True while the day view is showing this day: answers that arrive after leaving it are dropped. */
-const onDay = (key) => day === key && !searching && !reminding && !peopling && !configuring && !phoning && !asking && !welcoming;
+const onDay = (key) => day === key && !searching && !reminding && !peopling && !configuring && !phoning && !asking && !welcoming && !starring;
 
 async function openDay(key, revealId, revealTalk, startPlaying) {
   leaveWelcome();
   document.querySelector("header").classList.remove("plain");
   searching = false;
   reminding = false;
-  peopling = false;
+  peopling = starring = false;
   configuring = phoning = false;
   asking = false;
   $("ask").setAttribute("aria-pressed", "false");
@@ -3046,9 +3155,9 @@ async function openDay(key, revealId, revealTalk, startPlaying) {
     ? { line: revealId || null, talk: revealTalk || null, start: Boolean(startPlaying) } : null;
   visit(`#${key}`);
   try {
-    const [gotLines, gotTalks] = await Promise.all([get(`/api/day/${key}`), get(`/api/conversations/${key}`)]);
+    const [gotLines, gotTalks, gotStars] = await loadDay(key);
     if (!onDay(key)) return;  // moved on while this was loading
-    lines = gotLines; talks = gotTalks;
+    lines = gotLines; talks = gotTalks; dayStars = gotStars;
     renderDay();
   } catch (err) {
     if (!onDay(key)) return;
@@ -3093,7 +3202,7 @@ async function runSearch(query) {
   document.querySelector("header").classList.add("plain");
   searching = true;
   reminding = false;
-  peopling = false;
+  peopling = starring = false;
   configuring = phoning = false;
   asking = false;
   $("ask").setAttribute("aria-pressed", "false");
@@ -3496,7 +3605,7 @@ async function watchJob() {
     if (showNext && !job.error) { day = showNext; showNext = null; }
     if (configuring) showSettings();
     try { days = await get("/api/days"); } catch { /* keep what we had */ }
-    if (!searching && !reminding && !peopling && !configuring && !phoning && !asking && !welcoming) openDay(day);
+    if (!searching && !reminding && !peopling && !configuring && !phoning && !asking && !welcoming && !starring) openDay(day);
   } else if (job.error && job.error !== toldError) {
     toldError = job.error;  // an old failure is shown once, not on every visit to Settings
     say(failure(job.error, job.advice), true);
@@ -3593,6 +3702,7 @@ async function showSettings() {
   phoning = false;
   reminding = false;
   peopling = false;
+  starring = false;
   searching = false;
   asking = false;
   $("ask").setAttribute("aria-pressed", "false");
@@ -3919,7 +4029,7 @@ function showAsk(question) {
   leaveWelcome();
   document.title = "Lifelog, ask";
   asking = true;
-  searching = false; reminding = false; peopling = false; configuring = phoning = false;
+  searching = false; reminding = false; peopling = false; configuring = phoning = false; starring = false;
   visit("#ask");
   for (const [id, on] of [["ask", true], ["remind", false], ["settings", false]]) $(id).setAttribute("aria-pressed", String(on));
   $("title").textContent = "Ask";
@@ -4102,6 +4212,8 @@ $("ask").addEventListener("click", () => { if (!asking) showAsk(); });
 
 for (const id of ["ask", "remind", "settings"]) $(id).prepend(icon(id === "remind" ? "reminders" : id, 16));
 $("who").prepend(icon("people", 16));
+$("marks").prepend(icon("star", 16));
+$("marks").addEventListener("click", () => { if (!starring) showStarred(); });
 $("life").prepend(icon("day", 16));
 $("who").addEventListener("click", () => { if (!peopling) showPeople(); });
 // Lifelog goes back to the day that was on show.
@@ -4176,6 +4288,7 @@ function quickDraw() {
     ["Latest day", dayName(latest), () => openDay(latest)],
     ["People", "", () => showPeople()],
     ["Reminders", "", () => showReminders()],
+    ["Starred", "", () => showStarred()],
     ["Ask", "", () => showAsk()],
     ["Phone", "", () => showPhone()],
     ["Settings", "", () => showSettings()],
@@ -4318,9 +4431,10 @@ $("search").addEventListener("keydown", (e) => {
 document.addEventListener("keydown", (e) => {
   const typing = e.target.matches("input, textarea");
   // Escape goes back to the day, but not out of a field with something typed in it (search aside).
-  if (e.key === "Escape" && (searching || reminding || peopling || configuring || phoning || asking) && (!typing || e.target.id === "search")) { openDay(day); return; }
+  if (e.key === "Escape" && (searching || reminding || peopling || configuring || phoning || asking || starring) && (!typing || e.target.id === "search")) { openDay(day); return; }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "/") { e.preventDefault(); openQuick(); }
+  else if (e.key === "s" && !e.repeat && !quick.open) { e.preventDefault(); showStarred(); }
   else if (e.shiftKey && track && e.key === "ArrowLeft") jumpTo(position() - 10);
   else if (e.shiftKey && track && e.key === "ArrowRight") jumpTo(position() + 10);
   else if (e.key === "ArrowLeft" && onDay(day)) step(-1);
@@ -4332,14 +4446,16 @@ document.addEventListener("keydown", (e) => {
 setInterval(async () => {
   countPhone();
   if (!watching) watchJob();  // the phone may have started something
-  if (searching || reminding || peopling || configuring || phoning || asking || welcoming || document.hidden || !day) return;
+  if (searching || reminding || peopling || configuring || phoning || asking || starring || welcoming || document.hidden || !day) return;
   const at = day;
   try {
     days = await get("/api/days");
-    const [fresh, freshTalks] = await Promise.all([get(`/api/day/${at}`), get(`/api/conversations/${at}`)]);
+    const [fresh, freshTalks, freshStars] = await loadDay(at);
     if (!onDay(at) || main.querySelector(".who input, input.retitle")) return;  // moved on, or a name or title is being typed
-    if (fresh.length !== lines.length || freshTalks.length !== talks.length) {
-      lines = fresh; talks = freshTalks; renderDay(); countReminders();
+    // A star can arrive before its words or after them, so either is a reason to draw again.
+    const seen = (stars) => JSON.stringify(stars.map((s) => [s.ts, s.line, s.lines.length]));
+    if (fresh.length !== lines.length || freshTalks.length !== talks.length || seen(freshStars) !== seen(dayStars)) {
+      lines = fresh; talks = freshTalks; dayStars = freshStars; renderDay(); countReminders();
     }
   } catch { /* the server is away; try again next time */ }
 }, 30000);
@@ -4350,8 +4466,8 @@ setInterval(async () => {
 let arriving = true;
 /* The rail marks the place on show. Asked once the view that is opening has said which it is. */
 function markPlace() {
-  const on = { life: !welcoming && !searching && !reminding && !peopling && !configuring && !phoning && !asking,
-    ask: asking, who: peopling, remind: reminding, phone: phoning, settings: configuring };
+  const on = { life: !welcoming && !searching && !reminding && !peopling && !configuring && !phoning && !asking && !starring,
+    ask: asking, marks: starring, who: peopling, remind: reminding, phone: phoning, settings: configuring };
   for (const [id, here] of Object.entries(on)) $(id).setAttribute("aria-pressed", String(Boolean(here)));
 }
 function visit(hash) {
@@ -4374,6 +4490,7 @@ window.addEventListener("hashchange", () => {
   else if (where === "settings") { if (id) settingsPane = id; showSettings(); }
   else if (where === "ask") showAsk();
   else if (where === "phone") showPhone();
+  else if (where === "starred") showStarred();
   else if (where === "welcome") showWelcome();
   arriving = false;
 });
@@ -4397,6 +4514,7 @@ window.addEventListener("hashchange", () => {
   if (hashDay === "settings") { if (hashId) settingsPane = hashId; showSettings(); }
   if (hashDay === "ask") showAsk();
   if (hashDay === "phone") showPhone();
+  if (hashDay === "starred") showStarred();
   showDemoBar();
   // An empty Lifelog that has never been set up starts with the guide.
   if (hashDay === "welcome" || (!days.length && !welcomed() && !hashDay)) showWelcome();
