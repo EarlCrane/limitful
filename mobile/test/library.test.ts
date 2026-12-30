@@ -68,7 +68,7 @@ test("archive reads offline, sends queued edits and isolates sessions", async ()
   const linked = archive(db, "https://example.com", "abc");
   const replies = [
     [{id:1, text:"Bring bread", status:"accepted"}], [{day:"2026-11-01", lines:1, talks:0}],
-    [{text:"Dentist"}], [], {}, [{id:1, text:"Bring bread", status:"done"}], [],
+    [{text:"Dentist"}], [], {recap:null}, [], {}, [{id:1, text:"Bring bread", status:"done"}], [],
   ];
   const fetch = vi.fn(async () => Response.json(replies.shift()));
   vi.stubGlobal("fetch",fetch);
@@ -81,6 +81,44 @@ test("archive reads offline, sends queued edits and isolates sessions", async ()
     await linked.refresh(() => true);
     expect(fetch).toHaveBeenCalledWith("https://example.com/api/reminders/1", expect.objectContaining({body:'{"status":"done"}'}));
     expect(await linked.days("")).toEqual([]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("every day is listed at once and loads when opened, then reads offline", async () => {
+  const { db } = await prepare(database());
+  const linked = archive(db, "https://example.com", "abc");
+  const all = Array.from({ length: 12 }, (_, i) => ({ day: `2026-11-${String(i + 1).padStart(2, "0")}`, lines: 1, talks: 0,
+    headline: i ? null : "Dentist" }));
+  let reachable = true;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (!reachable) throw new Error("offline");
+    return Response.json(url.endsWith("/api/days") ? all : url.includes("/api/day/") ? [{ text: url.slice(-10) }] : []);
+  }));
+  try {
+    const listed = vi.fn();
+    await linked.refresh(() => true, listed);
+    expect(listed).toHaveBeenCalled();
+    const days = await linked.days("");
+    expect(days.map(d => d.day)).toEqual(all.map(d => d.day).reverse());
+    expect(days.filter(d => !d.saved).map(d => d.day)).toEqual(["2026-11-02", "2026-11-01"]);
+    expect((await linked.days("dentist")).map(d => d.day)).toEqual(["2026-11-01"]);
+    expect((await linked.open("2026-11-01")).lines[0].text).toBe("2026-11-01");
+    reachable = false;
+    expect((await linked.open("2026-11-01")).lines[0].text).toBe("2026-11-01");
+    await expect(linked.open("2026-11-02")).rejects.toThrow();
+    expect((await linked.open("2030-01-01")).lines).toEqual([]);
+    expect((await linked.days("")).map(d => d.day)).not.toContain("2030-01-01");
+  } finally { vi.unstubAllGlobals(); }
+});
+
+test("a computer not yet heard from is out of reach, not empty", async () => {
+  const { db } = await prepare(database());
+  const linked = archive(db, "https://example.com", "abc");
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+  try {
+    expect(await linked.listing()).toBeNull();
+    await expect(linked.open("2026-11-01")).rejects.toThrow();
+    expect(await linked.search("dentist")).toEqual({ hits: [], saved: true });
   } finally { vi.unstubAllGlobals(); }
 });
 
@@ -142,4 +180,26 @@ test("local calendar counts full days, paginates clips and searches across midni
   expect((await library.clips("", 1, day))[0].start).toBe(next - 1);
   expect((await library.clips("", 5, day)).map(c => c.start)).toEqual([next - 1, day]);
   expect(await library.clips("sample", 5, day)).toHaveLength(4);
+});
+
+test("starred moments are saved with their day, and listed from saved days offline", async () => {
+  const { db } = await prepare(database());
+  const linked = archive(db, "https://example.com", "abc");
+  const stars = [{ id: 1, ts: 5, line: null, conversation: null, title: null, day: "2026-11-01", lines: [] }];
+  let reachable = true, knows = true;
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (!reachable) throw new Error("offline");
+    if (url.includes("/api/stars")) return knows ? Response.json(stars) : new Response("Not found", { status: 404 });
+    return Response.json(url.includes("/api/day/") ? [{ text: "a" }] : []);
+  }));
+  try {
+    expect((await linked.open("2026-11-01")).stars).toEqual(stars);
+    expect(await linked.starred()).toEqual({ stars, saved: false });
+    reachable = false;
+    expect(await linked.starred()).toEqual({ stars, saved: true });
+    reachable = true; knows = false; // a computer from before stars still has the day
+    await expect(linked.starred()).rejects.toThrow("Not found");
+    const day = await linked.open("2026-11-02");
+    expect([day.lines.length, day.stars]).toEqual([1, []]);
+  } finally { vi.unstubAllGlobals(); }
 });
