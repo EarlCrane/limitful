@@ -48,3 +48,20 @@ def device_status(oldest: int, newest: int, session: int = 7,
     storage = (vi(0x08, oldest) + vi(0x10, newest) + vi(0x18, session)
                + vi(0x20, free) + vi(0x28, total))
     return ld(0x22, ld(0x2A, ld(0x2A, storage)))
+
+
+# A mark as the pendant wrote one: fields 1:1, 2:1, 3:5, 4:2, 6:its time, 7:900.
+MARK = bytes.fromhex("080110011805200230c98fc3a0ac34388407")
+MARK_MS = 1_798_585_763_785
+
+
+def mark_page(at: int | None = MARK_MS, count: int = 5, clock: int | None = None,
+              uptime: int | None = None) -> bytes:
+    """A flash page holding one mark, timed `at` (None: without a time of its own)."""
+    if at == MARK_MS and count == 5:
+        body = MARK
+    else:
+        body = vi(0x08, 1) + vi(0x10, 1) + vi(0x18, count) + vi(0x20, 2) + (b"" if at is None else vi(0x30, at)) + vi(0x38, 900)
+    clock = clock if clock is not None else at or MARK_MS
+    uptime = clock % 100_000_000 if uptime is None else uptime
+    return vi(0x08, clock) + vi(0x10, uptime) + ld(0x1A, vi(0x08, 1) + ld(0x1A, body))
