@@ -32,6 +32,10 @@ appId: ai.limitful.app
 - swipe:
     start: 50%, 40%
     end: 50%, 90%
+- swipe:
+    start: 50%, 40%
+    end: 50%, 90%
+    duration: 2000
 - assertNotVisible: "Back to today"
 - tapOn: ".*Choose a day.*"
 - tapOn: "Back to today"
