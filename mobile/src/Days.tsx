@@ -14,6 +14,9 @@ export const conversations = (n: number) => `${n} conversation${n === 1 ? "" : "
 
 let opened = 0;
 const ios = Platform.OS === "ios";
+// A modal takes any touch nobody asks for, and then the sheet is not asked about its moves. The parts of
+// the sheet ask for themselves. Were the sheet to do it for them, Android would not scroll the list.
+const claim = { onStartShouldSetResponder: () => !ios };
 
 export function Days({ colours: c, days, current, today, choose, close, visible }: {
   colours: Colours; days: Day[]; current: number; today: number; visible: boolean; choose(day: number): void; close(): void;
@@ -56,8 +59,6 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
     <Animated.View onTouchStart={(e) => console.log("SWIPE touch", e.nativeEvent.pageX, e.nativeEvent.pageY)} onTouchMove={(e) => console.log("SWIPE touch moves", e.nativeEvent.pageY)}
       onTouchEnd={() => console.log("SWIPE touch ends")} onTouchCancel={() => console.log("SWIPE touch cancelled")} accessibilityViewIsModal {...(ios ? {} : pan.panHandlers)}
       style={{ flex: 1, backgroundColor: c.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, transform: [{ translateY: down }] }}>
-      {/* A modal takes any touch nobody asks for, and would keep it from the sheet. */}
-      <View onStartShouldSetResponder={() => !ios} style={{ flex: 1 }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={12} style={[ui.center, { paddingTop: 10, paddingBottom: 8 }]}>
         <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.off }} />
       </Pressable>
@@ -67,8 +68,9 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
         onScrollEndDrag={({ nativeEvent: { contentOffset, velocity } }) => { console.log("SWIPE list ends", contentOffset.y, velocity?.y);
           if (!ios && began.current <= 0 && contentOffset.y <= 0 && (velocity?.y ?? 0) > 0.5) close();
         }}
-        onContentSizeChange={(_, h) => console.log("SWIPE content", h)} onLayout={(e) => console.log("SWIPE list", e.nativeEvent.layout.height)} data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: pad }]}
-        ListHeaderComponent={<View style={{ borderBottomWidth: 1, borderBottomColor: c.line, paddingBottom: 14 }}>
+        onContentSizeChange={(_, h) => console.log("SWIPE content", h)} onLayout={(e) => console.log("SWIPE list", e.nativeEvent.layout.height)} data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: pad, flexGrow: 1 }]}
+        ListFooterComponent={<View {...claim} style={{ flex: 1 }} />} ListFooterComponentStyle={{ flexGrow: 1 }}
+        ListHeaderComponent={<View {...claim} style={{ borderBottomWidth: 1, borderBottomColor: c.line, paddingBottom: 14 }}>
           <View style={[ui.between, { paddingHorizontal: 20, paddingVertical: 4, marginBottom: 12 }]}>
             <Text accessibilityRole="header" style={[ui.title, { fontSize: 32, color: c.ink, flexShrink: 1 }]}>
               {new Date(shown).toLocaleDateString([], { month: "long", year: sameYear ? undefined : "numeric" })}
@@ -110,9 +112,8 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
           <Text style={[ui.small, { lineHeight: 20, color: c.muted }]}>{span(item.length)}</Text>
           <Feather name="chevron-right" size={19} color={c.accent} />
         </Pressable>} />
-      <View style={[ui.page, { paddingHorizontal: 20, paddingTop: 8, paddingBottom: insets.bottom + 12 }]}>
+      <View {...claim} style={[ui.page, { paddingHorizontal: 20, paddingTop: 8, paddingBottom: insets.bottom + 12 }]}>
         <Button look="quiet" label="Back to today" colours={c} onPress={() => choose(today)} />
-      </View>
       </View>
     </Animated.View>
   </View>;

@@ -94,6 +94,7 @@ appId: ai.limitful.app
     duration: 400
 - waitForAnimationToEnd:
     timeout: 3000
+- takeScreenshot: scrolled
 - assertVisible: "Stop here"
 - tapOn: "Back to today"
 - tapOn: ".*When a van breaks down.*"
