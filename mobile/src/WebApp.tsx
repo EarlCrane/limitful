@@ -70,7 +70,7 @@ export function WebApp({ saved, change, status, library, colours: c, now, close,
               { text: "Cancel", style: "cancel" }, { text: "Disconnect", style: "destructive", onPress: signOut }])} />
         </Card>
       </>}
-      <Text style={[ui.small, { color: c.muted, textAlign: "center" }]}>{linked && !reach && linkState !== "checking" && !lost ? `Tried ${saved.address}. The phone keeps working without it.` : "Your computer writes the summaries and answers."}</Text>
+      <Text style={[ui.small, { color: c.muted, textAlign: "center" }]}>{linked && !reach && linkState !== "checking" && !lost ? `Tried ${saved.address}. The phone keeps working without it.` : library.claude ? "Your computer writes the summaries. This phone answers questions." : "Your computer writes the summaries and answers."}</Text>
     </ScrollView>
   </View>;
 }

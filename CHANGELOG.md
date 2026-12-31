@@ -7,11 +7,18 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-31
 
+- **Ask has its own tab in the phone app**, with follow-up questions and earlier
+  chats, and says who is answering. With a Claude key on the phone, the phone
+  answers even if a computer is linked; before, it asked the computer first.
+  ([@andreibondarev])
+- Asking the computer from the phone no longer spins without end when the
+  computer is asleep or out of reach. The app says so and offers to try again,
+  and a question can be stopped. The app needs rebuilding. ([@andreibondarev])
 - Swipe the phone app's calendar down to close it. The app needs rebuilding.
   ([@andreibondarev])
 - **The phone app works on its own; the web app is optional.** With your own
   Claude key it writes titles, summaries, day recaps and suggested reminders,
-  and answers questions in Search, without a computer. Nothing is sent until
+  and answers questions in Ask, without a computer. Nothing is sent until
   you add a key. Conversations from the phone do not say who is speaking. The
   app needs rebuilding. ([@andreibondarev])
 - The phone app turns speech into text with a larger model than before (190 MB

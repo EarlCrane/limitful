@@ -1,7 +1,8 @@
 /** The web app on the computer: linking to it, and handing it pages. */
 
 import { type Computer, SignedOut, Unreachable } from "./engine";
-import { type FlashPage, encodePages } from "./pendant/protocol";
+import type { Said } from "./archive";
+import { type FlashPage, concat, encodePages } from "./pendant/protocol";
 
 const TIMEOUT_MS = 20_000;
 const FIRST_TRY_MS = 6_000; // while there is another address to try
@@ -33,11 +34,14 @@ export function readOffer(url: string | null | undefined): Offer | null {
   return offer.addresses.length && /^\d+$/.test(offer.code) ? offer : null;
 }
 
-async function call(url: string, init: RequestInit, wait = url.endsWith("/api/ask") ? 180_000 : TIMEOUT_MS): Promise<Response> {
+/** The reply, all of it: `fetch` answers as soon as one begins, and its body may then never come. */
+async function call(url: string, init: RequestInit, wait = TIMEOUT_MS): Promise<Pick<Response, "ok" | "status" | "text" | "json">> {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), wait);
   try {
-    return await fetch(url, { ...init, signal: stop.signal });
+    const reply = await fetch(url, { ...init, signal: stop.signal });
+    const body = await reply.text();
+    return { ok: reply.ok, status: reply.status, text: async () => body, json: async () => JSON.parse(body) };
   } catch (err) {
     throw new Unreachable(err instanceof Error ? err.message : String(err));
   } finally {
@@ -50,7 +54,7 @@ async function call(url: string, init: RequestInit, wait = url.endsWith("/api/as
  * can have one for this Wi-Fi and one that works from anywhere. Throws with words for the person.
  */
 export async function link(addresses: string[], code: string): Promise<{ address: string; token: string }> {
-  let reply: Response | null = null;
+  let reply: Awaited<ReturnType<typeof call>> | null = null;
   let address = "";
   for (const [at, each] of addresses.entries()) {
     address = each;
@@ -116,11 +120,75 @@ export function client(address: string, token: string) {
     });
     if (reply.status === 401) throw new SignedOut("Link the web app again under Settings.");
     if (!reply.ok) throw new Error((await reply.text()).slice(0, 180) || "Could not reach your archive.");
-    if (path === "/api/ask") {
-      const result = JSON.parse((await reply.text()).trim().split("\n").pop() || "{}");
-      if (!result.answer) throw new Error(result.error || "No answer received.");
-      return result;
-    }
     return reply.json();
   };
 }
+
+const REACH_MS = 10_000;
+/** Longer than a model thinks without a word, or takes to load. */
+const SILENCE_MS = 120_000;
+
+/**
+ * Have the computer answer a question, in a chat of its own if it has one. It says what it is doing as
+ * it goes, a line at a time, so silence means it is gone: fall asleep, or out of reach.
+ */
+export async function askComputer(address: string, token: string, question: string, { chat = null, step = () => {}, signal }: {
+  chat?: number | null; step?(what: string): void; signal?: AbortSignal;
+} = {}): Promise<{ answer: string; lines?: Record<string, Said>; chat: number | null }> {
+  const stop = new AbortController(), end = () => stop.abort();
+  signal?.addEventListener("abort", end);
+  if (signal?.aborted) end();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const wait = (ms: number) => { clearTimeout(timer); timer = setTimeout(end, ms); };
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  let there = false;
+  try {
+    // A computer that is asleep or elsewhere is found out in seconds, before it is given a question.
+    wait(REACH_MS);
+    step("Reaching your computer");
+    const first = await fetch(`${address}/api/status`, { headers, signal: stop.signal });
+    await first.text();
+    if (first.status === 401) throw new SignedOut("Your computer no longer knows this phone. Link the web app again.");
+    there = true;
+    wait(SILENCE_MS);
+    step("Your computer is on it");
+    const reply = await fetch(`${address}/api/ask`, { method: "POST", headers, body: JSON.stringify({ question, chat }), signal: stop.signal });
+    if (!reply.ok) throw new Refused((await reply.text()).slice(0, 180) || `Your computer answered with an error (${reply.status}).`);
+    let result: { answer?: string; error?: string; lines?: Record<string, Said>; chat?: number } = {};
+    const read = (line: string) => {
+      if (!line.trim()) return;
+      const item = JSON.parse(line);
+      if (item.step) step(item.step);
+      else if (typeof item.text === "string") step("Writing the answer");
+      else if (item.answer || item.error) result = item;
+    };
+    if (reply.body) {
+      const reader = reply.body.getReader();
+      let held = new Uint8Array(0);
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        wait(SILENCE_MS);
+        held = concat(held, value) as typeof held;
+        // Cut at the ends of lines, which are never in the middle of a letter.
+        for (let cut = held.indexOf(10); cut >= 0; cut = held.indexOf(10)) {
+          read(new TextDecoder().decode(held.subarray(0, cut)));
+          held = held.slice(cut + 1);
+        }
+      }
+      read(new TextDecoder().decode(held));
+    } else for (const line of (await reply.text()).split("\n")) read(line);
+    if (result.error) throw new Refused(result.error);
+    if (!result.answer) throw new Refused("Your computer stopped before it had an answer.");
+    return { answer: result.answer, lines: result.lines, chat: result.chat ?? null };
+  } catch (error) {
+    if (error instanceof SignedOut || error instanceof Refused) throw error;
+    throw new Unreachable(there ? "Your computer stopped answering. It may have gone to sleep."
+      : "Could not reach your computer. Check that it is awake, that Limitful is running on it, and that this phone is on the same network.");
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", end);
+  }
+}
+/** The computer was reached, and said why there is no answer. */
+class Refused extends Error {}

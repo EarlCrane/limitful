@@ -121,7 +121,7 @@ export function Conversation({ at, library, playback, colours: c, now, close }: 
     library.redraw();
   };
   const erase = () => Alert.alert("Delete this audio?",
-    "The audio, this phone’s own transcript, and the summary and reminders made from it are removed and not downloaded again, and the pendant may clear its copy. This may be your only copy. What the web app has stays there.", [
+    "The audio, this phone’s own transcript, and the summary, reminders and Ask answers made from it are removed and not downloaded again, and the pendant may clear its copy. This may be your only copy. What the web app has stays there.", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => {
         if (mine) playback.close();

@@ -3,8 +3,8 @@
 import { Paths } from "expo-file-system";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, AppState } from "react-native";
-import { type Answer, archive, type Reminder } from "./archive";
-import { ask } from "./ask";
+import { archive, type Reminder } from "./archive";
+import { type Asked, answerIn, type By } from "./chats";
 import type { Status } from "./engine";
 import type { Task } from "./library";
 import { installed, modelSize } from "./media";
@@ -97,17 +97,12 @@ export function useLibrary(saved: Saved, change: (next: Saved) => void, status: 
     },
     /** Turn speech into text, in the way last chosen, which is on this phone to begin with. */
     startSpeech: () => { if (on) retry(); else change({ ...saved, speech: true, hears: saved.deepgramKey ? saved.hears : "phone" }); },
-    /** The computer answers where it can: it knows who was speaking. This phone does otherwise, if it has a key. */
-    async ask(question: string, step: (what: string) => void): Promise<Answer> {
-      if (linked) {
-        try {
-          return await linked.ask(question);
-        } catch (error) {
-          if (!claude) throw error;
-        }
-      }
-      if (!local || !claude) throw new Error("Add a Claude key in Settings to ask questions.");
-      return ask(local, linked, claude, question, step);
+    /** Who answers questions: this phone where it can, so that no computer is needed. */
+    answers: (claude ? "phone" : linked ? "computer" : null) as By | null,
+    /** Ask in a chat, or in a new one, and keep the answer. Gives the chat's number. */
+    async ask(asked: Asked): Promise<number> {
+      if (!local) throw new Error("Still opening your recordings. Try again.");
+      return answerIn(local, linked, claude, asked);
     },
     /** Have one conversation written up now, however old it is. */
     async write(talk: Talk) {

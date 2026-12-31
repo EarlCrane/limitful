@@ -146,6 +146,8 @@ export function monthName(month: string): string {
   return new Date(year, number - 1, 1).toLocaleDateString([], { month: "long", year: "numeric" });
 }
 
-/** The computer's answer as plain text: without the marks for bold and lists, or the names of its sources, such as [L12]. */
-export const plain = (answer: string) => answer.replace(/\s*\[L?\d+(?:\s*[,;–-]\s*L?\d+)*\]/g, "").replace(/\*\*(.+?)\*\*/g, "$1")
+/** An answer without the names of its sources, such as [L12]. */
+export const unsourced = (answer: string) => answer.replace(/\s*\[L?\d+(?:\s*[,;–-]\s*L?\d+)*\]/g, "");
+/** An answer as plain text: without the marks for bold and lists, or the names of its sources, such as [L12]. */
+export const plain = (answer: string) => unsourced(answer).replace(/\*\*(.+?)\*\*/g, "$1")
   .replace(/^#+\s*/gm, "").replace(/^[ \t]*[-*]\s+/gm, "• ").trim();

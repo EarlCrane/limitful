@@ -3,7 +3,7 @@ import type { SQLiteDatabase } from "expo-sqlite";
 import { pageId } from "./engine";
 import type { FlashPage } from "./pendant/protocol";
 import { fromBase64, toHex } from "./pendant/bytes";
-import { client } from "./server";
+import { askComputer, client } from "./server";
 
 type Batch = { after: number; pages: { index: number; session: number; data: string; hash: string }[] };
 type Day = { day: string; lines: number; talks: number; headline: string | null };
@@ -122,6 +122,8 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
       await request("/api/conversations/" + id, { title });
       await db.runAsync("UPDATE archive SET signature='' WHERE owner=? AND day=?", owner, day);
     },
-    ask: (question: string) => request<Answer>("/api/ask", { question }),
+    /** Whose chats the computer's numbers for them belong to. */
+    owner,
+    ask: (question: string, how?: Parameters<typeof askComputer>[3]): Promise<Answer & { chat: number | null }> => askComputer(address, token, question, how),
   };
 }
