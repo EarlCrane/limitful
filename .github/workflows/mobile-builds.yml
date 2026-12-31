@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: phone-app-builds-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # on main, let it finish and keep its build
 
 jobs:
   android:
@@ -107,14 +107,6 @@ jobs:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v4
-      - name: Start the simulator, which takes minutes to settle, while the rest gets ready
-        run: |
-          phone=$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
-          found = [d for each in json.load(sys.stdin)['devices'].values() for d in each if d['name'].startswith('iPhone')]
-          print(sorted(found, key=lambda d: 'Pro Max' not in d['name'])[0]['udid'])")
-          echo "phone=$phone" >> "$GITHUB_ENV"
-          xcrun simctl boot $phone
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -153,7 +145,12 @@ jobs:
         run: |
           curl -fsSL https://get.maestro.mobile.dev | bash
           export PATH="$HOME/.maestro/bin:$PATH"
-          xcrun simctl bootstatus $phone
+          # Not started any earlier: settling in, it makes everything beside it several times slower.
+          phone=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          found = [d for each in json.load(sys.stdin)['devices'].values() for d in each if d['name'].startswith('iPhone')]
+          print(sorted(found, key=lambda d: 'Pro Max' not in d['name'])[0]['udid'])")
+          xcrun simctl boot $phone && xcrun simctl bootstatus $phone
           xcrun simctl install $phone build/Build/Products/Release-iphonesimulator/Limitful.app
           mkdir -p pictures && cd pictures
           maestro --device $phone test --debug-output debug ../.maestro/walk.yaml || {
