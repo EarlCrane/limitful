@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { archive } from "../src/archive";
-import { unpack, wav } from "../src/audio";
+import { unpack, wavHeader } from "../src/audio";
 import { Engine, pageId } from "../src/engine";
 import { prepare } from "../src/queue";
 import { database, sample, time } from "./db";
@@ -12,10 +12,10 @@ test("Opus wrappers and 16 kHz mono WAV lengths", () => {
   const data = sample(1).data;
   expect(unpack(data)).toMatchObject({ duration: 20, timestamp: time + 20, uptime: 1 });
   expect(unpack(data.slice(0,-1)).packets).toHaveLength(0);
-  const bytes = wav([new Uint8Array(640)]);
-  expect(bytes.byteLength).toBe(684);
+  const bytes = wavHeader(640);
+  expect(bytes.byteLength).toBe(44);
   expect(new DataView(bytes.buffer).getUint32(40, true)).toBe(640);
-  expect(() => wav([])).toThrow();
+  expect(new DataView(bytes.buffer).getUint32(4, true)).toBe(676);
 });
 
 test("legacy receipts, migration, retries and uploads preserve one playable copy", async () => {
@@ -30,14 +30,14 @@ test("legacy receipts, migration, retries and uploads preserve one playable copy
   await q.markUploaded([pageId(a)]);
   expect(await q.waiting()).toBe(0);
   const { library } = await prepare(db);
-  const clips = await library.clips("", 100);
+  const clips = await library.withWords([""], 100);
   expect(clips).toHaveLength(1);
   expect(clips[0].duration).toBe(40);
   expect(await library.audio(clips[0].id)).toEqual([{data:a.data}, {data:b.data}]);
   await library.transcribed(clips[0], "Fresh bread");
-  expect(await library.clips("BREAD", 10)).toHaveLength(1);
+  expect(await library.withWords(["bread"])).toHaveLength(1);
   await q.save([sample(3), sample(4, time + 9000)]);
-  expect(await library.clips("", 10)).toHaveLength(3);
+  expect(await library.withWords([""], 10)).toHaveLength(3);
 });
 
 test.each(["phone","computer"] as const)("unlinked phone honors %s release policy", async freeWhen => {
@@ -111,7 +111,7 @@ test("removing a clip also removes queued bytes and prevents reimport", async ()
   await q.restore([sample(1)]);
   expect(await q.waiting()).toBe(0);
   expect(await q.library.audio(1)).toEqual([]);
-  expect(await q.library.clips("", 1)).toEqual([]);
+  expect(await q.library.withWords([""], 1)).toEqual([]);
 });
 
 test("a restart after upload still asks the computer to process its pages", async () => {
@@ -129,7 +129,7 @@ test("a restart after upload still asks the computer to process its pages", asyn
   expect(await queue.needsFinish!()).toBe(false);
 });
 
-test("local calendar counts full days, paginates clips and searches across midnight", async () => {
+test("local calendar counts conversations by day and searches across midnight", async () => {
   const { library, db } = await prepare(database());
   const day = new Date(2026, 2, 8).getTime();
   const next = new Date(2026, 2, 9).getTime();
@@ -139,16 +139,18 @@ test("local calendar counts full days, paginates clips and searches across midni
   const dates = await library.dates();
   expect(dates.map(d => d.total)).toEqual([1, 2, 1]);
   expect(dates[1].duration).toBe(10000);
-  expect((await library.clips("", 1, day))[0].start).toBe(next - 1);
-  expect((await library.clips("", 5, day)).map(c => c.start)).toEqual([next - 1, day]);
-  expect(await library.clips("sample", 5, day)).toHaveLength(4);
+  expect((await library.day(day)).map(c => c.start)).toEqual([day, next - 1]);
+  expect(await library.withWords(["sample", "nothing"])).toHaveLength(4);
+  // Recordings a moment apart are one conversation; the day still counts all of their length.
+  await db.runAsync("INSERT INTO clips(start,duration) VALUES (?,5000)", day + 5000);
+  expect((await library.dates())[1]).toMatchObject({ total: 2, duration: 15000 });
 });
 
 test("the pendant, the computer and the person can all save at once", async () => {
   const q = await prepare(database());
   const pages = [0, 1, 2, 3].map(i => sample(i, time + i * 600000));
   await Promise.all([q.save(pages.slice(0, 2)), q.restore(pages.slice(2)), q.library.add("Call Ana"), q.note("Sync")]);
-  expect(await q.library.clips("", 10)).toHaveLength(4);
+  expect(await q.library.withWords([""], 10)).toHaveLength(4);
   expect(await q.library.tasks()).toHaveLength(1);
   expect(await q.notes(10)).toHaveLength(1);
 });
@@ -159,4 +161,40 @@ test("a save that fails does not hold up the next one", async () => {
   const [failed, added] = await Promise.allSettled([q.save([sample(0)]), q.library.add("Call Ana")]);
   expect(failed.status).toBe("rejected");
   expect(added.status).toBe("fulfilled");
+});
+
+test("reminders from the first version are kept, and new ones say when they were made and done", async () => {
+  const db = database();
+  await db.execAsync("CREATE TABLE tasks (id INTEGER PRIMARY KEY, text TEXT NOT NULL, done INTEGER DEFAULT 0)");
+  await db.runAsync("INSERT INTO tasks(text) VALUES ('Old one')");
+  await prepare(db);
+  const { library } = await prepare(db);
+  await library.add("New one");
+  expect(await library.tasks()).toMatchObject([{ text: "New one", made_ms: expect.any(Number), done_ms: null }, { text: "Old one", made_ms: null }]);
+  await library.toggle(1);
+  expect((await library.tasks())[1]).toMatchObject({ done: 1, done_ms: expect.any(Number) });
+  await library.toggle(1);
+  expect((await library.tasks())[1]).toMatchObject({ done: 0, done_ms: null });
+});
+
+test("deleting a recording takes its marks and waveform, and nothing else's", async () => {
+  const q = await prepare(database());
+  await q.save([sample(1), sample(2, time + 900000)]);
+  const [late, early] = await q.library.withWords([""]);
+  await q.library.mark(early.start + 5);
+  await q.library.mark(late.start + 5);
+  await q.library.keepPeaks(early.id, [0.123, 1]);
+  expect(await q.library.peaks(early.id)).toEqual([0.12, 1]);
+  await q.library.erase(early.id);
+  expect(await q.library.peaks(early.id)).toBeNull();
+  expect((await q.library.marks(0, Number.MAX_SAFE_INTEGER)).map((mark) => mark.at)).toEqual([late.start + 5]);
+});
+
+test("audio from a pause that had to wait is not kept, and never comes back", async () => {
+  const q = await prepare(database());
+  await q.skip([pageId(sample(1))]);
+  await q.save([sample(1), sample(2)]);
+  await q.restore([sample(1)]);
+  expect(await q.uploaded([pageId(sample(1)), pageId(sample(2))])).toEqual([true, false]);
+  expect(await q.waiting()).toBe(1);
 });

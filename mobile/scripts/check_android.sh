@@ -11,6 +11,18 @@ mkdir -p "$2"; out=$(cd "$2" && pwd)
 flows=$(cd "$(dirname "$0")/../.maestro" && pwd)
 app=ai.limitful.app
 
+# When something fails, say in the log what was on the screen and what went wrong in the app.
+explain() {
+  local failed=$?
+  [ $failed = 0 ] && return
+  set +e
+  adb exec-out screencap -p > "$out/failed.png"
+  adb shell uiautomator dump /sdcard/screen.xml && adb shell cat /sdcard/screen.xml | grep -oE '(text|content-desc|package)="[^"]+"' | uniq
+  adb logcat -d | grep -E "FATAL|ANR in|ReactNativeJS|AndroidRuntime|lowmemorykiller.*limitful" | tail -40
+  exit $failed
+}
+trap explain EXIT
+
 adb root; adb wait-for-device
 adb install -r "$apk"
 cd "$out"

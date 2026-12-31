@@ -117,6 +117,13 @@
    "call": "stopRecording",
    "args": [],
    "hex": "080710001801220a920100f2010408081000"
+  },
+  {
+   "call": "setLedBrightness",
+   "args": [
+    40
+   ],
+   "hex": "080810001801220cd201020828f2010408091000"
   }
  ],
  "pages": [

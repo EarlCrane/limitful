@@ -161,7 +161,11 @@ export class MemoryQueue implements Queue {
     for (const id of ids) this.rows.get(id)!.uploaded = true;
   }
   async uploaded(ids: string[]) {
-    return ids.map((id) => this.rows.get(id)?.uploaded ?? false);
+    return ids.map((id) => this.skipped.has(id) || (this.rows.get(id)?.uploaded ?? false));
+  }
+  skipped = new Set<string>();
+  async skip(ids: string[]) {
+    for (const id of ids) this.skipped.add(id);
   }
   async waiting() {
     return [...this.rows.values()].filter((row) => !row.uploaded).length;

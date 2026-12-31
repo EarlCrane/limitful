@@ -362,7 +362,7 @@ records to the web app whenever it can reach it. Link the two once:
    opens and shows the computer's address.
 3. Choose **Link and sync**.
 
-Without the camera: in the phone app open **Settings → Link the web app** and
+Without the camera: in the phone app open **Settings → Web app** and
 type the address and the eight digits shown beside the QR code.
 
 **Another browser**, on a tablet or a second computer, is linked the same way:
@@ -427,60 +427,71 @@ recordings before relying on it.
 - **The pendant talks to one device.** While it is paired with a computer or
   another phone, it refuses this one. Make it forget first, with a USB cable
   (see [Moving a pendant](pendant.md#moving-a-pendant-to-your-phone-without-erasing-it)).
-  Then open the app near the pendant and accept the pairing request.
-- **Choose where audio stays.** With **Set up on this phone**, the pendant
-  can clear its copy once the phone has saved it. Deleting the app or losing
-  the phone could lose everything. **Keep audio on the pendant too** waits
-  for the web app to receive the audio. Without it, the pendant can fill up.
-  Change this later under Settings.
-- **Browse recordings.** Lifelog opens on the latest day with recordings.
-  A dot under a date marks a day with audio. Tap the date heading to browse
-  older days. Search covers names and transcripts across all days.
-- **Listen and read.** The phone stores short recordings of up to about
-  two minutes each. Tap the play button to listen or the recording to read
-  its transcript. Tap the waveform to jump to a moment, or the title to
-  rename the recording. **Enable offline transcription**
-  downloads Whisper Tiny (78 MB) from Hugging Face and checks the file.
-  Transcription runs locally while the app is open. The phone stores its
-  own reminders and names.
-- **Share and export.** Share a recording's audio or transcript from its own
-  screen. **Settings → Export recordings** makes a zip for each month, with
+  Then choose **Connect my pendant**, **Pair**, and accept when the phone asks.
+- **Choose where audio stays.** With **Phone and web app**, the pendant holds
+  its copy until your computer has one too. Until you link the web app nothing
+  is cleared, so the pendant can fill up. With **Phone only** it clears its copy
+  once the phone has saved it, and losing the phone or deleting the app loses
+  everything. Change this later under **Settings → When the pendant clears audio**.
+- **Is it connected?** The bar above the tabs says so on every main page. A green
+  light and **Connected** mean the phone holds a connection right now. If not, the
+  whole bar turns gold, says **Not connected** and offers **Connect**. The ring
+  is the battery. Tap the bar for the pendant's own page: battery, room left,
+  what is still to copy, its light, **Mark this**, **Pause** and **Sync now**.
+- **Pause** stops the pendant itself, as holding its button for two seconds
+  does. The app says Paused only once the pendant confirms it. Choose under
+  **Resume by itself** when it starts again: that happens on time while the app
+  is running and the pendant is in reach; if the phone has put the app to
+  sleep, a notification asks you to open it.
+- **Pausing while it is out of reach.** The pendant goes on recording until it
+  reconnects. The app then pauses it and deletes what it recorded in between
+  from the phone, without sending that to the computer. If it stays away for
+  more than 12 hours the request is dropped and the audio is kept.
+- **Not tried with a real pendant yet:** the app's Pause and Resume, the timed
+  pause and the light. The commands to stop and start recording were tried on one
+  pendant (firmware 1.1.20) from a computer; the app has so far only been run
+  against a simulated one.
+- **Read the day.** Lifelog lists the day's conversations, newest first, under a
+  chart of when they were. Five minutes of silence ends a conversation. Tap the
+  day's name for a calendar.
+- **Listen and read.** Open a conversation to read it and play it. Tap a line to
+  hear it from there, or the waveform to jump. **Turn speech into text**
+  downloads Whisper Tiny (78 MB) from Hugging Face, checks the file, and works
+  on the phone while the app is open. Rename a conversation, or delete
+  its audio, under the three dots. Sound carries on with the screen locked.
+- **Mark a moment**, from the pendant's page as it happens or while listening
+  back. Marks show in the Lifelog and beside the line. They stay on this phone.
+- **Search** looks through names and transcripts on the phone as you type. With
+  the web app linked, **Ask your computer** answers a question and links to the
+  moments it used.
+- **Reminders** holds the ones you add and, with the web app linked, the ones
+  it heard. Tap where one came from to hear it.
+- **Share and export.** Share a conversation's audio or transcript from its own
+  page. **Settings → Export** makes a zip for each month, with
   the pendant's own audio, a transcript for each day and your reminders. Do
   this now and then if the phone holds your only copy.
-- **Erase everything on this phone**, under Settings, removes recordings,
+- **Erase this phone**, under Settings, removes recordings,
   transcripts, reminders, the speech model and the link to the web app.
   Copies on the pendant and computer stay.
-- **Listen with the screen locked.** The lock screen shows the recording and
-  its controls.
-- **No pendant yet?** Choose **Look around with sample recordings** on the
-  first screen. **Settings → Set up my pendant** removes them.
-- **Link the web app** under Settings, or with the camera (see
+- **No pendant yet?** Choose **Try it with sample recordings** on the
+  first screen. **Set up** in the bar removes them.
+- **Link the web app** under **Settings → Web app**, or with the camera (see
   [Linking your phone](#linking-your-phone)). This sends everything waiting,
   and from then on the pendant keeps its copy until the computer has
   received it. What was sent also stays on the phone. The computer
-  applies its own transcription and summary settings.
-- **Archive** saves the web app's transcripts, summaries and reminders for offline
-  reading. Check off one of its reminders offline and the change is sent
-  later, as long as the phone stays linked. Renaming its conversations and using Ask need
-  a connection. Ask uses the model chosen on the computer. The whole web app
-  opens from Archive too.
+  applies its own transcription and summary settings, and its titles,
+  summaries, names and reminders are saved on the phone for offline reading.
+  Check off a reminder offline and the change is sent
+  later, as long as the phone stays linked. Renaming the computer's
+  conversations and asking it questions need a connection.
 - **Older audio.** Linking also downloads earlier dated pendant audio
   in batches while the app is open and more than 1 GiB is free. Turn this
-  off under Settings. Imported files remain on the computer.
-- **Separate copies.** Unlinking keeps the phone's recordings. A deletion
-  on the computer does not erase the phone's copies. Delete a local
-  recording from its playback screen to stop future downloads of the same
-  audio. Delete the computer's copies separately. A transfer already underway can
+  off on the Web app page. Imported files remain on the computer.
+- **Separate copies.** Disconnecting keeps the phone's recordings. A deletion
+  on the computer does not erase the phone's copies. Deleting a conversation's
+  audio on the phone also stops it being downloaded again.
+  Delete the computer's copies separately. A transfer already underway can
   still finish.
-- Tap the pendant status beside the Limitful logo or open **Settings**
-  to check battery, space left and pending uploads, or choose **Sync now**.
-- **Pause recording**, in the same place, stops the pendant itself, as holding
-  its button for two seconds does. **Resume recording**, or the button, starts
-  it again. The pendant has to be in reach. The app shows Paused only once the
-  pendant confirms it, and stops showing it if the pendant is turned back on
-  by hand, though it can take a sync to find out. The commands were tried on
-  one pendant (firmware 1.1.20) from a computer; the app's buttons have so far
-  only been run against a simulated one.
 - **Tell me when syncing stops** sends a notification if nothing has come from
   the pendant for four hours, or it has under four hours of room left. One
   that would come between 10 at night and 8 in the morning waits until 8:30.
@@ -490,7 +501,7 @@ recordings before relying on it.
   minutes. The phone has been seen to start the app this way, but how often
   it syncs over a day with the phone locked has not been measured. Swiping
   the app away in the app switcher stops it until you open it again. Open
-  **Settings → Show sync history** to see when it last synced and why.
+  **Settings → Sync history** to see when it last synced and why.
 - **Syncing with the app off screen (Android).** The app stays connected and
   shows a notification while it does. Turn it off with **Sync in the
   background**. Some makers' phones stop apps anyway: if syncing halts, set
@@ -500,6 +511,20 @@ recordings before relying on it.
   tells the phone whenever it hears something. It still records to its own
   storage. What this costs the pendant's battery has not been measured.
 - A newly installed app starts unlinked, even if an earlier install was linked.
+
+### When the pendant does not connect
+
+1. Bring it within a metre or two of the phone and check it has charge.
+2. Check that Bluetooth is on, and that Limitful may use it in the phone's
+   settings.
+3. Tap **Connect** in the gold bar.
+4. If it has been paired with a computer or another phone since, it refuses
+   this one until it [forgets the other](pendant.md#moving-a-pendant-to-your-phone-without-erasing-it).
+   Do not hold its button to pair: that erases what is on it.
+5. **Settings → Sync history** shows what the app last tried and why it stopped.
+
+The pendant goes on recording while it is away, unless it was paused, and its
+audio is copied when it reconnects.
 
 ## Using it from other apps (MCP)
 

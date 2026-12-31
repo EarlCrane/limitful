@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { Engine, type FreeWhen } from "../src/engine";
+import { type Control, Engine, type FreeWhen, NO_CONTROL } from "../src/engine";
 import { Pendant } from "../src/pendant/sync";
 import { FakeComputer, FakePendant, FakeRadio, MemoryQueue, page } from "./fake";
 
@@ -258,10 +258,10 @@ test("a pendant that is away or does not obey is never shown as paused", async (
   const { pendant, radio, engine } = setup();
   radio.near = false;
   await engine.setRecording(false);
-  expect(engine.status).toMatchObject({ pausedMs: null, changing: null, pauseProblem: "The pendant is out of reach, so it was not paused." });
-
+  expect(engine.status).toMatchObject({ pausedMs: null, changing: null, wish: "pause", connected: false, pauseProblem: null });
+  await engine.cancel(); // taken back before the pendant ever heard of it
   radio.near = true;
-  await engine.cycle(); // the pause that failed is not carried out later, behind the person's back
+  await engine.cycle();
   expect(told(pendant)).toEqual([]);
 
   pendant.deaf = true;
@@ -314,10 +314,129 @@ test("a pause outlives the app being closed, and is kept only while it lasts", a
   const kept: (number | null)[] = [];
   const engine = new Engine({
     radio: new FakeRadio(pendant), queue: new MemoryQueue(), freeWhen: () => "computer", sync: fast, scanMs: 10, settleMs: 1,
-    pausedMs: 1_800_000_000_000, onPaused: (ms) => kept.push(ms),
+    control: { ...NO_CONTROL, pausedMs: 1_800_000_000_000 }, onControl: ({ pausedMs }) => kept.push(pausedMs),
   });
   await engine.cycle();
   expect(engine.status.pausedMs).toBe(1_800_000_000_000);
   await engine.setRecording(true);
-  expect(kept).toEqual([null]);
+  expect(kept.at(-1)).toBeNull();
+});
+
+test("a pause that had to wait is made when the pendant is back, and what it recorded meanwhile is deleted", async () => {
+  const { pendant, radio, queue, computer, engine, tick } = setup("computer", range(100, 139));
+  tick(120 * 1450 + 500); // page 120 is being recorded now
+  radio.near = false;
+  await engine.setRecording(false);
+  expect(engine.status.wish).toBe("pause");
+  tick(60_000);
+  radio.near = true;
+  await engine.cycle();
+  expect(pendant.idle).toBe(true);
+  expect(engine.status).toMatchObject({ wish: null, pauseProblem: null });
+  expect(engine.status.pausedMs).not.toBeNull();
+  // Recorded before the pause: kept and sent. After it: on neither, and gone from the pendant.
+  expect(computer.has).toEqual(range(100, 120));
+  expect([...queue.rows.values()].map((row) => row.page.index)).toEqual(range(100, 120));
+  expect(pendant.pages).toEqual([]);
+});
+
+test("a pause that waited most of a day is dropped, and nothing is deleted", async () => {
+  const { pendant, radio, computer, engine, tick } = setup();
+  tick(100 * 1450);
+  radio.near = false;
+  await engine.setRecording(false);
+  tick(13 * 3_600_000);
+  radio.near = true;
+  await engine.cycle();
+  expect(pendant.idle).toBe(false);
+  expect(engine.status).toMatchObject({ wish: null, pausedMs: null });
+  expect(engine.status.pauseProblem).toMatch(/is kept/);
+  expect(computer.has).toEqual(range(100, 139));
+});
+
+test("a pause ends by itself at the first sync after its time", async () => {
+  const { pendant, engine, tick } = setup();
+  tick(LATER);
+  await engine.setRecording(false);
+  engine.setResumeAt(1_800_000_000_000 + LATER + 3_600_000);
+  tick(3_000_000);
+  await engine.cycle();
+  expect(pendant.idle).toBe(true);
+  tick(700_000);
+  await engine.cycle();
+  expect(pendant.idle).toBe(false);
+  expect(engine.status).toMatchObject({ pausedMs: null, resumeAtMs: null });
+});
+
+test("a timed pause that went by out of reach leaves the pendant recording, without the paused stretch", async () => {
+  const { pendant, radio, computer, engine, tick } = setup("computer", range(100, 139));
+  tick(110 * 1450);
+  radio.near = false;
+  const paused = engine.setRecording(false);
+  engine.setResumeAt(1_800_000_000_000 + 130 * 1450);
+  await paused;
+  tick(3_600_000);
+  radio.near = true;
+  await engine.cycle();
+  expect(told(pendant)).toEqual([]);
+  expect(engine.status).toMatchObject({ wish: null, pausedMs: null, resumeAtMs: null });
+  expect(computer.has).toEqual([...range(100, 109), ...range(130, 139)]);
+});
+
+test("what is to be left out is remembered until the pendant has given up all it had", async () => {
+  const { pendant, radio, engine, tick } = setup();
+  const kept: Control[] = [];
+  const again = new Engine({ ...(engine as any).options, onControl: (control: Control) => kept.push(control) });
+  tick(110 * 1450);
+  radio.near = false;
+  await again.setRecording(false);
+  tick(60_000);
+  radio.near = true;
+  pendant.dropAfter = 5;
+  await again.cycle();
+  expect(kept.at(-1)!.skips).toHaveLength(1);
+  pendant.again();
+  await again.cycle();
+  expect(kept.at(-1)!.skips).toHaveLength(0);
+});
+
+test("whether the pendant is connected is known at every moment", async () => {
+  const { pendant, radio, engine } = setup();
+  radio.holds = true;
+  expect(engine.status).toMatchObject({ connected: false, tried: false });
+  await engine.cycle();
+  expect(engine.status).toMatchObject({ connected: true, tried: true });
+  engine.dropped(); // a warning that turned out to be about an earlier connection
+  expect(engine.status.connected).toBe(true);
+  pendant.up = false;
+  engine.dropped();
+  expect(engine.status.connected).toBe(false);
+  radio.near = false;
+  await engine.cycle();
+  expect(engine.status).toMatchObject({ connected: false, pendant: "away" });
+});
+
+test("a pause just made can be taken back, and the light is set while connected", async () => {
+  const { pendant, radio, engine, tick } = setup();
+  radio.holds = true;
+  tick(LATER);
+  await expect(engine.light(40)).rejects.toThrow("not connected");
+  await engine.cycle();
+  await engine.light(40);
+  expect(pendant.commands.at(-1)).toEqual([26, 40]);
+  const pausing = engine.setRecording(false);
+  await engine.cancel();
+  await pausing;
+  expect(pendant.idle).toBe(false);
+  expect(engine.status).toMatchObject({ pausedMs: null, changing: null });
+});
+
+test("pairing connects and copies nothing", async () => {
+  const { pendant, radio, queue, engine } = setup();
+  radio.holds = true;
+  await engine.meet();
+  expect(pendant.clockMs).not.toBeNull();
+  expect(queue.rows.size).toBe(0);
+  radio.near = false;
+  await expect(engine.meet()).rejects.toThrow("out of reach");
 });

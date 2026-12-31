@@ -133,6 +133,13 @@ export async function prepare(raw: SQLite.SQLiteDatabase) {
       return ids.map((id) => sent.has(id));
     },
 
+    async skip(ids) {
+      for (let i = 0; i < ids.length; i += 400) {
+        const some = ids.slice(i, i + 400);
+        await db.runAsync(`INSERT OR IGNORE INTO removed VALUES ${some.map(() => "(?)").join(",")}`, ...some);
+      }
+    },
+
     async waiting() {
       const row = await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM pages WHERE uploaded_ms IS NULL");
       return row?.n ?? 0;

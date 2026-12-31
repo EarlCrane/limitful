@@ -3,8 +3,9 @@ import { File, Paths } from "expo-file-system";
 import { opusDecode, opusStart, opusStop } from "expo-opus";
 import { AppState } from "react-native";
 import { initWhisper } from "whisper.rn/index";
-import { envelope, unpack, wav } from "./audio";
+import { envelope, unpack, wavHeader } from "./audio";
 import { toHex } from "./pendant/bytes";
+import { concat } from "./pendant/protocol";
 import { openQueue } from "./queue";
 
 const model = () => new File(Paths.document, "whisper-tiny.bin");
@@ -40,8 +41,10 @@ export async function install() {
   }
 }
 
-export async function renderAudio(id: number, purpose: "play" | "speech" | "share", peaks?: (values: number[]) => void) {
-  const pages = await (await openQueue()).library.audio(id);
+/** A recording as sound: 16 kHz, mono, 16 bits. Its shape is kept the first time, to be drawn later. */
+async function decode(id: number): Promise<Uint8Array[]> {
+  const { library } = await openQueue();
+  const pages = await library.audio(id);
   const pcm: Uint8Array[] = [];
   let good = 0;
   // The decoder has one state. Never interleave two clips.
@@ -59,10 +62,40 @@ export async function renderAudio(id: number, purpose: "play" | "speech" | "shar
     opusStop();
   }
   if (!good) throw new Error("The audio in this recording could not be read.");
-  peaks?.(envelope(pcm, 64));
-  const file = new File(Paths.cache, purpose + "-" + id + ".wav");
+  return pcm;
+}
+
+/** The shape of a recording's sound. The last one made can still grow, so `whole` says whether to keep it. */
+export async function measure(id: number, whole: boolean): Promise<number[]> {
+  const { library } = await openQueue();
+  const known = await library.peaks(id);
+  if (known) return known;
+  const peaks = envelope(await decode(id), 64);
+  if (whole) await library.keepPeaks(id, peaks);
+  return peaks;
+}
+
+/** One file of these recordings, one after another. */
+export async function renderAudio(ids: number[], purpose: "play" | "speech" | "share") {
+  const file = new File(Paths.cache, purpose + "-" + ids[0] + ".wav");
   file.create({ overwrite: true });
-  await file.write(wav(pcm));
+  const handle = file.open();
+  try {
+    let size = 0;
+    await handle.writeBytes(wavHeader(0)); // the length is not known yet
+    for (const id of ids) {
+      const sound = concat(...await decode(id));
+      size += sound.length;
+      await handle.writeBytes(sound);
+    }
+    handle.offset = 0;
+    await handle.writeBytes(wavHeader(size));
+  } catch (error) {
+    handle.close();
+    file.delete();
+    throw error;
+  }
+  handle.close();
   return file;
 }
 
@@ -77,7 +110,7 @@ export async function transcribe(active: () => boolean, updated: () => void): Pr
   try {
     while (clip && active() && AppState.currentState === "active") {
       // One recording that cannot be read must not hold up every one behind it.
-      const file = await renderAudio(clip.id, "speech").catch(() => null);
+      const file = await renderAudio([clip.id], "speech").catch(() => null);
       if (!file) {
         skipped.push(clip.id);
         clip = await library.next(skipped);

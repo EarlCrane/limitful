@@ -58,11 +58,19 @@ cd mobile && npm ci && npm run typecheck && npm test
   the phone (SQLite), and the calls to the computer. These need a device.
 - `src/service.ts`: when to sync, on screen or woken in the background, and
   the diary of what it did.
-- `src/Pause.tsx`: the Pause and Resume control. `Engine.setRecording` does it.
 - `src/alerts.ts`: the notification booked ahead after every sync, shown only
   if no sync comes to move it on.
-- `App.tsx` and `src/Lifelog.tsx` handle setup, the native library, reminders,
-  Ask, linking and the web app in a web view.
+- `App.tsx` holds the settings and chooses between `src/Welcome.tsx` (setting up)
+  and `src/Home.tsx`: three tabs (`Lifelog`, `Search`, `Reminders`), the
+  pendant's bar above them (`Dock`), and the pages that open over them
+  (`Pendant`, `Conversation`, `Days`, `Preferences`, `WebApp`). `src/brand.tsx`
+  has the colours and the shared pieces.
+- `src/words.ts` decides what the bar says, and `src/talks.ts` joins clips into
+  conversations. Both are plain functions with tests.
+- `src/useLibrary.ts` gives the pages this phone's recordings joined with the
+  computer's text. `src/playback.ts` is the one player they share.
+- `Engine.setRecording` pauses and resumes the pendant. Asked while it is away,
+  the wish is kept and settled when it reconnects.
 - `src/library.ts` indexes clips in SQLite. `src/audio.ts` unpacks pendant
   frames. `src/media.ts` decodes Opus, plays WAV and runs Whisper.
 - `src/bundle.ts`, `src/ogg.ts` and `src/share.ts` export recordings.

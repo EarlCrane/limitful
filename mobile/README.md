@@ -5,12 +5,12 @@ Play, name, search, share, export and delete recordings, transcribe with
 Whisper Tiny and keep reminders offline. Link the web app on your computer for a second copy,
 summaries and Ask. See [setup and data retention](../docs/guide.md#the-phone-app).
 
-**Start with expendable recordings and choose Keep audio on the pendant too.**
+**Start with expendable recordings and choose Phone and web app.**
 The standalone flow has run on an iPhone simulator and an Android emulator,
 with sample recordings and no pendant. Locked-screen reliability and battery use on real devices are
 unmeasured. The previous Bluetooth implementation was tested on one iPhone
 and one pendant (firmware 1.1.20). Android has never been
-tried with a pendant. No pendant? Choose **Look around with sample recordings**.
+tried with a pendant. No pendant? Choose **Try it with sample recordings**.
 
 ## Building it
 
@@ -55,4 +55,4 @@ exercise linking, the HTTPS listener and the page endpoints.
 For a device check, sync a short non-sensitive phrase, enable transcription,
 then use airplane mode to verify playback and search after reopening. Link
 the web app, verify its copy and check that the phone can still play the
-recording after upload. Check **Settings → Show sync history** over a locked-screen day.
+recording after upload. Check **Settings → Sync history** over a locked-screen day.

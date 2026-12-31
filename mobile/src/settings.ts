@@ -2,7 +2,7 @@
 
 import * as SecureStore from "expo-secure-store";
 
-import type { FreeWhen } from "./engine";
+import { type Control, type FreeWhen, type Last, NO_CONTROL } from "./engine";
 
 export type Saved = {
   local: boolean;
@@ -17,13 +17,16 @@ export type Saved = {
   live: boolean;
   /** Android: keep running, with a notification, so syncing carries on off screen. */
   background: boolean;
+  /** The light's brightness as last set from this phone: the pendant cannot be asked. */
+  light: number | null;
   /** Looking around with sample recordings. Nothing syncs. */
   demo: boolean;
 };
 
 const KEY = "limitful.settings";
 const PENDANT = "limitful.pendant";
-const PAUSED = "limitful.paused";
+const CONTROL = "limitful.paused";
+const LAST = "limitful.last";
 // Readable while the phone is locked, which is when the app syncs in the background.
 const LOCKED_TOO = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 
@@ -41,6 +44,7 @@ export async function load(): Promise<Saved | null> {
       alerts: saved.alerts !== false,
       live: saved.live === true,
       background: saved.background !== false,
+      light: typeof saved.light === "number" ? saved.light : null,
       demo: saved.demo === true,
     };
   } catch {
@@ -61,19 +65,33 @@ export async function savePendant(id: string): Promise<void> {
   await SecureStore.setItemAsync(PENDANT, id, LOCKED_TOO);
 }
 
-/** When this phone paused the pendant, if it still is. */
-export async function loadPaused(): Promise<number | null> {
-  return Number(await SecureStore.getItemAsync(PAUSED, LOCKED_TOO).catch(() => null)) || null;
+async function read<T>(key: string): Promise<T | null> {
+  try {
+    return JSON.parse((await SecureStore.getItemAsync(key, LOCKED_TOO)) ?? "null");
+  } catch {
+    return null;
+  }
 }
 
-export async function savePaused(ms: number | null): Promise<void> {
-  if (ms === null) await SecureStore.deleteItemAsync(PAUSED, LOCKED_TOO);
-  else await SecureStore.setItemAsync(PAUSED, String(ms), LOCKED_TOO);
+/** Whether this phone paused the pendant, or means to. */
+export async function loadControl(): Promise<Control> {
+  const found = await read<Control | number>(CONTROL);
+  // The first version kept only the time of the pause.
+  return typeof found === "number" ? { ...NO_CONTROL, pausedMs: found } : { ...NO_CONTROL, ...found };
+}
+
+export async function saveControl(control: Control): Promise<void> {
+  await SecureStore.setItemAsync(CONTROL, JSON.stringify(control), LOCKED_TOO);
+}
+
+/** What the pendant and the computer last said, for the moment before they are heard from again. */
+export const loadLast = () => read<Last>(LAST);
+
+export async function saveLast(last: Last): Promise<void> {
+  await SecureStore.setItemAsync(LAST, JSON.stringify(last), LOCKED_TOO);
 }
 
 /** Forget everything, as a newly installed app should: the phone's keychain outlives the app. */
 export async function forget(): Promise<void> {
-  await SecureStore.deleteItemAsync(KEY, LOCKED_TOO).catch(() => {});
-  await SecureStore.deleteItemAsync(PENDANT, LOCKED_TOO).catch(() => {});
-  await SecureStore.deleteItemAsync(PAUSED, LOCKED_TOO).catch(() => {});
+  for (const key of [KEY, PENDANT, CONTROL, LAST]) await SecureStore.deleteItemAsync(key, LOCKED_TOO).catch(() => {});
 }

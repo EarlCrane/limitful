@@ -11,6 +11,7 @@ import { Platform } from "react-native";
 import { alertAt } from "./words";
 
 const STALLED = "limitful-stalled";
+const RESUME = "limitful-resume";
 const FULL = "limitful-full";
 const LOW_HOURS = 4;
 const CHANNEL = "syncing";
@@ -69,4 +70,18 @@ export async function synced(nowMs: number, hoursFree: number | null): Promise<v
 
 export async function off(): Promise<void> {
   await Notifications.cancelScheduledNotificationAsync(STALLED).catch(() => {});
+}
+
+/**
+ * A pause is to end at this time. The app starts the pendant itself if it is running then. A phone may
+ * have put it to sleep, so this is booked for just after, and called off when the pendant starts.
+ */
+export async function resumeAt(ms: number | null): Promise<void> {
+  await Notifications.cancelScheduledNotificationAsync(RESUME).catch(() => {});
+  if (ms === null || ms + 60_000 <= Date.now()) return;
+  await Notifications.scheduleNotificationAsync({
+    identifier: RESUME,
+    content: { title: "The pendant is still paused", body: "Open Limitful near it to start recording again." },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(ms + 60_000), channelId: CHANNEL },
+  }).catch(() => {});
 }

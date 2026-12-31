@@ -2,45 +2,65 @@ import { expect, test } from "vitest";
 
 import type { Status } from "../src/engine";
 import { tidyAddress } from "../src/server";
-import { ago, alertAt, audioLength, computerLine, pausedLine, pendantLine } from "../src/words";
+import { ago, alertAt, audioLength, computerWords, dock, plain, thisEvening } from "../src/words";
 
+const now = new Date(2026, 11, 30, 16, 38).getTime(), MIN = 60_000;
 const base: Status = {
-  pendant: "idle", problem: null, received: 0, total: 0, battery: null, hoursFree: null,
-  waiting: 0, computer: "ok", lastSyncMs: null, ended: null, left: 0, pausedMs: null, changing: null, pauseProblem: null,
+  connected: true, tried: true, pendant: "idle", problem: null, received: 0, total: 0, startedMs: null, battery: 82, hoursFree: 38,
+  waiting: 0, computer: "ok", computerMs: null, lastSyncMs: now - 2 * MIN, ended: null, left: 0,
+  pausedMs: null, resumeAtMs: null, wish: null, changing: null, pauseProblem: null,
 };
-const now = 1_800_000_000_000;
+const says = (change: Partial<Status>, clears = true) => {
+  const { tone, title, detail, action } = dock({ ...base, ...change }, now, clears);
+  return [tone, title, detail, action];
+};
 
-test("the status line says what the pendant is doing", () => {
-  expect(pendantLine(base, now)).toBe("Pendant not synced yet");
-  expect(pendantLine({ ...base, lastSyncMs: now - 5 * 60_000 }, now)).toBe("Pendant synced 5 min ago");
-  expect(pendantLine({ ...base, pendant: "syncing", received: 50, total: 200 }, now)).toBe("Copying from the pendant: 25%");
-  expect(pendantLine({ ...base, pendant: "away", lastSyncMs: now - 3 * 3_600_000 }, now)).toBe("Pendant not in range, synced 3 h ago");
-  expect(pendantLine({ ...base, pendant: "error", problem: "Bluetooth is off." }, now)).toBe("Bluetooth is off.");
+test("the bar says connected only while the pendant is", () => {
+  expect(says({})).toEqual(["on", "Connected", "Copied 2 min ago, 82% battery", "pause"]);
+  // Between looks and while looking again, a pendant that is away stays not connected.
+  for (const pendant of ["idle", "away", "looking", "connecting", "error"] as const) {
+    expect(says({ connected: false, pendant, lastSyncMs: now - 40 * MIN })).toEqual(["off", "Not connected", "Last copied 40 min ago", "connect"]);
+  }
+  expect(says({ connected: false, pendant: "error", problem: "Bluetooth is off." })[2]).toBe("Bluetooth is off");
+  // Neither is claimed before the first look.
+  expect(says({ connected: false, tried: false, pendant: "looking" })[0]).toBe("looking");
+  expect(dock(null, now).tone).toBe("looking");
 });
 
-test("a pause says since when, with the day once that is not today", () => {
-  const at = new Date(2026, 0, 5, 16, 38).getTime();
-  expect(pendantLine({ ...base, lastSyncMs: at, pausedMs: at }, at + 60_000)).toMatch(/^Paused since 4:38/);
-  expect(pausedLine(at, at + 86_400_000)).toMatch(/^Paused since Jan 5, 4:38/);
+test("a pause is shown as asked for, made or waiting, never as something it is not", () => {
+  expect(says({ changing: "pausing" })).toEqual(["on", "Pausing", "Connected, still recording", "cancel"]);
+  expect(says({ pausedMs: now, resumeAtMs: now + 60 * MIN })[1]).toMatch(/^Paused until 5:38\sPM$/);
+  expect(says({ pausedMs: now - 60 * MIN })).toMatchObject(["on", expect.stringMatching(/^Paused since 3:38/), "Connected, not recording", "resume"]);
+  expect(says({ pausedMs: now - 1440 * MIN })[1]).toMatch(/^Paused since Dec 29, 4:38/);
+  expect(says({ connected: false, pendant: "away", wish: "pause" })).toEqual(["off", "Not connected", "Will pause when it’s back", "connect"]);
 });
 
-test("audio waiting on the phone is given as time, and says where it is held up", () => {
-  expect(computerLine(base)).toBeNull();
-  expect(computerLine({ ...base, waiting: 414, computer: "unreachable" }))
-    .toBe("10 min of audio waiting on this phone until the computer is in reach");
-  expect(computerLine({ ...base, waiting: 5400 })).toBe("2 h 11 min of audio on its way to the computer");
-  expect(computerLine({ ...base, computer: "signed_out" })).toBe("No longer linked to the web app");
+test("the bar says what needs doing, and does not announce every small copy", () => {
+  expect(says({ pendant: "syncing", received: 0, total: 40 })[1]).toBe("Connected");
+  expect(says({ pendant: "syncing", received: 500, total: 1000, startedMs: now - MIN })).toEqual(["on", "Copying 12 min", "Connected, about 1 min left", "pause"]);
+  expect(says({ battery: 8 })[1]).toBe("8% battery left");
+  expect(says({ hoursFree: 3.4 })).toEqual(["on", "Room for 3 more hours", "Connected. Sync to make space", "sync"]);
+  expect(says({ hoursFree: 3.4 }, false)[2]).toBe("Connected. Link the web app");
+});
+
+test("what the computer has is said in a word or two", () => {
+  expect(computerWords(base, true)).toBe("Up to date");
+  expect(computerWords(base, false)).toBe("Not linked");
+  expect(computerWords({ ...base, waiting: 414, computer: "unreachable" }, true)).toBe("10 min waiting");
+  expect(computerWords({ ...base, waiting: 5400 }, true)).toBe("2 h 11 min to send");
+  expect(computerWords({ ...base, computer: "signed_out" }, true)).toBe("Link it again");
   expect(audioLength(1)).toBe("1 min");
   expect(ago(now - 2 * 86_400_000, now)).toBe("2 d ago");
+});
+
+test("a pause until this evening ends at eight, or in the morning once it is late", () => {
+  expect(thisEvening(now)).toEqual({ name: "Tonight", ms: new Date(2026, 11, 30, 20).getTime() });
+  expect(thisEvening(now + 4 * 60 * MIN)).toEqual({ name: "Morning", ms: new Date(2026, 11, 31, 8).getTime() });
 });
 
 test("an address typed without http still works", () => {
   expect(tidyAddress(" 192.168.1.20:4748/ ")).toBe("http://192.168.1.20:4748");
   expect(tidyAddress("https://lifelog.example")).toBe("https://lifelog.example");
-});
-
-test("a sync that left audio on the pendant says how much", () => {
-  expect(pendantLine({ ...base, lastSyncMs: 1000, left: 2483 }, 1000)).toBe("Pendant synced just now, 1 h more to copy");
 });
 
 test("the warning that syncing stopped comes four hours on, or in the morning if that is at night", () => {
@@ -49,4 +69,8 @@ test("the warning that syncing stopped comes four hours on, or in the morning if
   expect(alertAt(at(19, 30))).toBe(at(8, 30, 6)); // 11:30 at night: wait for morning
   expect(alertAt(at(23))).toBe(at(8, 30, 6)); // 3 in the morning
   expect(alertAt(at(5))).toBe(at(9));
+});
+
+test("an answer is read as plain text, without its marks and sources", () => {
+  expect(plain("Elena asked for **two things** [L2759]:\n\n- a pilot [L12, L14]\n- a form\n\nShe said [so].")).toBe("Elena asked for two things:\n\n• a pilot\n• a form\n\nShe said [so].");
 });

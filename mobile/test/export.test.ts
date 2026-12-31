@@ -61,12 +61,12 @@ test("sample recordings play, are never uploaded, and leave real ones alone when
   await queue.save([sample(1)]);
   await addDemo(queue);
   await addDemo(queue); // asked twice, still one set
-  const clips = await queue.library.clips("", 10);
+  const clips = await queue.library.withWords([""], 10);
   expect(clips).toHaveLength(4);
   expect(clips.filter((clip) => clip.title && clip.transcript && clip.duration > 10_000)).toHaveLength(3);
   expect(await queue.waiting()).toBe(1);
   await removeDemo(queue);
-  expect(await queue.library.clips("", 10)).toHaveLength(1);
+  expect(await queue.library.withWords([""], 10)).toHaveLength(1);
   expect(await queue.library.tasks()).toEqual([]);
 });
 
@@ -93,7 +93,7 @@ test("erasing everything leaves nothing, and the app then starts as if new", asy
   expect(await again.library.months()).toEqual([]);
   expect(await again.library.tasks()).toEqual([]);
   await again.save([sample(1)]); // no memory of what was deleted before
-  expect(await again.library.clips("", 10)).toHaveLength(1);
+  expect(await again.library.withWords([""], 10)).toHaveLength(1);
 });
 
 test("sizes and months in words", () => {
