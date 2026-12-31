@@ -1,8 +1,17 @@
 import type { SQLiteDatabase } from "expo-sqlite";
-import { shiftDay } from "./dates";
+import { midnight, shiftDay } from "./dates";
 import { unpack } from "./audio";
 
-export type Clip = { id: number; start: number; duration: number; title: string; transcript: string | null };
+export type Clip = { id: number; start: number; duration: number; title: string; transcript: string | null;
+  /** When each line of the transcript was said, as JSON: [start, end, text], in ms from the start of the recording. */
+  said?: string | null };
+/** A line of speech, in ms from the start of its recording. */
+export type Spoken = { start: number; end: number; text: string };
+/** What this phone had Claude write about a conversation. No title means it was tried and nothing came of it. */
+export type Written = { start: number; end: number; title: string; summary: string[]; tries: number; reminders: Vow[] };
+/** Something somebody said they would do. `status` is as on the computer. */
+export type Vow = { id: number; text: string; at: number | null; status: string };
+export type Recap = { headline: string; points: string[]; signature: string };
 export type Month = { month: string; total: number; duration: number; bytes: number };
 export type Task = { id: number; text: string; done: number; made_ms: number | null; done_ms: number | null };
 /** A moment the person marked. */
@@ -25,6 +34,9 @@ export const schema = `
     made_ms INTEGER, done_ms INTEGER);
   CREATE TABLE IF NOT EXISTS marks (id INTEGER PRIMARY KEY, at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS peaks (clip INTEGER PRIMARY KEY, body TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS written (start INTEGER PRIMARY KEY, end INTEGER NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, tries INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS vows (id INTEGER PRIMARY KEY, talk INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER, status TEXT NOT NULL DEFAULT 'suggested');
+  CREATE TABLE IF NOT EXISTS recaps (day INTEGER PRIMARY KEY, headline TEXT NOT NULL, points TEXT NOT NULL, signature TEXT NOT NULL);
 `;
 
 // Bound playback memory and transcription work even for a pendant worn all day.
@@ -62,6 +74,8 @@ export async function migrate(db: SQLiteDatabase) {
   for (const name of ["made_ms", "done_ms"]) {
     if (!columns.some((each) => each.name === name)) await db.execAsync(`ALTER TABLE tasks ADD COLUMN ${name} INTEGER`);
   }
+  const parts = await db.getAllAsync<{ name: string }>("SELECT name FROM pragma_table_info('clips')");
+  if (!parts.some((each) => each.name === "said")) await db.execAsync("ALTER TABLE clips ADD COLUMN said TEXT");
   // Older builds kept only the hash after handoff. Only recover pages still present.
   for (;;) {
     const rows = await db.getAllAsync<Page>(`SELECT * FROM pages p WHERE data IS NOT NULL AND
@@ -113,6 +127,14 @@ export function library(db: SQLiteDatabase) {
     },
     async erase(id: number) {
       await db.withExclusiveTransactionAsync(async tx => {
+        // What was written from it says what it said.
+        const clip = await tx.getFirstAsync<Clip>("SELECT * FROM clips WHERE id=?", id);
+        if (clip) {
+          const from = clip.start, to = clip.start + clip.duration;
+          await tx.runAsync("DELETE FROM vows WHERE talk IN (SELECT start FROM written WHERE start < ? AND end > ?)", to, from);
+          await tx.runAsync("DELETE FROM written WHERE start < ? AND end > ?", to, from);
+          await tx.runAsync("DELETE FROM recaps WHERE day=?", midnight(from));
+        }
         await tx.runAsync("INSERT OR IGNORE INTO removed SELECT page FROM parts WHERE clip=?", id);
         await tx.runAsync("DELETE FROM pages WHERE id IN (SELECT page FROM parts WHERE clip=?)", id);
         await tx.runAsync("DELETE FROM parts WHERE clip=?", id);
@@ -125,13 +147,48 @@ export function library(db: SQLiteDatabase) {
     rename(id: number, title: string) {
       return db.runAsync("UPDATE clips SET title=? WHERE id=?", title.trim(), id);
     },
-    transcribed(clip: Clip, text: string) {
-      return db.runAsync("UPDATE clips SET transcript=? WHERE id=? AND duration=?", text, clip.id, clip.duration);
+    transcribed(clip: Clip, lines: Spoken[]) {
+      return db.runAsync("UPDATE clips SET transcript=?,said=? WHERE id=? AND duration=?", lines.map((line) => line.text).join(" "),
+        JSON.stringify(lines.map((line) => [Math.round(line.start), Math.round(line.end), line.text])), clip.id, clip.duration);
     },
-    next(skip: number[] = []) {
+    /** The newest recording with no transcript. One that may still be added to is left until it has been quiet a while. */
+    next(skip: number[] = [], now = Date.now()) {
       return db.getFirstAsync<Clip>(`SELECT * FROM clips WHERE transcript IS NULL
-        AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY start DESC LIMIT 1`, JSON.stringify(skip));
+        AND (duration >= 120000 OR id < (SELECT max(id) FROM clips) OR start + duration < ?)
+        AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY start DESC LIMIT 1`, now - 3 * 60_000, JSON.stringify(skip));
     },
+    /** What Claude has written about the conversations in this stretch. */
+    async written(from: number, to: number): Promise<Written[]> {
+      const rows = await db.getAllAsync<Omit<Written, "summary" | "reminders"> & { summary: string }>(
+        "SELECT * FROM written WHERE start < ? AND end >= ? ORDER BY start", to, from);
+      const vows = rows.length ? await db.getAllAsync<Vow & { talk: number }>("SELECT * FROM vows WHERE talk >= ? AND talk <= ? ORDER BY id",
+        rows[0].start, rows[rows.length - 1].start) : [];
+      return rows.map((row) => ({ ...row, summary: JSON.parse(row.summary), reminders: vows.filter((vow) => vow.talk === row.start) }));
+    },
+    /** Keep what was written, in place of anything written before about the same stretch. Reminders already dealt with stay. */
+    async write(note: Omit<Written, "reminders">, reminders: { text: string; at: number | null }[]) {
+      await db.withExclusiveTransactionAsync(async tx => {
+        const over = "SELECT start FROM written WHERE start < ? AND end > ?";
+        await tx.runAsync(`DELETE FROM vows WHERE status='suggested' AND talk IN (${over})`, note.end, note.start);
+        await tx.runAsync(`UPDATE vows SET talk=? WHERE talk IN (${over})`, note.start, note.end, note.start);
+        await tx.runAsync("DELETE FROM written WHERE start < ? AND end > ?", note.end, note.start);
+        await tx.runAsync("INSERT OR REPLACE INTO written VALUES (?,?,?,?,?)", note.start, note.end, note.title, JSON.stringify(note.summary), note.tries);
+        for (const { text, at } of reminders) {
+          await tx.runAsync("INSERT INTO vows(talk,text,at) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM vows WHERE talk=? AND text=?)",
+            note.start, text, at, note.start, text);
+        }
+      });
+    },
+    /** Every reminder this phone picked out, newest first, with the conversation it came from. */
+    vows: () => db.getAllAsync<Vow & { start: number; end: number; title: string }>(`SELECT vows.*, written.start, written.end, written.title
+      FROM vows JOIN written ON written.start=talk WHERE status != 'dismissed' ORDER BY talk DESC, vows.id`),
+    settle: (id: number, status: "accepted" | "done" | "dismissed") => db.runAsync("UPDATE vows SET status=? WHERE id=?", status, id),
+    async recap(day: number): Promise<Recap | null> {
+      const row = await db.getFirstAsync<{ headline: string; points: string; signature: string }>("SELECT * FROM recaps WHERE day=?", day);
+      return row && { ...row, points: JSON.parse(row.points) };
+    },
+    keepRecap: (day: number, { headline, points, signature }: Recap) => db.runAsync("INSERT OR REPLACE INTO recaps VALUES (?,?,?,?)",
+      day, headline, JSON.stringify(points), signature),
     /** Months with recordings, newest first, with the size of their audio. */
     months() {
       return db.getAllAsync<Month>(`SELECT strftime('%Y-%m', start / 1000, 'unixepoch', 'localtime') AS month,
@@ -146,7 +203,7 @@ export function library(db: SQLiteDatabase) {
     /** Everything this phone keeps, gone. Nothing is remembered as deleted, so the pendant may offer its copies again. */
     async eraseAll() {
       await db.withExclusiveTransactionAsync(async tx => {
-        for (const table of ["pages", "parts", "clips", "marks", "peaks", "tasks", "removed", "notes", "work", "archive", "cursors", "actions"]) {
+        for (const table of ["pages", "parts", "clips", "marks", "peaks", "written", "vows", "recaps", "tasks", "removed", "notes", "work", "archive", "cursors", "actions"]) {
           await tx.runAsync(`DELETE FROM ${table}`);
         }
       });

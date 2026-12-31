@@ -10,12 +10,13 @@ import { AppState } from "react-native";
 import * as background from "../modules/background-sync";
 import { type Wake, letGo, onWake, radio, remember, remembered, watch } from "./ble";
 import { Engine, type FreeWhen, type Status } from "./engine";
-import { uninstall } from "./media";
 import { type Note, openQueue } from "./queue";
 import { computer } from "./server";
 import { type Saved, forget, load, loadControl, loadLast, loadPendant, saveControl, saveLast, savePendant } from "./settings";
 import { tidy } from "./share";
 import * as alerts from "./alerts";
+import { dropOld, uninstall } from "./media";
+import { configure, work } from "./work";
 
 const FRONT_MS = 60_000; // how often to sync while the app is on screen
 const BACK_MS = 5 * 60_000; // the least time between syncs while it is not
@@ -41,7 +42,7 @@ let passing: Promise<void> | null = null;
 
 /** One sync. Asked for again while one is running, it is that one. */
 function pass(why: string): Promise<void> {
-  passing ??= once(why).finally(() => (passing = null));
+  passing ??= once(why).finally(() => { passing = null; work(); });
   return passing;
 }
 
@@ -119,9 +120,10 @@ export function start(saved: Saved): void {
   if (!alerting) alerts.off().catch(() => {});
   else if (saved.local && !saved.demo && front()) alerts.allow().catch(() => {});
   if (!saved.local || saved.demo) return stop();
+  configure(saved);
   const key = `${saved.address}\n${saved.token}`;
   if (runningKey === key) return;
-  stop();
+  halt();
   runningKey = key;
   const token = saved.token;
   const mine = (async (): Promise<Running> => {
@@ -171,6 +173,11 @@ export function start(saved: Saved): void {
 }
 
 export function stop(): void {
+  configure(null);
+  halt();
+}
+
+function halt(): void {
   running?.then((was) => was.end()).catch(() => {});
   running = null;
   runningKey = null;
@@ -185,6 +192,7 @@ export function stop(): void {
 export async function eraseEverything(): Promise<void> {
   stop();
   await passing?.catch(() => {}); // a page still being saved must not land after the erasing
+  await configure(null); // nor must the words of one
   await letGo().catch(() => {});
   await alerts.off();
   await alerts.resumeAt(null);
@@ -199,7 +207,7 @@ export async function eraseEverything(): Promise<void> {
 /** What the app does at launch, before any screen: iOS may have started it for the pendant alone. */
 async function boot(): Promise<void> {
   // The keychain outlives the app: one just installed starts from nothing, not from the last install's sign-in.
-  try { tidy(); } catch { /* files from the last share, tried again next time */ }
+  try { tidy(); dropOld(); } catch { /* files from the last share, tried again next time */ }
   const queue = await openQueue();
   if (queue.fresh) {
     await forget();

@@ -4,9 +4,14 @@ import { clips, envelope } from "../recordings";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 let have = false;
+export const modelSize = "190 MB";
 export const installed = () => have;
 export const uninstall = () => { have = false; };
-export async function install() { await wait(700); have = true; }
+export const dropOld = () => {};
+export async function install(_: AbortSignal, progress: (megabytes: number) => void) {
+  for (let done = 0; done < 190; done += 19) { progress(done); await wait(70); }
+  have = true;
+}
 
 const row = async (id: number) => (await (await openQueue()).db.getFirstAsync<{ start: number; duration: number }>("SELECT start,duration FROM clips WHERE id=?", id))!;
 export const measure = async (id: number) => envelope((await row(id)).start);
@@ -16,13 +21,15 @@ export async function renderAudio(ids: number[]) {
   return { uri: "quiet#" + ms / 1000, exists: false, delete() {} };
 }
 
-export async function transcribe(active: () => boolean, updated: () => void) {
-  const { library } = await openQueue();
-  for (let clip = await library.next(); clip && active(); clip = await library.next()) {
-    await wait(330);
-    const said = clips.find((each) => Math.abs(each.start - clip!.start) < 5000);
-    await library.transcribed(clip, said?.text ?? "");
-    updated();
-  }
-  return 0;
+export const oggOf = async (id: number) => new Uint8Array(id);
+export async function listenHere() {
+  return {
+    async hear(id: number) {
+      await wait(330);
+      const { start, duration } = await row(id), said = clips.find((each) => Math.abs(each.start - start) < 5000);
+      return said ? [{ start: 0, end: duration, text: said.text }] : [];
+    },
+    stop() {},
+    async close() {},
+  };
 }

@@ -104,6 +104,11 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
         return { day, lines, talks };
       });
     },
+    /** The computer's one line on a day, if it has written one. */
+    async headline(day: string): Promise<string | null> {
+      const row = await db.getFirstAsync<{ signature: string }>("SELECT signature FROM archive WHERE owner=? AND day=?", owner, day);
+      return row?.signature ? (JSON.parse(row.signature) as Day).headline ?? null : null;
+    },
     /** Reminder changes the computer has not been told about. */
     unsent: async () => (await actions()).length,
     day: (day: string) => load<Snapshot>(day),

@@ -31,11 +31,13 @@
   <p>Limitful has no accounts and no servers. The people who make it never receive your recordings, transcripts or anything about how you use it. There are no ads, analytics or trackers in the apps.</p>
 
   <h2>The phone app</h2>
-  <p>Recordings copied from your pendant, their transcripts, names and reminders are stored on your phone. An iPhone's own backup, if you use one, includes them.</p>
+  <p>Recordings copied from your pendant, their transcripts, names and reminders are stored on your phone. An iPhone's own backup, if you use one, includes them. Keys you add are kept in the phone's keychain or its Android equivalent, and each goes only to the company it is for. Those companies handle what they receive under their own policies.</p>
   <p>The app connects to something else only when you ask it to:</p>
   <ul>
     <li><b>Offline transcription.</b> Turning it on downloads a speech model from Hugging Face, which sees your internet address, as any download does. Speech is then turned into text on the phone.</li>
-    <li><b>Your own computer.</b> If you link one, recordings are sent to it, and its transcripts, summaries, reminders and earlier recordings are copied to the phone. Questions you type under Ask go to that computer. Unless you set up HTTPS or a private network such as Tailscale, this connection is not encrypted, so use a network you trust.</li>
+    <li><b>Deepgram, for transcription.</b> If you choose it and add your own key, the audio of your recordings is sent to Deepgram, with a request not to train on it.</li>
+    <li><b>Claude, for summaries and answers.</b> If you add your own key, the text of your conversations and your questions are sent to Anthropic. The audio is not.</li>
+    <li><b>Your own computer.</b> If you link one, recordings are sent to it, and its transcripts, summaries, reminders and earlier recordings are copied to the phone. Questions you ask in Search go to that computer first. Unless you set up HTTPS or a private network such as Tailscale, this connection is not encrypted, so use a network you trust.</li>
     <li><b>Sharing and exporting.</b> Files go where you send them.</li>
   </ul>
   <p>Bluetooth is used only to talk to the pendant. The app does not use your location or record with the phone's microphone. Android 11 and earlier ask for location permission before any app can look for Bluetooth devices. Notifications are made on the phone.</p>
@@ -44,7 +46,7 @@
   <p>Delete a recording from its own screen, or everything under Settings, Erase everything on this phone. Deleting on the phone does not delete copies on the pendant, on your computer, in a backup or anywhere you have shared them.</p>
 
   <h2>The web app on your computer</h2>
-  <p>Only devices you link with a one-time code can reach it. Everything stays on your computer unless you choose Claude for summaries and Ask, which sends text to Anthropic, or Deepgram for transcription, which sends audio to Deepgram. Those companies handle it under their own policies. Connecting a calendar downloads its events. The full list is under <a href="https://github.com/andreibondarev/limitful#what-leaves-your-computer">What leaves your computer</a>.</p>
+  <p>Only devices you link with a one-time code can reach it. Everything stays on your computer unless you choose Claude for summaries and Ask, which sends text to Anthropic, or Deepgram for transcription, which sends audio to Deepgram. Those companies handle it under their own policies. Connecting a calendar downloads its events. The full list is under <a href="https://github.com/andreibondarev/limitful#what-leaves-your-computer-or-phone">What leaves your computer or phone</a>.</p>
 
   <h2>This website</h2>
   <p>Visits to the front page are counted with <a href="https://plausible.io/data-policy">Plausible</a>, without cookies or personal data. This page counts nothing.</p>

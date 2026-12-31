@@ -6,6 +6,7 @@ import { FlatList, Pressable, Text, View } from "react-native";
 import { Button, type Colours, IconButton, Star, ui } from "./brand";
 import { clock, dayName, displayDay, midnight, span } from "./dates";
 import { Days } from "./Days";
+import type { Recap } from "./library";
 import { glance, type Talk } from "./talks";
 import { failed, type Library } from "./useLibrary";
 
@@ -35,17 +36,19 @@ export function Lifelog({ library, colours: c, now, settings, pendant, open }: {
   const today = midnight(now);
   const [chosen, choose] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
-  const [shown, setShown] = useState<{ day: number; talks: Talk[] } | null>(null);
+  const [shown, setShown] = useState<{ day: number; talks: Talk[]; recap: Omit<Recap, "signature"> | null } | null>(null);
   // Today, unless there is nothing on it: then the latest day there is.
   const day = chosen ?? (days?.length && !days.some((each) => each.day === today) ? days[0].day : today);
   useEffect(() => {
     if (!days) return;
     let active = true;
-    library.talksOn(day).then((talks) => { if (active) setShown({ day, talks }); }).catch(failed);
+    Promise.all([library.talksOn(day), library.recap(day)]).then(([talks, recap]) => { if (active) setShown({ day, talks, recap }); }).catch(failed);
     return () => { active = false; };
   }, [day, days, version]);
   const talks = shown?.day === day ? shown.talks : null;
-  const { on, state } = library.speech;
+  const recap = shown?.day === day ? shown.recap : null;
+  const { on, state, problem, size, offer } = library.speech;
+  const waiting = !!talks?.some((talk) => talk.untold && !talk.lines.length);
   const name = dayName(day, now);
   const long = displayDay(day);
 
@@ -68,7 +71,8 @@ export function Lifelog({ library, colours: c, now, settings, pendant, open }: {
       </View>
     </View>
     <FlatList style={{ flex: 1 }} data={talks ?? []} keyExtractor={(talk) => `${talk.id ?? "p"}-${talk.start}`} contentContainerStyle={[ui.page, { flexGrow: 1, paddingBottom: 16 }]}
-      ListHeaderComponent={talks?.length ? <View style={{ borderBottomWidth: 1, borderBottomColor: c.line }}><Glance talks={talks} day={day} now={now} c={c} /></View> : undefined}
+      ListHeaderComponent={talks?.length ? <View style={{ borderBottomWidth: 1, borderBottomColor: c.line }}><Glance talks={talks} day={day} now={now} c={c} />
+        {!!recap?.headline && <Told key={day} recap={recap} c={c} />}</View> : undefined}
       ListEmptyComponent={talks ? <View style={[ui.center, { flex: 1, gap: 14, padding: 34 }]}>
         <Star size={56} />
         <Text style={[ui.heading, { fontSize: 24, lineHeight: 30, color: c.ink, textAlign: "center" }]}>{days?.length ? day === today ? "Nothing yet today" : "Nothing on this day" : "Your first conversation will show up here"}</Text>
@@ -93,13 +97,28 @@ export function Lifelog({ library, colours: c, now, settings, pendant, open }: {
           </View>}
         </View>
       </Pressable>}
-      ListFooterComponent={talks?.some((talk) => talk.untold && !talk.lines.length) && (!on || state) ? <View style={{ paddingHorizontal: 20, paddingTop: 14 }}>
-        {state === "working" ? <Text style={[ui.small, { color: c.muted, textAlign: "center" }]}>Turning speech into text on this phone.</Text>
-          : <Button look="quiet" icon="type" colours={c} busy={state === "downloading"} label={state === "downloading" ? "Downloading, 78 MB" : "Turn speech into text"} onPress={() => library.setSpeech(true)} />}
+      ListFooterComponent={talks?.length && (waiting && (!on || state || problem) || library.claudeProblem) ? <View style={{ gap: 14, paddingHorizontal: 20, paddingTop: 14 }}>
+        {[waiting ? problem : null, library.claudeProblem].map((each, i) => each && <Text key={i} accessibilityRole="alert" style={[ui.small, { color: c.bad, textAlign: "center" }]}>{each}</Text>)}
+        {state === "hearing" ? waiting && <Text style={[ui.small, { color: c.muted, textAlign: "center" }]}>Turning speech into text.</Text>
+          : waiting && <Button look="quiet" icon="type" colours={c} busy={state === "downloading"} onPress={library.startSpeech}
+            label={state === "downloading" ? `Downloading, ${size}` : problem ? "Try again" : offer} />}
       </View> : undefined} />
     <Days visible={picking} colours={c} days={days ?? []} current={day} today={today} close={() => setPicking(false)}
       choose={(ms) => { choose(ms === today ? null : ms); setPicking(false); }} />
   </View>;
+}
+
+/** The day in a sentence, and in a few points once tapped. */
+function Told({ recap: { headline, points }, c }: { recap: Omit<Recap, "signature">; c: Colours }) {
+  const [open, setOpen] = useState(false);
+  return <Pressable accessibilityRole={points.length ? "button" : "text"} accessibilityState={points.length ? { expanded: open } : undefined} disabled={!points.length} onPress={() => setOpen(!open)}
+    style={({ pressed }) => ({ marginHorizontal: 20, marginBottom: 16, padding: 16, gap: 10, borderRadius: 20, backgroundColor: c.wash, opacity: pressed ? 0.7 : 1 })}>
+    <View style={{ flexDirection: "row", gap: 10 }}>
+      <Text style={[ui.copy, { flex: 1, color: c.ink }]}>{headline}</Text>
+      {points.length > 0 && <Feather name={open ? "chevron-up" : "chevron-down"} size={20} color={c.accent} style={{ paddingTop: 3 }} />}
+    </View>
+    {open && points.map((point, i) => <Text key={i} style={[ui.small, { color: c.muted }]}>• {point}</Text>)}
+  </Pressable>;
 }
 
 function Tag({ icon, label, c }: { icon: "check-circle" | "bookmark"; label: string; c: Colours }) {
