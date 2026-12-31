@@ -25,11 +25,16 @@ appId: ai.limitful.app
 - tapOn: "Back to today"
 - tapOn: ".*When a van breaks down.*"
 - assertVisible: ".*real numbers at the end.*"
-- tapOn: "Play"
+# The page moves for as long as it plays, 15 seconds: do not wait for it to be still.
+- tapOn:
+    text: "Play"
+    waitToSettleTimeoutMs: 500
 - extendedWaitUntil:
     visible: "Pause"
     timeout: 30000
-- tapOn: "Mark this moment"
+- tapOn:
+    text: "Mark this moment"
+    waitToSettleTimeoutMs: 500
 - takeScreenshot: 04-conversation
 - tapOn: "Share conversation"
 - assertVisible: "Share this conversation"
