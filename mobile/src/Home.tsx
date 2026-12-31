@@ -1,4 +1,4 @@
-/** The app once it is set up: three tabs with the pendant's bar above them, and the pages that open over them. */
+/** The app once it is set up: four tabs with the pendant's bar above them, and the pages that open over them. */
 
 import Feather from "@expo/vector-icons/Feather";
 import { StatusBar } from "expo-status-bar";
@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AppState, BackHandler, Keyboard, KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type Colours, dark, forest, type IconName, Over, ui } from "./brand";
+import { Ask, Chats } from "./Asking";
 import { Conversation } from "./Conversation";
 import { midnight } from "./dates";
 import { Dock } from "./Dock";
@@ -25,9 +26,9 @@ import { failed, useLibrary } from "./useLibrary";
 import { Browser, LinkUp, WebApp } from "./WebApp";
 import { type Dock as State, dock } from "./words";
 
-const TABS = [["Lifelog", "book-open"], ["Search", "search"], ["Reminders", "check-circle"]] as const satisfies [string, IconName][];
+const TABS = [["Lifelog", "book-open"], ["Search", "search"], ["Ask", "message-circle"], ["Reminders", "check-circle"]] as const satisfies [string, IconName][];
 type Tab = (typeof TABS)[number][0];
-type Page = { kind: "pendant" | "settings" | "erase" | "erased" | "clears" | "export" | "history" | "web" | "browser" | "link" | "speech" | "claude" } | { kind: "talk"; at: number };
+type Page = { kind: "pendant" | "settings" | "erase" | "erased" | "clears" | "export" | "history" | "web" | "browser" | "link" | "speech" | "claude" | "chats" } | { kind: "talk"; at: number };
 
 export function Home({ saved, change, colours: c, leave, erase, offer, answered }: {
   saved: Saved; change(next: Saved): void; colours: Colours; leave(): Promise<void>; erase(): Promise<void>; offer: Offer | null; answered(): void;
@@ -36,6 +37,8 @@ export function Home({ saved, change, colours: c, leave, erase, offer, answered 
   const [status, setStatus] = useState<Status | null>(null);
   const [now, setNow] = useState(Date.now());
   const [tab, setTab] = useState<Tab>("Lifelog");
+  const [chat, setChat] = useState<number | null>(null);
+  const [handed, setHanded] = useState<{ question: string } | null>(null);
   const [pages, setPages] = useState<Page[]>([]);
   const [connecting, setConnecting] = useState(false);
   const [typing, setTyping] = useState(false);
@@ -94,6 +97,7 @@ export function Home({ saved, change, colours: c, leave, erase, offer, answered 
       case "clears": return <ClearsPage saved={saved} change={change} colours={c} back={back} />;
       case "speech": return <SpeechPage {...{ saved, change, library }} colours={c} back={back} />;
       case "claude": return <ClaudePage {...{ saved, change, library }} colours={c} back={back} />;
+      case "chats": return <Chats library={library} colours={c} now={now} back={back} choose={(id) => { setChat(id); back(); }} gone={(id) => setChat((was) => was === id ? null : was)} />;
       case "export": return <ExportPage library={library} colours={c} back={back} />;
       case "history": return <HistoryPage colours={c} now={now} back={back} />;
       case "web": return <WebApp {...{ saved, change, status, library, now, signOut }} colours={c} close={back} browse={() => open({ kind: "browser" })} relink={() => open({ kind: "link" })} />;
@@ -114,7 +118,9 @@ export function Home({ saved, change, colours: c, leave, erase, offer, answered 
       importantForAccessibility={covered ? "no-hide-descendants" : "auto"} accessibilityElementsHidden={covered}>
       {TABS.map(([name]) => <View key={name} style={{ flex: 1, display: name === tab ? "flex" : "none" }}>
         {name === "Lifelog" ? <Lifelog library={library} colours={c} now={now} settings={() => open({ kind: "settings" })} pendant={() => open(saved.demo ? { kind: "settings" } : { kind: "pendant" })} open={(found) => talk(found.start)} />
-          : name === "Search" ? <Search library={library} colours={c} now={now} open={talk} setUp={saved.demo ? undefined : () => open({ kind: "claude" })} />
+          : name === "Search" ? <Search library={library} colours={c} now={now} open={talk} ask={(question) => { setHanded({ question }); setTab("Ask"); }} />
+          : name === "Ask" ? <Ask {...{ library, now, chat, setChat, handed }} colours={c} open={talk} demo={saved.demo} shown={name === tab} chats={() => open({ kind: "chats" })}
+            claude={() => open({ kind: "claude" })} web={() => open({ kind: "web" })} speech={() => open({ kind: "speech" })} />
           : <Reminders library={library} colours={c} now={now} open={talk} />}
       </View>)}
       {!typing && <>

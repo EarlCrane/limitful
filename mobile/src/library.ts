@@ -37,6 +37,10 @@ export const schema = `
   CREATE TABLE IF NOT EXISTS written (start INTEGER PRIMARY KEY, end INTEGER NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL, tries INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS vows (id INTEGER PRIMARY KEY, talk INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER, status TEXT NOT NULL DEFAULT 'suggested');
   CREATE TABLE IF NOT EXISTS recaps (day INTEGER PRIMARY KEY, headline TEXT NOT NULL, points TEXT NOT NULL, signature TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, used INTEGER NOT NULL, theirs INTEGER, owner TEXT);
+  CREATE TABLE IF NOT EXISTS turns (id INTEGER PRIMARY KEY, chat INTEGER NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL,
+    lines TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat);
 `;
 
 // Bound playback memory and transcription work even for a pendant worn all day.
@@ -134,6 +138,9 @@ export function library(db: SQLiteDatabase) {
           await tx.runAsync("DELETE FROM vows WHERE talk IN (SELECT start FROM written WHERE start < ? AND end > ?)", to, from);
           await tx.runAsync("DELETE FROM written WHERE start < ? AND end > ?", to, from);
           await tx.runAsync("DELETE FROM recaps WHERE day=?", midnight(from));
+          await tx.runAsync(`DELETE FROM turns WHERE EXISTS (SELECT 1 FROM json_each(turns.lines)
+            WHERE json_extract(value,'$.start') >= ? AND json_extract(value,'$.start') < ?)`, from, to);
+          await tx.runAsync("DELETE FROM chats WHERE id NOT IN (SELECT chat FROM turns)");
         }
         await tx.runAsync("INSERT OR IGNORE INTO removed SELECT page FROM parts WHERE clip=?", id);
         await tx.runAsync("DELETE FROM pages WHERE id IN (SELECT page FROM parts WHERE clip=?)", id);
@@ -203,7 +210,7 @@ export function library(db: SQLiteDatabase) {
     /** Everything this phone keeps, gone. Nothing is remembered as deleted, so the pendant may offer its copies again. */
     async eraseAll() {
       await db.withExclusiveTransactionAsync(async tx => {
-        for (const table of ["pages", "parts", "clips", "marks", "peaks", "written", "vows", "recaps", "tasks", "removed", "notes", "work", "archive", "cursors", "actions"]) {
+        for (const table of ["pages", "parts", "clips", "marks", "peaks", "written", "vows", "recaps", "chats", "turns", "tasks", "removed", "notes", "work", "archive", "cursors", "actions"]) {
           await tx.runAsync(`DELETE FROM ${table}`);
         }
       });

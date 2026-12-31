@@ -111,7 +111,7 @@ export function ClaudePage({ saved, change, library, colours: c, back }: { saved
     about="Claude writes titles, summaries, a recap of each day and suggested reminders, and answers questions about what was said.">
     <Text style={[ui.small, { color: c.muted }]}>
       The text of your conversations is sent to Anthropic, the company that makes Claude. The audio is not. You need your own key, and Anthropic charges your account for what is used.
-      {saved.token ? " Your computer keeps writing these too. This phone fills in what it has not done after a day." : " The last seven days are written up by themselves. For an older conversation, open it and tap Summarise."}
+      {saved.token ? " Your computer keeps writing these too. This phone fills in what it has not done after a day, and answers your questions." : " The last seven days are written up by themselves. For an older conversation, open it and tap Summarise."}
     </Text>
     {!key ? <KeyField name="Claude" company="Anthropic" where="https://platform.claude.com/settings/keys" test={(typed) => models(typed)} keep={(claudeKey) => change({ ...saved, claudeKey })} colours={c} /> : <>
       {!!library.claudeProblem && <Text accessibilityRole="alert" style={[ui.small, { color: c.bad }]}>{library.claudeProblem}</Text>}

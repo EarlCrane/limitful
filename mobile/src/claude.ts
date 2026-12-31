@@ -22,6 +22,7 @@ export type Reply = { content: Block[]; stop_reason: string | null };
 async function call(key: string, path: string, init: RequestInit & { headers?: Record<string, string> } = {}, signal?: AbortSignal): Promise<string> {
   const stop = new AbortController(), end = () => stop.abort();
   signal?.addEventListener("abort", end);
+  if (signal?.aborted) end();
   const timer = setTimeout(() => stop.abort(), LONGEST_MS);
   let reply: Response, text: string;
   try {

@@ -61,7 +61,7 @@ cd mobile && npm ci && npm run typecheck && npm test
 - `src/alerts.ts`: the notification booked ahead after every sync, shown only
   if no sync comes to move it on.
 - `App.tsx` holds the settings and chooses between `src/Welcome.tsx` (setting up)
-  and `src/Home.tsx`: three tabs (`Lifelog`, `Search`, `Reminders`), the
+  and `src/Home.tsx`: four tabs (`Lifelog`, `Search`, `Asking`, `Reminders`), the
   pendant's bar above them (`Dock`), and the pages that open over them
   (`Pendant`, `Conversation`, `Days`, `Preferences`, `WebApp`). `src/brand.tsx`
   has the colours and the shared pieces.

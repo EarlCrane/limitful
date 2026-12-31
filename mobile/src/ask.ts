@@ -132,11 +132,11 @@ export function lookup(local: Local, linked: Linked) {
   };
 }
 
-export async function ask(local: Local, linked: Linked, claude: Claude, question: string, step: (what: string) => void = () => {}): Promise<Answer> {
+export async function ask(local: Local, linked: Linked, claude: Claude, question: string, step: (what: string) => void = () => {}, earlier: Message[] = []): Promise<Answer> {
   const look = lookup(local, linked);
   const today = new Date();
   const system = `${prompts.ask.system}\n\nToday is ${today.toLocaleDateString("en-US", { weekday: "long" })}, ${dayKey(today.getTime())}. ${await look.coverage()}`;
-  const messages: Message[] = [{ role: "user", content: question }];
+  const messages: Message[] = [...earlier, { role: "user", content: question }];
   for (let turn = 0; turn < TURNS; turn++) {
     const reply = await send(claude, { system, tools: prompts.ask.tools, messages, cache_control: { type: "ephemeral" } }).catch((error) => {
       throw error instanceof Declined ? new Declined("Claude declined to answer that.") : error;

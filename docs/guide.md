@@ -479,14 +479,19 @@ recordings before relying on it.
   was talking. The web app does that.
 - **With both a Claude key and the web app linked**, the computer goes on writing
   its own summaries, and the phone writes only what has had none for a day.
-  Questions go to the computer first, and to Claude from the phone if it cannot
-  answer.
+  The phone answers questions itself, so the computer need not be on.
 - **Mark a moment**, from the pendant's page as it happens or while listening
   back. Marks show in the Lifelog and beside the line. They stay on this phone.
-- **Search** looks through names and transcripts on the phone as you type. With
-  the web app linked, **Ask your computer** answers a question and links to the
-  moments it used. With a Claude key, **Ask Claude** does the same without a
-  computer: Claude looks through the text on the phone and sees what it finds.
+- **Search** looks through names and transcripts on the phone as you type.
+  Its first row hands what you typed to Ask.
+- **Ask** answers questions about what was said, and links to the moments it
+  used. Ask a follow-up in the same chat; the clock opens earlier chats, which
+  are kept on this phone. The line under the title says who answers: Claude from
+  this phone if it has a key, or else the linked computer. Claude looks through
+  the text on the phone and sees what it finds. The computer keeps its own copy
+  of what it answered, on its Ask page. If the computer cannot be reached, or
+  goes quiet for two minutes, the app says so. Deleting a recording's audio also
+  deletes the answers that link to it.
 - **Reminders** holds the ones you add and, with a Claude key or the web app linked, the ones
   it heard. Tap where one came from to hear it.
 - **Share and export.** Share a conversation's audio or transcript from its own
@@ -504,7 +509,7 @@ recordings before relying on it.
   rely on it before giving the pendant away.
 - **Light or dark** follows your phone, or choose one under **Settings → Theme**.
 - **Erase this phone**, under Settings, removes recordings,
-  transcripts, summaries, reminders, the speech model, your keys and the link to the web app.
+  transcripts, summaries, reminders, chats, the speech model, your keys and the link to the web app.
   Copies on the pendant and computer stay.
 - **No pendant yet?** Choose **Try it with sample recordings** on the
   first screen. **Set up** in the bar removes them.
