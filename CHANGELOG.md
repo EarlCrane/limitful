@@ -17,6 +17,9 @@ To get them, pull and run `uv sync`. What is planned is in the
   key, and each line now has its own time. It works while the app is open, and
   while the phone charges when iOS or Android allows. If you had this turned on, turn it on
   again. ([@andreibondarev])
+- Checking off a reminder in the phone app draws the tick and runs a line
+  through the words before the reminder moves out of the way. With Reduce
+  Motion on it changes at once, as before. ([@andreibondarev])
 - **The phone app is redesigned around the pendant.** A bar above the tabs says
   Connected, with a green light, or turns gold and says Not connected, with a
   button to connect. It opens a page for the pendant with its battery, what is

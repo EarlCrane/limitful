@@ -115,12 +115,10 @@ export function useLibrary(saved: Saved, change: (next: Saved) => void, status: 
       await writeTalk(local, claude, talk);
       redraw();
     },
-    /** Tick a reminder that was heard, or untick it. */
+    /** Tick a reminder that was heard, or untick it. The list is left as it is, so the tick can be drawn first. */
     async tick(item: Reminder) {
       if (ours(item.id)) await local!.library.settle(-item.id, item.status === "done" ? "accepted" : "done");
       else await linked?.toggle(item);
-      redraw();
-      again();
     },
     /** Take away a reminder this phone picked out. */
     async dismiss(item: Reminder) {
