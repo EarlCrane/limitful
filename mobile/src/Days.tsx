@@ -33,7 +33,7 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
   const listed = days.filter((day) => day.day >= shown && day.day < next);
   const sameYear = new Date(shown).getFullYear() === new Date(today).getFullYear();
 
-  const scrolled = useRef(0), latest = useRef(close);
+  const scrolled = useRef(0), began = useRef(0), latest = useRef(close);
   latest.current = close;
   const [down] = useState(() => new Animated.Value(0));
   const [pan] = useState(() => {
@@ -55,7 +55,13 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={12} style={[ui.center, { paddingTop: 10, paddingBottom: 8 }]}>
         <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.off }} />
       </Pressable>
-      <FlatList onScroll={(event) => { scrolled.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={16} data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: 12 }]}
+      <FlatList onScroll={(event) => { scrolled.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={16}
+        // Android gives the list a quick swipe before the sheet can claim it, so the list passes it on.
+        onScrollBeginDrag={(event) => { began.current = event.nativeEvent.contentOffset.y; }}
+        onScrollEndDrag={({ nativeEvent: { contentOffset, velocity } }) => {
+          if (!ios && began.current <= 0 && contentOffset.y <= 0 && (velocity?.y ?? 0) > 0.5) close();
+        }}
+        data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: 12 }]}
         ListHeaderComponent={<View style={{ borderBottomWidth: 1, borderBottomColor: c.line, paddingBottom: 14 }}>
           <View style={[ui.between, { paddingHorizontal: 20, paddingVertical: 4, marginBottom: 12 }]}>
             <Text accessibilityRole="header" style={[ui.title, { fontSize: 32, color: c.ink, flexShrink: 1 }]}>

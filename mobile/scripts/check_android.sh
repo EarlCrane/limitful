@@ -39,7 +39,11 @@ cd "$out"
 walk() { maestro test --debug-output "$out/debug" "$flows/walk.yaml"; }
 # The emulator now and then drops its connection for a second, soon after starting. That says
 # nothing about the app, so start over, once. Any other failure stands.
-walk || { grep -rqs --include=maestro.log "device offline" "$out/debug" && timeout 60 adb wait-for-device && walk; }
+if ! walk; then
+  grep -rqs --include=maestro.log "device offline" "$out/debug"
+  timeout 60 adb wait-for-device
+  walk
+fi
 adb pull /data/data/$app/cache/share "$out/share"
 python3 "$flows/../scripts/check_export.py" "$out"/share/*.zip
 rm -r "$out/share"
