@@ -7,7 +7,7 @@ using their Limitless Pendant. It comes in two parts:
 
 - **The phone app** looks after the pendant. It pairs with it, copies its
   recordings over Bluetooth, and keeps, plays, transcribes and searches them,
-  offline.
+  offline. With your own Claude key it writes summaries and answers questions too.
 - **The web app** is its companion on your computer. Everything the phone
   records is copied there by itself, transcribed with a larger model,
   summarised, and ready to search and ask about on a big screen. It is optional.
@@ -29,7 +29,9 @@ On your phone ([iPhone and Android](docs/guide.md#the-phone-app), still experime
 - **Runs the pendant**: pairs with it, syncs it over Bluetooth, pauses and
   resumes it, and shows its battery and how much room is left.
 - **Works offline**: playback, search, reminders and, if you turn it on,
-  transcription with Whisper Tiny.
+  transcription with Whisper. Or choose Deepgram, with your own key.
+- **Summaries, recaps, suggested reminders and Ask**, written by Claude with your
+  own key. Off until you add one. No computer needed.
 - **Shares and exports** single recordings or whole months.
 
 On your computer:
@@ -90,10 +92,10 @@ uv run limitful import export.zip  # bring in a Limitless data export
 uv run limitful ask "what did the dentist say about the crown?"
 ```
 
-## What leaves your computer
+## What leaves your computer or phone
 
 Nothing, by default. Transcription, search and playback are local.
-Two choices in Settings send data out, and both are off until you make them:
+Two choices in Settings, on the computer and in the phone app, send data out. Both are off until you make them:
 
 | If you choose | What is sent | To |
 |---|---|---|
@@ -112,7 +114,8 @@ phone or browser can read and change the Lifelog, and the phone keeps a copy. Th
 between them is not encrypted by default. See
 [Linking your phone](docs/guide.md#linking-your-phone) for HTTPS and Tailscale.
 
-API keys, the calendar link and the Google sign-in are kept in `~/.config/limitful/config.json`, readable only by you.
+Keys you give the phone app stay in its keychain, or the Android equivalent, and go only to the company each is for.
+On the computer, API keys, the calendar link and the Google sign-in are kept in `~/.config/limitful/config.json`, readable only by you.
 Models are downloaded on first use from Hugging Face and GitHub.
 
 ## Status
@@ -121,6 +124,7 @@ Early. The web app runs daily on macOS. Not yet verified:
 
 - The phone app over weeks of daily use. An earlier version of its Bluetooth
   side ran on one iPhone with one real pendant (firmware 1.1.20).
+- The phone app's own summaries, Ask, Deepgram and transcription while charging, on a real phone.
 - Android with a real pendant, and any other pendant.
 - The web app on Linux and Windows.
 

@@ -1,4 +1,4 @@
-/** The third tab: what the computer heard you say you would do, and what you wrote down yourself. */
+/** The third tab: what you were heard to say you would do, and what you wrote down yourself. */
 
 import { useState } from "react";
 import { Keyboard, Pressable, ScrollView, Text, TextInput, View } from "react-native";
@@ -6,6 +6,7 @@ import type { Reminder } from "./archive";
 import { type Colours, forest, gold, IconButton, Solid, Star, ui } from "./brand";
 import { Tick } from "./Conversation";
 import { dayName, midnight } from "./dates";
+import { ours } from "./talks";
 import { failed, type Library } from "./useLibrary";
 
 export function Reminders({ library, colours: c, now, open }: { library: Library; colours: Colours; now: number; open(at: number): void }) {
@@ -47,7 +48,8 @@ export function Reminders({ library, colours: c, now, open }: { library: Library
         <Star size={48} />
         <Text style={[ui.heading, { fontSize: 24, lineHeight: 30, color: c.ink }]}>Nothing to remember</Text>
         <Text style={[ui.small, { color: c.muted, textAlign: "center" }]}>{linked ? "What you say you will do shows up here once your computer has heard it. Or add one below."
-          : "Add one below. With the web app linked, what you say you will do shows up here too."}</Text>
+          : library.claude ? "What you say you will do shows up here once Claude has written up the conversation. Or add one below."
+          : "Add one below. With a Claude key in Settings, or the web app linked, what you say you will do shows up here too."}</Text>
       </View>}
       {groups.slice(0, 2).map((group) => section(...group))}
       {tasks.length > 0 && <View>
@@ -73,8 +75,8 @@ export function Reminders({ library, colours: c, now, open }: { library: Library
       <Text style={[ui.section, { color: c.muted }]}>{title}</Text>
       {items.map((item, i) => {
         const at = item.line?.start ?? item.start;
-        return line("r" + item.id, item.text, item.status === "done", i === items.length - 1, () => linked!.toggle(item).then(library.again),
-          { label: item.from, press: at ? () => open(at) : undefined });
+        return line("r" + item.id, item.text, item.status === "done", i === items.length - 1, () => library.tick(item),
+          { label: item.from, press: at ? () => open(at) : undefined }, ours(item.id) ? () => { library.dismiss(item).catch(failed); } : undefined);
       })}
     </View> : null;
   }

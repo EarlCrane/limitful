@@ -34,7 +34,7 @@ test("legacy receipts, migration, retries and uploads preserve one playable copy
   expect(clips).toHaveLength(1);
   expect(clips[0].duration).toBe(40);
   expect(await library.audio(clips[0].id)).toEqual([{data:a.data}, {data:b.data}]);
-  await library.transcribed(clips[0], "Fresh bread");
+  await library.transcribed(clips[0], [{ start: 0, end: 30, text: "Fresh bread" }]);
   expect(await library.withWords(["bread"])).toHaveLength(1);
   await q.save([sample(3), sample(4, time + 9000)]);
   expect(await library.withWords([""], 10)).toHaveLength(3);
@@ -48,7 +48,7 @@ test.each(["phone","computer"] as const)("unlinked phone honors %s release polic
   await engine.cycle();
   expect(pendant.pages.length).toBe(freeWhen === "phone" ? 0 : 2);
   expect(await queue.waiting()).toBe(2);
-  expect(await queue.library.next()).toMatchObject({ duration: 40 });
+  expect(await queue.library.next([], Infinity)).toMatchObject({ duration: 40 });
 });
 
 test("a failed library write rolls back the batch and never frees the pendant", async () => {
@@ -95,7 +95,7 @@ test("restored pages are checked, never reuploaded and resume from a committed c
   vi.stubGlobal("fetch", fetch);
   try {
     await expect(linked.restore(q.restore, () => true)).rejects.toThrow("Incomplete audio");
-    expect(await q.library.next()).toBeNull();
+    expect(await q.library.next([], Infinity)).toBeNull();
     await linked.restore(q.restore, () => true);
     expect(fetch.mock.calls.map(c => c[0].split("=")[1])).toEqual(["0","0","4"]);
     expect(await q.waiting()).toBe(0);

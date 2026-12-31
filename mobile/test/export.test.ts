@@ -31,7 +31,7 @@ test("a month exports as audio, a transcript per day and the reminders", async (
   const queue = await prepare(database());
   await queue.save([sample(1), sample(2), sample(9, time + 86_400_000)]);
   const [first] = await queue.library.inMonth(names(time).day.slice(0, 7));
-  await queue.library.transcribed(first, "Fresh bread");
+  await queue.library.transcribed(first, [{ start: 0, end: 30, text: "Fresh bread" }]);
   await queue.library.rename(first.id, "Bakery");
   await queue.library.add("Buy flour");
   const months = await queue.library.months();
@@ -73,10 +73,10 @@ test("sample recordings play, are never uploaded, and leave real ones alone when
 test("transcription can pass over a recording", async () => {
   const { library, save } = await prepare(database());
   await save([sample(1), sample(5, time + 60_000)]);
-  const newest = await library.next();
-  const other = await library.next([newest!.id]);
+  const newest = await library.next([], Infinity);
+  const other = await library.next([newest!.id], Infinity);
   expect(other!.id).not.toBe(newest!.id);
-  expect(await library.next([newest!.id, other!.id])).toBeNull();
+  expect(await library.next([newest!.id, other!.id], Infinity)).toBeNull();
 });
 
 test("erasing everything leaves nothing, and the app then starts as if new", async () => {

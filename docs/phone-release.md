@@ -22,7 +22,10 @@ On one iPhone and one Android phone, with recordings you can afford to lose:
    Ask for a pause with the pendant out of reach, talk, come back, and check that part is gone.
    Move the light slider.
 7. Export a month and open the zip on a computer.
-8. Install the next build over this one and check nothing is lost.
+8. With **On this phone** chosen, leave the phone locked on its charger overnight and
+   check that the day's recordings were turned into text. Try **Deepgram** and a
+   Claude key, on mobile data too, and turn each off again.
+9. Install the next build over this one and check nothing is lost.
 
 ## Each version
 
@@ -64,8 +67,10 @@ Google Play also asks for:
   recordings copy over as they are made. The person can turn it off in
   Settings. A short screen recording of it is required.
 - `mediaPlayback`: recordings keep playing with the screen locked.
-- Data safety: no data collected and none shared. Audio goes only to a
-  computer the person connects themselves.
+- Data safety: nothing is sent to the makers of the app. If the person adds their own
+  keys, conversation text goes to Anthropic and audio to Deepgram. Declare voice
+  recordings and other user-generated content as optional, for app functionality,
+  and check Google's current definition of sharing at a person's own request.
 
 ## iPhone
 
@@ -82,13 +87,18 @@ testing group with a public link: Apple reviews the first build, then anyone
 with the link can install it without Xcode. Put the link in the README too.
 In App Store Connect:
 
-- App Privacy: Data Not Collected.
+- App Privacy: Audio Data and Other User Content, for App Functionality, not used
+  for tracking. Both are optional, sent only with the person's own Deepgram or
+  Claude key. `app.json` says the same in its privacy manifest.
 - Review notes: "No account or hardware is needed. On the first screen, tap
   *Try it with sample recordings*. The app is for the Limitless Pendant,
   a Bluetooth recorder. Bluetooth runs in the background to copy recordings
   from it; background audio plays them with the screen locked. Plain HTTP is
   allowed because the optional backup goes to the person's own computer on
-  their local network, at an address they type in."
+  their local network, at an address they type in. Summaries and cloud
+  transcription are optional, need the person's own Anthropic or Deepgram key, and
+  the page where a key is added says what is sent. Background processing turns
+  speech into text on the phone while it charges."
 - Export compliance is already answered in `app.json`.
 
 ## Store listing
@@ -105,9 +115,10 @@ In App Store Connect:
 >
 > - Syncs with the pendant directly. No account and no server.
 > - Turns speech into text on the phone, if you choose to.
+> - Writes summaries, day recaps and reminders and answers questions, with your own Claude key.
 > - Browse by day, search every transcript, and name what matters.
 > - Export your recordings and transcripts whenever you like.
-> - Link the web app on your own computer for a second copy, summaries and questions.
+> - Link the web app on your own computer for a second copy and speaker names.
 >
 > Free and open source. Requires a Limitless Pendant; sample recordings are
 > included for a look around. Ask people before you record them.
