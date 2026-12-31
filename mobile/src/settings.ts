@@ -4,6 +4,9 @@ import * as SecureStore from "expo-secure-store";
 
 import { type Control, type FreeWhen, type Last, NO_CONTROL } from "./engine";
 
+/** The app's colours: as the phone is set, or always one of the two. */
+export type Theme = "system" | "light" | "dark";
+
 export type Saved = {
   local: boolean;
   speech: boolean;
@@ -19,6 +22,7 @@ export type Saved = {
   background: boolean;
   /** The light's brightness as last set from this phone: the pendant cannot be asked. */
   light: number | null;
+  theme: Theme;
   /** Looking around with sample recordings. Nothing syncs. */
   demo: boolean;
 };
@@ -45,6 +49,7 @@ export async function load(): Promise<Saved | null> {
       live: saved.live === true,
       background: saved.background !== false,
       light: typeof saved.light === "number" ? saved.light : null,
+      theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",
       demo: saved.demo === true,
     };
   } catch {

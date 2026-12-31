@@ -479,6 +479,7 @@ recordings before relying on it.
   uses the command that clears audio after a sync; whether the pendant
   overwrites the audio at once or only frees the space is not known, so do not
   rely on it before giving the pendant away.
+- **Light or dark** follows your phone, or choose one under **Settings → Theme**.
 - **Erase this phone**, under Settings, removes recordings,
   transcripts, reminders, the speech model and the link to the web app.
   Copies on the pendant and computer stay.

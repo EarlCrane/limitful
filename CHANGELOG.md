@@ -20,6 +20,8 @@ To get them, pull and run `uv sync`. What is planned is in the
   is not on the phone yet, asks you to hold a button for two seconds, and says
   the pendant is empty only once the pendant confirms it. Not tried with a real
   pendant yet. The app needs rebuilding. ([@andreibondarev])
+- Choose light or dark in the phone app, under Settings, or let it follow the
+  phone as before. The app needs rebuilding. ([@andreibondarev])
 - The phone app shows whole conversations instead of two-minute recordings,
   marks moments worth finding again, and has its own tabs for Search and
   Reminders. The app needs rebuilding. ([@andreibondarev])

@@ -1,7 +1,7 @@
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Linking, useColorScheme, View } from "react-native";
+import { ActivityIndicator, Alert, Appearance, AppState, Linking, useColorScheme, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { Brand, dark, fonts, forest, gold, light, ui } from "./src/brand";
@@ -15,12 +15,22 @@ import { forget, load, type Saved, save } from "./src/settings";
 import { Welcome } from "./src/Welcome";
 
 const FRESH: Saved = { local: true, address: "", token: null, freeWhen: "computer", alerts: true, live: false, light: null,
-  speech: false, restore: true, background: true, demo: false };
+  speech: false, restore: true, background: true, theme: "system", demo: false };
 
 export default function App() {
-  const colours = useColorScheme() === "dark" ? dark : light;
   const [ready, fontError] = useFonts(fonts);
   const [saved, setSaved] = useState<Saved | null | undefined>(undefined);
+  const system = useColorScheme(), theme = saved?.theme ?? "system";
+  const colours = (theme === "system" ? system : theme) === "dark" ? dark : light;
+
+  // Alerts, menus and the keyboard belong to the phone, so it is told too. Told again on coming
+  // to the front: an iPhone that started the app for a background sync had no window to colour.
+  useEffect(() => {
+    const tell = () => Appearance.setColorScheme(theme === "system" ? "unspecified" : theme);
+    tell();
+    const sub = AppState.addEventListener("change", (state) => { if (state === "active") tell(); });
+    return () => sub.remove();
+  }, [theme]);
 
   useEffect(() => {
     booted.then(load).then((found) => {
