@@ -1,0 +1,16 @@
+# Waits for the app's first screen. On GitHub's emulator the phone's own home screen can freeze
+# just after starting, and Android's question about that covers the app until it is answered.
+# Only that question is answered: if it is Limitful that froze, the walk-through still fails.
+appId: ai.limitful.app
+---
+- extendedWaitUntil:
+    visible: "Connect my pendant|Pixel Launcher isn't responding"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Pixel Launcher isn't responding"
+    commands:
+      - tapOn: "Wait"
+- extendedWaitUntil:
+    visible: "Connect my pendant"
+    timeout: 60000

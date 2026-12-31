@@ -5,9 +5,7 @@ appId: ai.limitful.app
 - launchApp:
     clearState: true
     clearKeychain: true
-- extendedWaitUntil:
-    visible: "Connect my pendant"
-    timeout: 60000
+- runFlow: opened.yaml
 - takeScreenshot: 01-welcome
 - scrollUntilVisible:
     element: "Try it with sample recordings"
