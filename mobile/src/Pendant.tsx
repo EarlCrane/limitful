@@ -14,7 +14,7 @@ import { ago, audioLength, computerWords, type Dock, thisEvening } from "./words
 
 export const HELP = "https://github.com/andreibondarev/limitful/blob/main/docs/guide.md#when-the-pendant-does-not-connect";
 
-function Station({ name, detail, children }: { name: string; detail: string; children: ReactNode }) {
+export function Station({ name, detail, children }: { name: string; detail: string; children: ReactNode }) {
   return <View accessible accessibilityLabel={`${name}: ${detail}`} style={{ alignItems: "center", gap: 8, width: 98 }}>
     <View style={[ui.center, { width: 44, height: 44, borderRadius: 22, backgroundColor: knob }]}>{children}</View>
     <View style={{ alignItems: "center", gap: 1 }}>
@@ -23,7 +23,7 @@ function Station({ name, detail, children }: { name: string; detail: string; chi
     </View>
   </View>;
 }
-const Way = ({ open }: { open: boolean }) =>
+export const Way = ({ open }: { open: boolean }) =>
   <View style={{ flex: 1, height: 2, borderRadius: 1, marginTop: 21, backgroundColor: open ? alive : seam }} />;
 
 function Note({ children }: { children: ReactNode }) {

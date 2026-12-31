@@ -470,6 +470,15 @@ recordings before relying on it.
   page. **Settings → Export** makes a zip for each month, with
   the pendant's own audio, a transcript for each day and your reminders. Do
   this now and then if the phone holds your only copy.
+- **Erase the pendant**, under Settings, deletes the audio stored on the
+  pendant. Recordings on the phone and computer stay, and the pendant stays
+  paired and goes on recording. If some of it is not on the phone yet, **Copy it
+  first** brings it over; **Erase without copying** loses it for good. Hold the
+  button for two seconds to erase. The app says the pendant is empty only once
+  the pendant confirms it. **This has not been tried with a real pendant.** It
+  uses the command that clears audio after a sync; whether the pendant
+  overwrites the audio at once or only frees the space is not known, so do not
+  rely on it before giving the pendant away.
 - **Erase this phone**, under Settings, removes recordings,
   transcripts, reminders, the speech model and the link to the web app.
   Copies on the pendant and computer stay.

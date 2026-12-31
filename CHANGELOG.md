@@ -14,6 +14,10 @@ To get them, pull and run `uv sync`. What is planned is in the
 - In the phone app, pause the pendant for a while or until this evening, or
   while it is out of reach: it pauses when it reconnects, and what it recorded
   in between is deleted. ([@andreibondarev])
+- Erase the pendant from the phone app, under Settings. It offers to copy what
+  is not on the phone yet, asks you to hold a button for two seconds, and says
+  the pendant is empty only once the pendant confirms it. Not tried with a real
+  pendant yet. The app needs rebuilding. ([@andreibondarev])
 - The phone app shows whole conversations instead of two-minute recordings,
   marks moments worth finding again, and has its own tabs for Search and
   Reminders. The app needs rebuilding. ([@andreibondarev])

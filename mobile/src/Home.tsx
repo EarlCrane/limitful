@@ -10,6 +10,7 @@ import { Conversation } from "./Conversation";
 import { midnight } from "./dates";
 import { Dock } from "./Dock";
 import type { Status } from "./engine";
+import { Erased, ErasePage } from "./Erase";
 import { Lifelog } from "./Lifelog";
 import { Pendant } from "./Pendant";
 import { usePlayback } from "./playback";
@@ -25,7 +26,7 @@ import { type Dock as State, dock } from "./words";
 
 const TABS = [["Lifelog", "book-open"], ["Search", "search"], ["Reminders", "check-circle"]] as const satisfies [string, IconName][];
 type Tab = (typeof TABS)[number][0];
-type Page = { kind: "pendant" | "settings" | "clears" | "export" | "history" | "web" | "browser" | "link" } | { kind: "talk"; at: number };
+type Page = { kind: "pendant" | "settings" | "erase" | "erased" | "clears" | "export" | "history" | "web" | "browser" | "link" } | { kind: "talk"; at: number };
 
 export function Home({ saved, change, colours: c, leave, erase, offer, answered }: {
   saved: Saved; change(next: Saved): void; colours: Colours; leave(): Promise<void>; erase(): Promise<void>; offer: Offer | null; answered(): void;
@@ -86,6 +87,9 @@ export function Home({ saved, change, colours: c, leave, erase, offer, answered 
         settings={() => open({ kind: "settings" })} web={() => open({ kind: "web" })} />;
       case "talk": return <Conversation at={page.at} library={library} playback={playback} colours={c} now={now} close={back} />;
       case "settings": return <Settings {...{ saved, change, status, library, leave }} colours={c} close={back} go={(kind) => open({ kind })} erase={async () => { playback.close(); await erase(); }} />;
+      case "erase": return <ErasePage {...{ saved, status, library, connecting }} colours={c} back={back} connect={() => act("connect")}
+        done={() => setPages((was) => was.at(-1)?.kind === "erase" ? [...was.slice(0, -1), { kind: "erased" }] : was)} />;
+      case "erased": return <Erased {...{ saved, status, library }} colours={c} close={back} />;
       case "clears": return <ClearsPage saved={saved} change={change} colours={c} back={back} />;
       case "export": return <ExportPage library={library} colours={c} back={back} />;
       case "history": return <HistoryPage colours={c} now={now} back={back} />;
@@ -98,7 +102,8 @@ export function Home({ saved, change, colours: c, leave, erase, offer, answered 
     }
   };
   const covered = pages.length > 0;
-  const onForest = pages.at(-1)?.kind === "pendant";
+  const isForest = (page?: Page) => page?.kind === "pendant" || page?.kind === "erased";
+  const onForest = isForest(pages.at(-1));
 
   return <View style={{ flex: 1, backgroundColor: c.bg }}>
     <StatusBar style={onForest || c === dark ? "light" : "dark"} />
@@ -127,6 +132,6 @@ export function Home({ saved, change, colours: c, leave, erase, offer, answered 
         </View>
       </>}
     </KeyboardAvoidingView>
-    {pages.map((page, i) => <Over key={`${i}/${page.kind}`} from={page.kind === "pendant" || page.kind === "settings" ? "bottom" : "right"} colour={page.kind === "pendant" ? forest : c.bg}>{over(page)}</Over>)}
+    {pages.map((page, i) => <Over key={`${i}/${page.kind}`} from={page.kind === "pendant" || page.kind === "settings" ? "bottom" : "right"} colour={isForest(page) ? forest : c.bg}>{over(page)}</Over>)}
   </View>;
 }

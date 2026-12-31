@@ -18,13 +18,17 @@ explain() {
   set +e
   adb exec-out screencap -p > "$out/failed.png"
   adb shell uiautomator dump /sdcard/screen.xml && adb shell cat /sdcard/screen.xml | grep -oE '(text|content-desc|package)="[^"]+"' | uniq
+  find "$out/debug" -name maestro.log -exec cat {} + | grep -E "ERROR|Exception|Unable|Caused" | cut -c1-400 | tail -15
   adb logcat -d | grep -E "FATAL|ANR in|ReactNativeJS|AndroidRuntime|lowmemorykiller.*limitful" | tail -40
   exit $failed
 }
 trap explain EXIT
 
-adb root; adb wait-for-device
+# "adb root" restarts the connection a moment later, so waiting for the device can end too soon.
+adb root
+for _ in $(seq 60); do [ "$(adb shell id -u | tr -d '\r')" = 0 ] && break; sleep 1; done
 adb install -r "$apk"
+timeout 120 adb shell am wait-for-broadcast-idle # just started, it is still busy, and with the new app too
 cd "$out"
 maestro test --debug-output "$out/debug" "$flows/walk.yaml"
 adb pull /data/data/$app/cache/share "$out/share"
