@@ -7,6 +7,13 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-30
 
+- Signed in to a computer, the phone app's Lifelog lays out each day as the web
+  page does: the recap, the conversations with their summaries, and who said
+  what. Every day the computer has is on the calendar, and Archive lists them
+  all at once. Search asks the computer as well as the phone. Recordings on the
+  phone that the day does not already cover are listed below it. Starred
+  moments from the pendant's button show too, once the computer keeps them.
+  Rebuild the app to get it. ([@EarlCrane])
 - Pause the pendant from the phone app, under Settings. The pendant itself
   stops recording until you resume, and the app says Paused only once the
   pendant confirms it. ([@andreibondarev])
