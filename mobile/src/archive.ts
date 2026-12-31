@@ -154,16 +154,17 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
         "SELECT signature,body,refreshed FROM archive WHERE owner=? AND day=?", owner, day);
       const all = await listing();
       const listed = all?.find(item => item.day === day);
-      // A date the computer says it does not have is empty, and is not saved as if it did.
-      if (all && !listed && !row) return { lines: [], talks: [] };
       const signature = listed ? JSON.stringify(listed) : "";
       if (row && row.signature === signature && row.refreshed > Date.now() - 300000) return JSON.parse(row.body);
       try {
         const snapshot = await download(day);
-        if (listed || row || snapshot.lines.length) await store(day, signature, snapshot);
+        // A date with no words is not among the computer's days, yet may hold a star.
+        if (listed || row || snapshot.lines.length || snapshot.stars?.length) await store(day, signature, snapshot);
         return snapshot;
       } catch (error) {
         if (row) return JSON.parse(row.body);
+        // A date the computer says it does not have is empty, not out of reach.
+        if (all && !listed) return { lines: [], talks: [] };
         throw error;
       }
     },

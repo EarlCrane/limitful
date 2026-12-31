@@ -220,3 +220,16 @@ test("starred moments are saved with their day, and listed from saved days offli
     expect([day.lines.length, day.stars]).toEqual([1, []]);
   } finally { vi.unstubAllGlobals(); }
 });
+
+test("a day with a star and no words yet is not shown as empty", async () => {
+  const { db } = await prepare(database());
+  const linked = archive(db, "https://example.com", "abc");
+  const stars = [{ id: 1, ts: 5, line: null, conversation: null, title: null, day: "2026-11-02", lines: [] }];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(
+    url.endsWith("/api/days") ? [{ day: "2026-11-01", lines: 1, talks: 0 }] : url.includes("/api/stars") ? stars : [])));
+  try {
+    await linked.refresh(() => true);
+    expect((await linked.open("2026-11-02")).stars).toEqual(stars);
+    expect((await linked.day("2026-11-02"))?.stars).toEqual(stars);
+  } finally { vi.unstubAllGlobals(); }
+});
