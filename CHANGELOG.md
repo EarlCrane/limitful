@@ -5,6 +5,11 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md). Each change names who wrote it.
 
+## 2026-12-30
+
+- The phone app no longer stops a sync with "database is locked" when it is
+  also downloading earlier audio from the computer. ([@andreibondarev])
+
 ## 2026-12-25
 
 - The phone app works on its own. It keeps, plays, searches and transcribes
