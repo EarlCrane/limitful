@@ -24,9 +24,15 @@ explain() {
 }
 trap explain EXIT
 
-# "adb root" restarts the connection a moment later, so waiting for the device can end too soon.
-adb root
-for _ in $(seq 60); do [ "$(adb shell id -u | tr -d '\r')" = 0 ] && break; sleep 1; done
+# The connection drops when "adb root" restarts it, and now and then by itself just after the
+# emulator starts. Ask again until it has been root, without a break, for ten seconds.
+steady=0
+for _ in $(seq 90); do
+  if [ "$(adb shell id -u 2>&1 | tr -d '\r')" = 0 ]; then steady=$((steady + 1)); else steady=0; adb root || true; fi
+  [ $steady -ge 10 ] && break
+  sleep 1
+done
+[ $steady -ge 10 ]
 adb install -r "$apk"
 timeout 120 adb shell am wait-for-broadcast-idle # just started, it is still busy, and with the new app too
 cd "$out"
