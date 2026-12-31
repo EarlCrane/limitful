@@ -1,0 +1,5 @@
+# Everything that uses the sample recordings, in one run: starting maestro takes minutes on GitHub's Macs.
+appId: ai.limitful.app
+---
+- runFlow: samples.yaml
+- runFlow: export.yaml

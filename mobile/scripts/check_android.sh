@@ -3,6 +3,8 @@
 # keeps working off screen. There is no pendant here, so only the service and the timers are
 # checked, not a transfer. Needs maestro, sqlite3 and an emulator that allows `adb root`.
 #   scripts/check_android.sh app-release.apk pictures/
+# Off screen the app syncs at most every five minutes. JUMP_CLOCK=1 moves the emulator's clock
+# ahead instead of waiting those out.
 set -euxo pipefail
 apk=$1
 mkdir -p "$2"; out=$(cd "$2" && pwd)
@@ -24,8 +26,7 @@ trap explain EXIT
 adb root; adb wait-for-device
 adb install -r "$apk"
 cd "$out"
-maestro test --debug-output "$out/debug" "$flows/samples.yaml"
-maestro test --debug-output "$out/debug" "$flows/export.yaml"
+maestro test --debug-output "$out/debug" "$flows/walk.yaml"
 adb pull /data/data/$app/cache/share "$out/share"
 python3 "$flows/../scripts/check_export.py" "$out"/share/*.zip
 rm -r "$out/share"
@@ -40,11 +41,20 @@ sleep 3
 adb shell dumpsys activity services $app | grep "isForeground=true"
 adb shell input keyevent KEYCODE_HOME
 adb shell input keyevent KEYCODE_SLEEP
-before=$(date +%s)000
-sleep 400 # off screen it syncs at most every five minutes
-for file in pages.db pages.db-wal; do adb pull /data/data/$app/files/SQLite/$file "$out/"; done
+before=$(adb shell date +%s | tr -d '\r')
+if [ -n "${JUMP_CLOCK:-}" ]; then
+  adb shell settings put global auto_time 0
+  adb shell date "@$((before + 301))"
+fi
+ran=0
+for _ in $(seq 40); do
+  sleep 10
+  for file in pages.db pages.db-wal; do adb pull /data/data/$app/files/SQLite/$file "$out/"; done
+  # Copied while the app may be writing, so a copy that does not open is tried again.
+  ran=$(sqlite3 "$out/pages.db" "SELECT count(*) FROM notes WHERE at_ms > ${before}000 AND what LIKE 'Sync (timer, in the background)%'") || ran=0
+  [ "$ran" -ge 1 ] && break
+done
 sqlite3 "$out/pages.db" "SELECT datetime(at_ms/1000,'unixepoch'), what FROM notes"
-ran=$(sqlite3 "$out/pages.db" "SELECT count(*) FROM notes WHERE at_ms > $before AND what LIKE 'Sync (timer, in the background)%'")
 rm -f "$out"/pages.db*
 adb logcat -d | grep -E "FATAL EXCEPTION|ReactNativeJS.*Error" && exit 1
 test "$ran" -ge 1

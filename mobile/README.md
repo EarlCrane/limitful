@@ -43,7 +43,8 @@ npm test
 
 `npm run typecheck` and the tests need no phone. On each pull request GitHub also
 builds both apps, walks through them with sample recordings (`.maestro/`) and
-keeps the Android app and screenshots with the run. Releasing is described in
+keeps the Android app and screenshots with the run. When only the TypeScript
+changed, the last compiled app is reused with the new code put in it. Releasing is described in
 [docs/phone-release.md](../docs/phone-release.md).
 
 Tests exercise the wire format, interrupted sync and release policy with a
