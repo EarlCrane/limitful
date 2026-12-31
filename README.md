@@ -3,25 +3,40 @@
 # Limitful
 
 An open-source replacement for the Limitless app, for people who want to keep
-using their Limitless Pendant. It pulls recordings off the pendant over
-Bluetooth. The [phone app](mobile/README.md) can keep, play, transcribe and
-search them offline without a computer. Connect a computer for a second copy,
-summaries, Ask and the web client. You can also use the computer on its own.
+using their Limitless Pendant. It comes in two parts:
+
+- **The phone app** looks after the pendant. It pairs with it, copies its
+  recordings over Bluetooth, and keeps, plays, transcribes and searches them,
+  offline.
+- **The web app** is its companion on your computer. Everything the phone
+  records is copied there by itself, transcribed with a larger model,
+  summarised, and ready to search and ask about on a big screen. It is optional.
+
 No Limitless account or server is involved.
 
 Limitless ended its service on December 1, 2026 and deleted the data it held.
 This project keeps the hardware working, and keeps the history you exported
 before then usable.
 
-https://github.com/user-attachments/assets/4c651f8a-7ab8-4a4d-a4d8-974244b0b999
+<p align="center"><a href="assets/promo/limitful-app.mp4"><img src="assets/promo/poster.jpg" width="720" alt="The phone app beside the web app, both showing the same day. Opens the video."></a></p>
 
-<p align="center">An 80-second tour (with captions and music; the conversations in it are made up). <a href="assets/promo/limitful-promo.mp4">Download the video</a>.</p>
+<p align="center">A 55-second tour, with music. The conversations in it are made up. <a href="assets/promo/limitful-app.mp4">Watch the video</a>.</p>
 
 ## What it does
 
-- **Syncs the pendant** over Bluetooth: on demand, or by itself from login (macOS).
-- **Transcribes on your machine** with Whisper.
-- **Lifelog web app**: each day as a list of conversations, with playback from
+On your phone ([iPhone and Android](docs/guide.md#the-phone-app), still experimental):
+
+- **Runs the pendant**: pairs with it, syncs it over Bluetooth, and shows its
+  battery and how much room is left.
+- **Works offline**: playback, search, reminders and, if you turn it on,
+  transcription with Whisper Tiny.
+- **Shares and exports** single recordings or whole months.
+
+On your computer:
+
+- **Everything from the phone**, copied over whenever the two can reach each
+  other, and transcribed there with a larger Whisper model.
+- **Lifelog**: each day as a list of conversations, with playback from
   any sentence, a calendar, and search by exact words or by meaning.
 - **Summaries, recaps and reminders**, written by Claude or a local Ollama
   model. Off until you choose one.
@@ -31,22 +46,18 @@ https://github.com/user-attachments/assets/4c651f8a-7ab8-4a4d-a4d8-974244b0b999
 - **Takes other recordings**: drop any audio file on the page, or let it bring in the Voice Memos your Mac syncs from your iPhone.
 - **Knows your calendar**: connect Google Calendar, or any calendar by its private link. Each conversation shows the meeting it was, and names come out spelled as the calendar spells them.
 - **Works with other apps**: an MCP server lets an assistant such as Claude search and read your Lifelog, and, if you allow it, tick off reminders and rename conversations.
-- **On your phone**: a native [iPhone and Android app](docs/guide.md#the-phone-app-experimental)
-  with Bluetooth sync, offline playback, optional Whisper Tiny and reminders.
-  Still experimental. The web client also works in your phone browser.
-- **Pendant controls**: battery, storage, light, pause, pair and unpair.
 
-## Install on a phone
+## Set it up
 
-[Build the app](mobile/README.md) and open it near your pendant. No desktop
-sign-in is needed. **Pairing by the button erases audio.** If already paired,
-[move the pairing over USB](docs/pendant.md#moving-a-pendant-to-another-computer-without-erasing-it).
-Choose **Keep audio on the pendant too** while testing. Phone-only setup can
-leave the phone with the sole copy. The app is not in the stores yet.
+**1. The phone app.** [Build it](mobile/README.md) and open it near your
+pendant. It is not in the app stores yet. **Pairing by the button erases the
+pendant's audio.** If it is paired with something else, you can
+[free it over USB](docs/pendant.md#moving-a-pendant-to-your-phone-without-erasing-it)
+instead. While you are trying it out, choose **Keep audio on the pendant too**:
+otherwise the phone may hold the only copy.
 
-## Install on a computer
-
-Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+**2. The web app**, on a computer with Python 3.11+ and
+[uv](https://docs.astral.sh/uv/):
 
 ```sh
 git clone https://github.com/andreibondarev/limitful.git
@@ -55,17 +66,11 @@ uv sync
 uv run limitful serve
 ```
 
-Open http://localhost:4747. The first time, a setup guide pairs the pendant,
-does the first sync (with a one-off 1.6 GB speech model download) and offers to
-import a Limitless export. Before you start:
+Open http://localhost:4747. The setup guide shows a code; point your phone's
+camera at it and the two are linked. The first recordings to arrive also fetch
+the speech model, 1.6 GB, once.
 
-- Turn off Bluetooth on your phone or quit the Limitless app. The pendant only
-  shows up when nothing else is connected to it.
-- **Pairing by the button resets the pendant and clears the audio stored on
-  it**. With a USB cable you can
-  [pair without erasing](docs/pendant.md#moving-a-pendant-to-another-computer-without-erasing-it).
-
-No pendant? Look around with made-up conversations:
+No phone or pendant at hand? Look around with made-up conversations:
 
 ```sh
 uv run limitful demo
@@ -74,21 +79,20 @@ uv run limitful serve --data-dir ~/Limitful-demo
 
 ## Commands
 
-Everything the app does is also a command; `uv run limitful --help` lists them all.
+Most of what the web app does is also a command; `uv run limitful --help` lists them all.
 
 ```sh
-uv run limitful pair               # first use only
-uv run limitful sync               # download new audio into ~/Limitful
-uv run limitful transcribe         # turn new audio into text
-uv run limitful watch              # do both every two minutes, and free synced audio on the pendant
-uv run limitful autostart on       # macOS: run from login, no terminal needed
+uv run limitful serve              # the web app, which your phone syncs to
+uv run limitful autostart on       # macOS: run it from login, no terminal needed
+uv run limitful transcribe         # turn waiting audio into text
+uv run limitful free-pendant       # over USB: let a paired pendant move to your phone
 uv run limitful import export.zip  # bring in a Limitless data export
 uv run limitful ask "what did the dentist say about the crown?"
 ```
 
 ## What leaves your computer
 
-Nothing, by default. Syncing, transcription, search and playback are local.
+Nothing, by default. Transcription, search and playback are local.
 Two choices in Settings send data out, and both are off until you make them:
 
 | If you choose | What is sent | To |
@@ -103,27 +107,27 @@ Connecting a calendar downloads its events from Google, or from the address of t
 nothing from your Lifelog is sent there. If you have also chosen Claude or Deepgram, the name of the event
 a conversation overlaps and the names of the people invited go to that service along with the conversation.
 
-Phone access, off until you switch it on in Settings, lets devices on your network that know your passcode
-open the Lifelog and sync copies to a phone. HTTP is unencrypted by default.
-See [On your phone](docs/guide.md#on-your-phone) for HTTPS and Tailscale.
+Nothing outside the computer can reach the web app until you link a device to it. A linked
+phone or browser can read and change the Lifelog, and the phone keeps a copy. The connection
+between them is not encrypted by default. See
+[Linking your phone](docs/guide.md#linking-your-phone) for HTTPS and Tailscale.
 
 API keys, the calendar link and the Google sign-in are kept in `~/.config/limitful/config.json`, readable only by you.
 Models are downloaded on first use from Hugging Face and GitHub.
 
 ## Status
 
-Early, but working: it runs daily against one real pendant on macOS. Not yet
-verified:
+Early. The web app runs daily on macOS. Not yet verified:
 
-- Linux and Windows.
-- Unpair over Bluetooth, and the pairing buttons in the app (run against a
-  simulated pendant only).
-- Any pendant other than the one it was built on.
+- The phone app over weeks of daily use. An earlier version of its Bluetooth
+  side ran on one iPhone with one real pendant (firmware 1.1.20).
+- Android with a real pendant, and any other pendant.
+- The web app on Linux and Windows.
 
 ## More
 
 - [Using Limitful](docs/guide.md): every feature, option and environment variable.
-- [The pendant](docs/pendant.md): buttons and lights, pairing without erasing, hardware notes.
+- [The pendant](docs/pendant.md): buttons and lights, moving it to your phone without erasing it, hardware notes.
 - [Experiments](docs/experiments.md): what was measured, including what did not work (speaker labels, Apple GPU, filler words).
 - [Development](docs/development.md), the [roadmap](ROADMAP.md) and the [changelog](CHANGELOG.md).
 
@@ -136,8 +140,7 @@ independent implementation of the same wire format. Built on
 [faster-whisper](https://github.com/SYSTRAN/faster-whisper) and CTranslate2,
 [bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5) in
 [Xenova's ONNX conversion](https://huggingface.co/Xenova/bge-small-en-v1.5),
-TitaNet-small from [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx),
-[bleak](https://github.com/hbldh/bleak) and
+TitaNet-small from [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and
 [pyserial](https://github.com/pyserial/pyserial). The wordmark is set in
 [Outfit](https://github.com/Outfitio/Outfit-Fonts) (SIL Open Font License).
 

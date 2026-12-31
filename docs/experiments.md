@@ -132,8 +132,7 @@ the main speaker. On the conversations used for the table above that baseline
 averaged 57%; a service worth switching to should beat it clearly.
 
 The experimental voice labelling is still there for anyone who wants to try
-it: `uv run limitful transcribe --speakers`, `uv run limitful watch --speakers`,
-and `uv run limitful speakers --link-imported` for imported conversations.
+it: `uv run limitful transcribe --speakers`, and `uv run limitful speakers --link-imported` for imported conversations.
 
 ## Transcription on the Apple GPU: tried, not the default
 

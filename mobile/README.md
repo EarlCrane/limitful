@@ -2,8 +2,8 @@
 
 The phone pairs directly with the pendant and keeps the Lifelog in SQLite.
 Play, name, search, share, export and delete recordings, transcribe with
-Whisper Tiny and keep reminders offline. Connect a computer for backup, summaries, Ask and
-the web client. See [setup and data retention](../docs/guide.md#the-phone-app-experimental).
+Whisper Tiny and keep reminders offline. Link the web app on your computer for a second copy,
+summaries and Ask. See [setup and data retention](../docs/guide.md#the-phone-app).
 
 **Start with expendable recordings and choose Keep audio on the pendant too.**
 The standalone flow has run on an iPhone simulator and an Android emulator,
@@ -48,10 +48,10 @@ keeps the Android app and screenshots with the run. Releasing is described in
 
 Tests exercise the wire format, interrupted sync and release policy with a
 simulated pendant, the SQLite schema, upgrade, retries, archive downloads,
-offline edits and recording deletion. The desktop tests exercise the HTTPS
-listener and page endpoints.
+offline edits, recording deletion and reading the linking code. The Python tests
+exercise linking, the HTTPS listener and the page endpoints.
 
 For a device check, sync a short non-sensitive phrase, enable transcription,
-then use airplane mode to verify playback and search after reopening. Connect
-the desktop, verify its copy and check that the phone can still play the
+then use airplane mode to verify playback and search after reopening. Link
+the web app, verify its copy and check that the phone can still play the
 recording after upload. Check **Settings → Show sync history** over a locked-screen day.

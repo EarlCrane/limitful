@@ -16,12 +16,12 @@ Only the latest version is supported.
 ## What counts
 
 - Another website, or another computer on the network, reading or changing the
-  Lifelog. It is meant to answer on `127.0.0.1` only, to requests with a local
-  Host header.
-- With phone access switched on (Settings, Phone; off by default): reaching
-  anything but the sign-in page without the passcode, or changing phone access
-  from another device. HTTP is the default. The
-  [guide](docs/guide.md#on-your-phone) describes HTTPS and private networks.
+  Lifelog. Until a device is linked or a code is waiting, it is meant to answer
+  on `127.0.0.1` only, to requests with a local Host header.
+- Another device reaching anything but the linking page without a one-time code
+  made on this computer, linking a further device, or still getting in after
+  it was unlinked. HTTP is the default between devices. The
+  [guide](docs/guide.md#linking-your-phone) describes HTTPS and private networks.
 - Data leaving the computer other than by the two choices listed under
   [What leaves your computer](README.md#what-leaves-your-computer).
 - API keys readable by anyone but you. They are kept in

@@ -5,6 +5,26 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md). Each change names who wrote it.
 
+## 2026-12-31
+
+- **The phone runs the pendant, and the web app is its companion.** The
+  computer no longer pairs with the pendant, syncs it, pauses it or sets its
+  light, and the commands `scan`, `pair`, `unpair`, `status`, `sync`, `watch`,
+  `pause` and `resume` are gone. If your pendant is paired with the computer,
+  [move it to your phone](docs/pendant.md#moving-a-pendant-to-your-phone-without-erasing-it)
+  without erasing it; `free-pendant` is the new command for that. Recordings
+  already on the computer stay. ([@andreibondarev])
+- A Phone page in the web app shows when your phone last synced, how the
+  pendant is doing and which devices are linked. A card in the sidebar says
+  the same everywhere. ([@andreibondarev])
+- Link a phone by pointing its camera at a code that works once, instead of
+  choosing a passcode. Phones already connected stay connected. Linking a new
+  one needs the app rebuilt. ([@andreibondarev])
+- The web app finishes leftover transcripts and summaries by itself, and no
+  longer needs `--sync-every`. **If it starts when you log in, run
+  `uv run limitful autostart on` once after updating**, or it will not start.
+  ([@andreibondarev])
+
 ## 2026-12-30
 
 - The phone app no longer stops a sync with "database is locked" when it is
@@ -57,7 +77,7 @@ To get them, pull and run `uv sync`. What is planned is in the
   you switch it on, and the computer still does the syncing and transcribing.
   ([@andreibondarev])
 - The connection to the phone is not encrypted, so use it on a network you
-  trust. See [On your phone](docs/guide.md#on-your-phone). ([@andreibondarev])
+  trust. See [On your phone](docs/guide.md#linking-your-phone). ([@andreibondarev])
 - On touch screens, small buttons are larger and the keyboard hint in the
   search box is gone. ([@andreibondarev])
 - Settings, Phone shows a QR code for the address, so the phone's camera can
@@ -102,7 +122,7 @@ To get them, pull and run `uv sync`. What is planned is in the
   pendant over Bluetooth while you are away from the computer and passes them
   on when it is in reach. You build it yourself, and it has been run on one
   iPhone with one pendant so far. See
-  [The phone app](docs/guide.md#the-phone-app-experimental). ([@andreibondarev])
+  [The phone app](docs/guide.md#the-phone-app). ([@andreibondarev])
 
 ## 2026-12-10
 
