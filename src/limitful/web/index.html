@@ -1787,7 +1787,7 @@ async function showPhone() {
     el("p", { textContent: !linked ? "Link the Limitful app and everything it records is copied here by itself."
       : !at ? "Recordings appear here after its first sync. Open the app near your pendant to start one."
       : quiet ? "Open Limitful on it, on the same network as this computer, and it catches up by itself."
-      : "To pause, change the light or sync right now, use the app on your phone. It is what the pendant talks to." }));
+      : "To pause or sync right now, use the app on your phone. It is what the pendant talks to." }));
   const devices = el("div", {}), linking = el("section", { className: "linking", ariaLabel: "Link a device", hidden: true });
   if (at || linked) journey.append(el("ol", {},
     stop("pendant", "Pendant", !reading ? "Shown after the next sync" : `${reading.battery != null ? `${reading.battery}% battery, room` : "Room"} for ${hours} h ${quiet ? "back then" : "more"}`),

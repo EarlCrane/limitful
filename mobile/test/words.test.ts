@@ -2,11 +2,11 @@ import { expect, test } from "vitest";
 
 import type { Status } from "../src/engine";
 import { tidyAddress } from "../src/server";
-import { ago, alertAt, audioLength, computerLine, pendantLine } from "../src/words";
+import { ago, alertAt, audioLength, computerLine, pausedLine, pendantLine } from "../src/words";
 
 const base: Status = {
   pendant: "idle", problem: null, received: 0, total: 0, battery: null, hoursFree: null,
-  waiting: 0, computer: "ok", lastSyncMs: null, ended: null, left: 0,
+  waiting: 0, computer: "ok", lastSyncMs: null, ended: null, left: 0, pausedMs: null, changing: null, pauseProblem: null,
 };
 const now = 1_800_000_000_000;
 
@@ -16,6 +16,12 @@ test("the status line says what the pendant is doing", () => {
   expect(pendantLine({ ...base, pendant: "syncing", received: 50, total: 200 }, now)).toBe("Copying from the pendant: 25%");
   expect(pendantLine({ ...base, pendant: "away", lastSyncMs: now - 3 * 3_600_000 }, now)).toBe("Pendant not in range, synced 3 h ago");
   expect(pendantLine({ ...base, pendant: "error", problem: "Bluetooth is off." }, now)).toBe("Bluetooth is off.");
+});
+
+test("a pause says since when, with the day once that is not today", () => {
+  const at = new Date(2026, 0, 5, 16, 38).getTime();
+  expect(pendantLine({ ...base, lastSyncMs: at, pausedMs: at }, at + 60_000)).toMatch(/^Paused since 4:38/);
+  expect(pausedLine(at, at + 86_400_000)).toMatch(/^Paused since Jan 5, 4:38/);
 });
 
 test("audio waiting on the phone is given as time, and says where it is held up", () => {

@@ -14,6 +14,7 @@ import {
   parseBlePacket,
   parseDeviceStatus,
   parsePendantMessage,
+  parseRecording,
 } from "./protocol";
 
 /** An open Bluetooth connection, as little of one as the protocol needs. */
@@ -50,12 +51,17 @@ export type SyncOptions = {
 };
 
 const TAIL_MS = 1500;
+const SETTLE_MS = 1000; // for the pendant to change state, and for anything it said before that to arrive
+const LOOKS = 3;
 const LOST = "The pendant disconnected before the download started.";
 
 export class Pendant {
   private encoder = new CommandEncoder();
   private reassembler = new Reassembler();
-  private statusWaiter: ((state: StorageState) => void) | null = null;
+  private statusWaiters = new Set<(state: StorageState) => void>();
+  /** Whether the pendant was recording when it last said. See parseRecording. */
+  recording: boolean | null = null;
+  onRecording: ((recording: boolean) => void) | null = null;
   private pages: FlashPage[] | null = null;
   private wake: (() => void) | null = null;
   private heard: (() => void) | null = null;
@@ -79,13 +85,42 @@ export class Pendant {
     await this.link.write(this.encoder.setMode(false, heard !== null));
   }
 
+  connected(): boolean {
+    return this.link.connected();
+  }
+
+  /**
+   * Stop or start recording. True once the pendant's own status agrees.
+   *
+   * Stop is sent again if the pendant is still recording: it treats the command as its button
+   * being held, so one sent while it was already stopped may have woken it. Start is not,
+   * since a pendant that has woken to silence looks the same as one that has not.
+   */
+  async setRecording(on: boolean, options: { settleMs?: number; statusTimeoutMs?: number } = {}): Promise<boolean> {
+    for (let sent = 0; sent < (on ? 1 : 2); sent++) {
+      await this.link.write(on ? this.encoder.startRecording() : this.encoder.stopRecording());
+      for (let look = 0; look < LOOKS; look++) {
+        await new Promise((resolve) => setTimeout(resolve, options.settleMs ?? SETTLE_MS));
+        this.recording = null; // only what it says from here on counts
+        await this.status(options.statusTimeoutMs);
+        if (this.recording === on) return true;
+      }
+    }
+    return false;
+  }
+
   private notified(data: Uint8Array): void {
-    if (!this.pages && !this.statusWaiter) this.heard?.();
+    if (!this.pages && !this.statusWaiters.size) this.heard?.();
     this.offerStatus(data);
     const packet = parseBlePacket(data);
     if (!packet) return;
     const payload = this.reassembler.add(packet);
     if (!payload) return;
+    const recording = parseRecording(payload);
+    if (recording !== null) {
+      this.recording = recording;
+      this.onRecording?.(recording);
+    }
     this.offerStatus(payload);
     if (this.pages) {
       // The pendant says other things mid-download, such as that it started recording.
@@ -98,16 +133,17 @@ export class Pendant {
   }
 
   private offerStatus(data: Uint8Array): void {
-    if (!this.statusWaiter) return;
+    if (!this.statusWaiters.size) return;
     const state = parseDeviceStatus(data);
-    if (state) this.statusWaiter(state);
+    if (state) for (const waiter of this.statusWaiters) waiter(state);
   }
 
   async status(timeoutMs = 8000): Promise<StorageState> {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let waiter: ((state: StorageState) => void) | undefined;
     try {
       const answer = new Promise<StorageState>((resolve, reject) => {
-        this.statusWaiter = resolve;
+        this.statusWaiters.add((waiter = resolve));
         timer = setTimeout(() => reject(new PendantError("The pendant did not report its storage.")), timeoutMs);
       });
       answer.catch(() => {}); // a failed write below must not leave this unhandled
@@ -115,7 +151,7 @@ export class Pendant {
       return await answer;
     } finally {
       clearTimeout(timer);
-      this.statusWaiter = null;
+      if (waiter) this.statusWaiters.delete(waiter);
     }
   }
 

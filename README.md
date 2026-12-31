@@ -26,8 +26,8 @@ before then usable.
 
 On your phone ([iPhone and Android](docs/guide.md#the-phone-app), still experimental):
 
-- **Runs the pendant**: pairs with it, syncs it over Bluetooth, and shows its
-  battery and how much room is left.
+- **Runs the pendant**: pairs with it, syncs it over Bluetooth, pauses and
+  resumes it, and shows its battery and how much room is left.
 - **Works offline**: playback, search, reminders and, if you turn it on,
   transcription with Whisper Tiny.
 - **Shares and exports** single recordings or whole months.

@@ -474,6 +474,13 @@ recordings before relying on it.
   still finish.
 - Tap the pendant status beside the Limitful logo or open **Settings**
   to check battery, space left and pending uploads, or choose **Sync now**.
+- **Pause recording**, in the same place, stops the pendant itself, as holding
+  its button for two seconds does. **Resume recording**, or the button, starts
+  it again. The pendant has to be in reach. The app shows Paused only once the
+  pendant confirms it, and stops showing it if the pendant is turned back on
+  by hand, though it can take a sync to find out. The commands were tried on
+  one pendant (firmware 1.1.20) from a computer; the app's buttons have so far
+  only been run against a simulated one.
 - **Tell me when syncing stops** sends a notification if nothing has come from
   the pendant for four hours, or it has under four hours of room left. One
   that would come between 10 at night and 8 in the morning waits until 8:30.
