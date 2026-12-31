@@ -10,7 +10,7 @@ import type { FreeWhen, Status } from "./engine";
 import type { Month } from "./library";
 import type { Note } from "./queue";
 import { recent, syncNow } from "./service";
-import type { Saved } from "./settings";
+import type { Saved, Theme } from "./settings";
 import { exportMonth } from "./share";
 import { failed, type Library } from "./useLibrary";
 import { computerWords, megabytes, monthName, storedWords } from "./words";
@@ -97,6 +97,22 @@ export function HistoryPage({ colours: c, now, back }: { colours: Colours; now: 
   </Page>;
 }
 
+const THEMES = [["system", "smartphone", "System"], ["light", "sun", "Light"], ["dark", "moon", "Dark"]] as const satisfies [Theme, IconName, string][];
+
+/** Light, dark, or whatever the phone is set to. */
+function Themes({ value, choose, colours: c }: { value: Theme; choose(value: Theme): void; colours: Colours }) {
+  return <View accessibilityRole="radiogroup" accessibilityLabel="Theme" style={{ flexDirection: "row", gap: 4, padding: 6 }}>
+    {THEMES.map(([mine, icon, name]) => {
+      const on = mine === value;
+      return <Pressable key={mine} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={name} accessibilityHint={mine === "system" ? "Follows your phone" : undefined} onPress={() => choose(mine)}
+        style={({ pressed }) => [ui.center, { flex: 1, minHeight: 64, gap: 5, paddingHorizontal: 4, paddingVertical: 10, borderRadius: 14, backgroundColor: on ? c.wash : "transparent", opacity: pressed ? 0.6 : 1 }]}>
+        <Feather name={icon} size={20} color={on ? c.accent : c.muted} />
+        <Text style={[ui.section, { fontFamily: on ? "Semi" : "Medium", color: on ? c.accent : c.muted, textAlign: "center" }]}>{name}</Text>
+      </Pressable>;
+    })}
+  </View>;
+}
+
 export function Settings({ saved, change, status, library, colours: c, close, go, erase, leave }: {
   saved: Saved; change(next: Saved): void; status: Status | null; library: Library; colours: Colours;
   close(): void; go(page: "erase" | "clears" | "export" | "history" | "web"): void; erase(): Promise<void>; leave(): Promise<void>;
@@ -133,6 +149,9 @@ export function Settings({ saved, change, status, library, colours: c, close, go
           on={speech.on || speech.state === "downloading"} disabled={speech.state === "downloading"} change={(on) => { library.setSpeech(on); }} colours={c} />
         <Row icon="archive" title="Export" detail="A zip file for each month" onPress={() => go("export")} colours={c} />
         <Row icon="trash-2" title="Erase this phone" onPress={ask} colours={c} last />
+      </Card>
+      <Card title="Theme" colours={c}>
+        <Themes value={saved.theme} colours={c} choose={(theme) => { if (theme !== saved.theme) change({ ...saved, theme }); }} />
       </Card>
       <Card title="Limitful" colours={c}>
         <Row link icon="help-circle" title="Guide" onPress={() => visit(REPO + "/blob/main/docs/guide.md#the-phone-app")} colours={c} />
