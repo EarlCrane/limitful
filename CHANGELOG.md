@@ -9,6 +9,9 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 - Swipe the phone app's calendar down to close it. The app needs rebuilding.
   ([@andreibondarev])
+- Checking off a reminder in the phone app draws the tick and runs a line
+  through the words before the reminder moves out of the way. With Reduce
+  Motion on it changes at once, as before. ([@andreibondarev])
 - **The phone app is redesigned around the pendant.** A bar above the tabs says
   Connected, with a green light, or turns gold and says Not connected, with a
   button to connect. It opens a page for the pendant with its battery, what is
