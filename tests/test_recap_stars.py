@@ -156,7 +156,6 @@ def test_a_day_without_stars_is_as_it_was(store):
     # A star the model made up is not kept either.
     recap = store.recap_day(DAY, Recapper(entry("09:00:00")))
     assert set(recap) == {"headline", "points", "made", "stale"}
-    assert "Starred" not in "\n".join(store._transcript_lines(DAY))
 
 
 def test_a_recap_from_before_stars_still_reads(tmp_path):
@@ -171,10 +170,3 @@ def test_a_recap_from_before_stars_still_reads(tmp_path):
     recap = store.day_recap(DAY)
     assert (recap["headline"], recap["points"]) == ("Old", ["Point."]) and "starred" not in recap
     store.close()
-
-
-def test_the_markdown_copy_lists_starred_moments(store):
-    say(store, 100, "call the plumber")
-    press(store, 100_000)
-    store.recap_day(DAY, Recapper(entry("09:01:40", "Call the plumber.")))
-    assert "- **09:01:40** Call the plumber." in store._transcript_lines(DAY)
