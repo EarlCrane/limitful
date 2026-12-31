@@ -21,6 +21,10 @@ concurrency:
 
 jobs:
   android:
+    strategy: # temporary
+      fail-fast: false
+      matrix:
+        try: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     defaults:
@@ -74,7 +78,7 @@ jobs:
           $tools/aapt2 dump permissions limitful-debug-signed.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: limitful-android
+          name: limitful-android-${{ matrix.try }}
           path: mobile/limitful-debug-signed.apk
       - run: |
           curl -fsSL https://get.maestro.mobile.dev | bash
@@ -97,11 +101,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-pictures
+          name: android-pictures-${{ matrix.try }}
           path: mobile/pictures
           include-hidden-files: true # where maestro puts them
 
   iphone:
+    if: false # temporary
     runs-on: macos-latest
     timeout-minutes: 90
     defaults:
