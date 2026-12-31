@@ -11,6 +11,7 @@ import { midnight } from "./dates";
 import { Dock } from "./Dock";
 import type { Status } from "./engine";
 import { Erased, ErasePage } from "./Erase";
+import { ClaudePage, SpeechPage } from "./Keys";
 import { Lifelog } from "./Lifelog";
 import { Pendant } from "./Pendant";
 import { usePlayback } from "./playback";
@@ -26,7 +27,7 @@ import { type Dock as State, dock } from "./words";
 
 const TABS = [["Lifelog", "book-open"], ["Search", "search"], ["Reminders", "check-circle"]] as const satisfies [string, IconName][];
 type Tab = (typeof TABS)[number][0];
-type Page = { kind: "pendant" | "settings" | "erase" | "erased" | "clears" | "export" | "history" | "web" | "browser" | "link" } | { kind: "talk"; at: number };
+type Page = { kind: "pendant" | "settings" | "erase" | "erased" | "clears" | "export" | "history" | "web" | "browser" | "link" | "speech" | "claude" } | { kind: "talk"; at: number };
 
 export function Home({ saved, change, colours: c, leave, erase, offer, answered }: {
   saved: Saved; change(next: Saved): void; colours: Colours; leave(): Promise<void>; erase(): Promise<void>; offer: Offer | null; answered(): void;
@@ -91,6 +92,8 @@ export function Home({ saved, change, colours: c, leave, erase, offer, answered 
         done={() => setPages((was) => was.at(-1)?.kind === "erase" ? [...was.slice(0, -1), { kind: "erased" }] : was)} />;
       case "erased": return <Erased {...{ saved, status, library }} colours={c} close={back} />;
       case "clears": return <ClearsPage saved={saved} change={change} colours={c} back={back} />;
+      case "speech": return <SpeechPage {...{ saved, change, library }} colours={c} back={back} />;
+      case "claude": return <ClaudePage {...{ saved, change, library }} colours={c} back={back} />;
       case "export": return <ExportPage library={library} colours={c} back={back} />;
       case "history": return <HistoryPage colours={c} now={now} back={back} />;
       case "web": return <WebApp {...{ saved, change, status, library, now, signOut }} colours={c} close={back} browse={() => open({ kind: "browser" })} relink={() => open({ kind: "link" })} />;
@@ -111,7 +114,7 @@ export function Home({ saved, change, colours: c, leave, erase, offer, answered 
       importantForAccessibility={covered ? "no-hide-descendants" : "auto"} accessibilityElementsHidden={covered}>
       {TABS.map(([name]) => <View key={name} style={{ flex: 1, display: name === tab ? "flex" : "none" }}>
         {name === "Lifelog" ? <Lifelog library={library} colours={c} now={now} settings={() => open({ kind: "settings" })} pendant={() => open(saved.demo ? { kind: "settings" } : { kind: "pendant" })} open={(found) => talk(found.start)} />
-          : name === "Search" ? <Search library={library} colours={c} now={now} open={talk} />
+          : name === "Search" ? <Search library={library} colours={c} now={now} open={talk} setUp={saved.demo ? undefined : () => open({ kind: "claude" })} />
           : <Reminders library={library} colours={c} now={now} open={talk} />}
       </View>)}
       {!typing && <>

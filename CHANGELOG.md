@@ -9,6 +9,16 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 - Swipe the phone app's calendar down to close it. The app needs rebuilding.
   ([@andreibondarev])
+- **The phone app works on its own; the web app is optional.** With your own
+  Claude key it writes titles, summaries, day recaps and suggested reminders,
+  and answers questions in Search, without a computer. Nothing is sent until
+  you add a key. Conversations from the phone do not say who is speaking. The
+  app needs rebuilding. ([@andreibondarev])
+- The phone app turns speech into text with a larger model than before (190 MB
+  on iPhone, 60 MB on Android), or sends the audio to Deepgram with your own
+  key, and each line now has its own time. It works while the app is open, and
+  while the phone charges when iOS or Android allows. If you had this turned on, turn it on
+  again. ([@andreibondarev])
 - Checking off a reminder in the phone app draws the tick and runs a line
   through the words before the reminder moves out of the way. With Reduce
   Motion on it changes at once, as before. ([@andreibondarev])
@@ -189,7 +199,7 @@ To get them, pull and run `uv sync`. What is planned is in the
   event beside each conversation. ([@andreibondarev])
 - If you chose Deepgram or Claude, the event's name and the names invited now
   go to that service with the conversation. See
-  [What leaves your computer](README.md#what-leaves-your-computer).
+  [What leaves your computer or phone](README.md#what-leaves-your-computer-or-phone).
   ([@andreibondarev])
 
 ## 2026-12-05

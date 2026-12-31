@@ -8,6 +8,7 @@ import { Brand, dark, fonts, forest, gold, light, ui } from "./src/brand";
 import { addDemo, removeDemo } from "./src/demo";
 import { Home } from "./src/Home";
 import { Mishap } from "./src/Mishap";
+import prompts from "./src/prompts.json";
 import { openQueue } from "./src/queue";
 import { client, type Offer, readOffer } from "./src/server";
 import { booted, eraseEverything, start, stop } from "./src/service";
@@ -15,7 +16,7 @@ import { forget, load, type Saved, save } from "./src/settings";
 import { Welcome } from "./src/Welcome";
 
 const FRESH: Saved = { local: true, address: "", token: null, freeWhen: "computer", alerts: true, live: false, light: null,
-  speech: false, restore: true, background: true, theme: "system", demo: false };
+  speech: false, hears: "phone", deepgramKey: null, claudeKey: null, claudeModel: prompts.model, restore: true, background: true, theme: "system", demo: false };
 
 export default function App() {
   const [ready, fontError] = useFonts(fonts);
@@ -88,7 +89,7 @@ export default function App() {
           <Brand width={160} />
           <ActivityIndicator color={gold} />
         </View> : saved?.local ? <Home saved={saved} change={change} colours={colours} leave={leave} erase={erase} offer={offer} answered={() => setOffer(null)} />
-          : <Welcome colours={colours} begin={(freeWhen) => change({ ...FRESH, freeWhen })}
+          : <Welcome colours={colours} begin={(chosen) => change({ ...FRESH, ...chosen })}
             samples={() => { samples().catch(() => Alert.alert("Could not open the sample recordings.")); }} />}
       </Mishap>
     </View>

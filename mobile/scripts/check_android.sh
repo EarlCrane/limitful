@@ -19,7 +19,7 @@ explain() {
   adb exec-out screencap -p > "$out/failed.png"
   adb shell uiautomator dump /sdcard/screen.xml && adb shell cat /sdcard/screen.xml | grep -oE '(text|content-desc|package)="[^"]+"' | uniq
   find "$out/debug" -name maestro.log -exec cat {} + | grep -E "ERROR|Exception|Unable|Caused" | cut -c1-400 | tail -15
-  adb logcat -d | grep -E "FATAL|ANR in|ReactNativeJS|AndroidRuntime|lowmemorykiller.*limitful" | tail -250
+  adb logcat -d | grep -E "FATAL|ANR in|ReactNativeJS|AndroidRuntime|lowmemorykiller.*limitful" | tail -40
   exit $failed
 }
 trap explain EXIT
@@ -34,7 +34,7 @@ for _ in $(seq 90); do
 done
 [ $steady -ge 10 ]
 # The emulator's own home screen freezes at times while it starts, and Android's question about
-# that covers the app. Nothing here needs it. Android has a blank one to fall back on.
+# that covers the app. Without it, Android puts an empty screen in its place.
 adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher
 adb install -r "$apk"
 timeout 120 adb shell am wait-for-broadcast-idle # just started, it is still busy, and with the new app too

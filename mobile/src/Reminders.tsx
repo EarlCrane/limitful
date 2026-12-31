@@ -1,4 +1,4 @@
-/** The third tab: what the computer heard you say you would do, and what you wrote down yourself. */
+/** The third tab: what you were heard to say you would do, and what you wrote down yourself. */
 
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Keyboard, Pressable, ScrollView, Text, TextInput, View } from "react-native";
@@ -6,6 +6,7 @@ import type { Reminder } from "./archive";
 import { type Colours, forest, gold, IconButton, Solid, Star, ui } from "./brand";
 import { Tick } from "./Conversation";
 import { dayName, midnight } from "./dates";
+import { ours } from "./talks";
 import { failed, type Library } from "./useLibrary";
 
 const TICK_MS = 220, STRIKE_MS = 320, REST_MS = 250;
@@ -87,7 +88,8 @@ export function Reminders({ library, colours: c, now, open }: { library: Library
         <Star size={48} />
         <Text style={[ui.heading, { fontSize: 24, lineHeight: 30, color: c.ink }]}>Nothing to remember</Text>
         <Text style={[ui.small, { color: c.muted, textAlign: "center" }]}>{linked ? "What you say you will do shows up here once your computer has heard it. Or add one below."
-          : "Add one below. With the web app linked, what you say you will do shows up here too."}</Text>
+          : library.claude ? "What you say you will do shows up here once Claude has written up the conversation. Or add one below."
+          : "Add one below. With a Claude key in Settings, or the web app linked, what you say you will do shows up here too."}</Text>
       </View>}
       {groups.slice(0, 2).map((group) => section(...group))}
       {tasks.length > 0 && <View>
@@ -115,8 +117,9 @@ export function Reminders({ library, colours: c, now, open }: { library: Library
       {items.map((item, i) => {
         const at = item.line?.start ?? item.start;
         return <Line key={item.id} words={item.text} done={item.status === "done"} last={i === items.length - 1} colours={c}
-          toggle={() => linked!.toggle(item)} redraw={library.again}
-          under={{ label: item.from, press: at ? () => open(at) : undefined }} />;
+          toggle={() => library.tick(item)} redraw={library.again}
+          under={{ label: item.from, press: at ? () => open(at) : undefined }}
+          remove={ours(item.id) ? () => { library.dismiss(item).catch(failed); } : undefined} />;
       })}
     </View> : null;
   }

@@ -2,8 +2,9 @@
 
 The phone pairs directly with the pendant and keeps the Lifelog in SQLite.
 Play, name, search, share, export and delete recordings, transcribe with
-Whisper Tiny and keep reminders offline. Link the web app on your computer for a second copy,
-summaries and Ask. See [setup and data retention](../docs/guide.md#the-phone-app).
+Whisper and keep reminders offline. Add your own Claude key for summaries, recaps and
+answers, and a Deepgram key to transcribe in the cloud instead. Link the web app on your
+computer for a second copy, speaker names and a big screen. See [setup and data retention](../docs/guide.md#the-phone-app).
 
 **Start with expendable recordings and choose Phone and web app.**
 The standalone flow has run on an iPhone simulator and an Android emulator,

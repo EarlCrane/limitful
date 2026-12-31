@@ -12,7 +12,6 @@ const month = (ms: number, by: number) => new Date(new Date(ms).getFullYear(), n
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2026, 1, 1 + i).toLocaleDateString([], { weekday: "short" }));
 export const conversations = (n: number) => `${n} conversation${n === 1 ? "" : "s"}`;
 
-let opened = 0;
 const ios = Platform.OS === "ios";
 // A modal takes any touch nobody asks for, and then the sheet is not asked about its moves. The parts of
 // the sheet ask for themselves. Were the sheet to do it for them, Android would not scroll the list.
@@ -37,7 +36,6 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
   const listed = days.filter((day) => day.day >= shown && day.day < next);
   const sameYear = new Date(shown).getFullYear() === new Date(today).getFullYear();
 
-  const [pad] = useState(() => opened++ % 2 ? 900 : 12);
   const scrolled = useRef(0), began = useRef(0), latest = useRef(close), list = useRef<FlatList<Day>>(null);
   // Android's list takes a drag for itself before the sheet can. So a touch at the top of the list first
   // holds the list still, and lets go of it once the finger turns out to go up.
@@ -48,26 +46,29 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
     const back = () => Animated.spring(down, { toValue: 0, bounciness: 0, useNativeDriver: true }).start();
     return PanResponder.create({
       // Pulling down moves the sheet only from the top of the list. Further down, it scrolls the list.
-      onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => { if (dy < 0) hold(false); console.log("SWIPE move", scrolled.current, dx, dy); return scrolled.current <= 0 && dy > 4 && dy > Math.abs(dx); },
+      onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => {
+        if (dy < 0) hold(false);
+        return scrolled.current <= 0 && dy > 4 && dy > Math.abs(dx);
+      },
       onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_, { dy }) => down.setValue(Math.max(0, dy)),
-      onPanResponderRelease: (_, { dy, vy }) => { console.log("SWIPE release", dy, vy); if (dy > 120 || (dy > 0 && vy > 0.5)) latest.current(); else back(); },
-      onPanResponderGrant: () => console.log("SWIPE grant"),
-      onPanResponderTerminate: () => { console.log("SWIPE terminated"); back(); },
+      onPanResponderRelease: (_, { dy, vy }) => { if (dy > 120 || (dy > 0 && vy > 0.5)) latest.current(); else back(); },
+      onPanResponderTerminate: back,
     });
   });
 
   return <View style={{ flex: 1, paddingTop: ios ? 0 : insets.top + 6, backgroundColor: ios ? c.bg : "#0c1511aa" }}>
     {!ios && <Pressable accessibilityLabel="Close the calendar" onPress={close} style={{ height: 24 }} />}
-    <Animated.View onTouchStart={(e) => { hold(!ios && scrolled.current <= 0); console.log("SWIPE touch", e.nativeEvent.pageX, e.nativeEvent.pageY); }} onTouchMove={(e) => console.log("SWIPE touch moves", e.nativeEvent.pageY)}
-      onTouchEnd={() => { hold(false); console.log("SWIPE touch ends"); }} onTouchCancel={() => { hold(false); console.log("SWIPE touch cancelled"); }} accessibilityViewIsModal {...(ios ? {} : pan.panHandlers)}
+    <Animated.View accessibilityViewIsModal {...(ios ? {} : { ...pan.panHandlers, onTouchStart: () => hold(scrolled.current <= 0), onTouchEnd: () => hold(false), onTouchCancel: () => hold(false) })}
       style={{ flex: 1, backgroundColor: c.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, transform: [{ translateY: down }] }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={12} style={[ui.center, { paddingTop: 10, paddingBottom: 8 }]}>
         <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.off }} />
       </Pressable>
       <FlatList ref={list} onScroll={(event) => { scrolled.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={16}
-        onScrollBeginDrag={(event) => { began.current = event.nativeEvent.contentOffset.y; console.log("SWIPE list begins", began.current); }} onScrollEndDrag={(e) => { console.log("SWIPE list ends", e.nativeEvent.contentOffset.y); if (!ios && began.current <= 0 && e.nativeEvent.contentOffset.y <= 0) close(); }}
-                onContentSizeChange={(_, h) => console.log("SWIPE content", h)} onLayout={(e) => console.log("SWIPE list", e.nativeEvent.layout.height)} data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: pad, flexGrow: 1 }]}
+        // A flick can still be too quick to hold the list for. One that began and ended at the top went down.
+        onScrollBeginDrag={(event) => { began.current = event.nativeEvent.contentOffset.y; }}
+        onScrollEndDrag={(event) => { if (!ios && began.current <= 0 && event.nativeEvent.contentOffset.y <= 0) close(); }}
+        data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: 12, flexGrow: 1 }]}
         ListFooterComponent={<View {...claim} style={{ flex: 1 }} />} ListFooterComponentStyle={{ flexGrow: 1 }}
         ListHeaderComponent={<View {...claim} style={{ borderBottomWidth: 1, borderBottomColor: c.line, paddingBottom: 14 }}>
           <View style={[ui.between, { paddingHorizontal: 20, paddingVertical: 4, marginBottom: 12 }]}>

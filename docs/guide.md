@@ -455,16 +455,39 @@ recordings before relying on it.
   chart of when they were. Five minutes of silence ends a conversation. Tap the
   day's name for a calendar.
 - **Listen and read.** Open a conversation to read it and play it. Tap a line to
-  hear it from there, or the waveform to jump. **Turn speech into text**
-  downloads Whisper Tiny (78 MB) from Hugging Face, checks the file, and works
-  on the phone while the app is open. Rename a conversation, or delete
+  hear it from there, or the waveform to jump. Rename a conversation, or delete
   its audio, under the three dots. Sound carries on with the screen locked.
+- **Speech into text**, under Settings, has three choices.
+  - **On this phone** downloads a Whisper model from Hugging Face (190 MB on
+    iPhone, 60 MB on Android) and checks the file. No audio leaves the phone. It
+    works while the app is open, and while the phone charges: an iPhone chooses
+    when, usually overnight, and Android needs **Sync in the background** on.
+  - **Deepgram** is faster and more accurate, and gets the audio of your
+    recordings. Paste a key from [console.deepgram.com](https://console.deepgram.com/signup).
+    Limitful asks Deepgram not to train on it. Deepgram's list price was about
+    $0.26 to $0.29 for an hour of audio in December 2026. Opting out of training
+    can cost a discount, so check your first bill: it may be about double that.
+  - **Off** leaves recordings as sound, or to your computer if one is linked.
+- **Summaries and answers**, under Settings, needs a key from
+  [platform.claude.com](https://platform.claude.com/settings/keys). Claude then
+  writes a title, a summary and suggested reminders for each conversation of the
+  last seven days once it has been over for five minutes, and a recap of each day that
+  is over. For an older conversation, open it and tap **Summarise**. The text of
+  your conversations and your questions go to Anthropic, never the audio, and
+  Anthropic charges your account. You can choose the model there.
+- **No speaker names.** What the phone transcribes does not say who
+  was talking. The web app does that.
+- **With both a Claude key and the web app linked**, the computer goes on writing
+  its own summaries, and the phone writes only what has had none for a day.
+  Questions go to the computer first, and to Claude from the phone if it cannot
+  answer.
 - **Mark a moment**, from the pendant's page as it happens or while listening
   back. Marks show in the Lifelog and beside the line. They stay on this phone.
 - **Search** looks through names and transcripts on the phone as you type. With
   the web app linked, **Ask your computer** answers a question and links to the
-  moments it used.
-- **Reminders** holds the ones you add and, with the web app linked, the ones
+  moments it used. With a Claude key, **Ask Claude** does the same without a
+  computer: Claude looks through the text on the phone and sees what it finds.
+- **Reminders** holds the ones you add and, with a Claude key or the web app linked, the ones
   it heard. Tap where one came from to hear it.
 - **Share and export.** Share a conversation's audio or transcript from its own
   page. **Settings → Export** makes a zip for each month, with
@@ -481,7 +504,7 @@ recordings before relying on it.
   rely on it before giving the pendant away.
 - **Light or dark** follows your phone, or choose one under **Settings → Theme**.
 - **Erase this phone**, under Settings, removes recordings,
-  transcripts, reminders, the speech model and the link to the web app.
+  transcripts, summaries, reminders, the speech model, your keys and the link to the web app.
   Copies on the pendant and computer stay.
 - **No pendant yet?** Choose **Try it with sample recordings** on the
   first screen. **Set up** in the bar removes them.
