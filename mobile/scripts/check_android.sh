@@ -34,12 +34,8 @@ for _ in $(seq 90); do
 done
 [ $steady -ge 10 ]
 # The emulator's own home screen freezes at times while it starts, and Android's question about
-# that covers the app. Android reads this setting again when the appearance changes. It then closes
-# whatever freezes, Limitful too, which the walk-through would notice.
-adb shell settings put global hide_error_dialogs 1
-adb shell cmd uimode night yes
-adb shell cmd uimode night no
-adb shell dumpsys activity | grep -i "showdialogs" || true
+# that covers the app. Without it, Android puts an empty screen in its place.
+adb shell pm disable-user --user 0 com.google.android.apps.nexuslauncher
 adb install -r "$apk"
 timeout 120 adb shell am wait-for-broadcast-idle # just started, it is still busy, and with the new app too
 cd "$out"
