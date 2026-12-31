@@ -19,7 +19,7 @@ explain() {
   adb exec-out screencap -p > "$out/failed.png"
   adb shell uiautomator dump /sdcard/screen.xml && adb shell cat /sdcard/screen.xml | grep -oE '(text|content-desc|package)="[^"]+"' | uniq
   find "$out/debug" -name maestro.log -exec cat {} + | grep -E "ERROR|Exception|Unable|Caused" | cut -c1-400 | tail -15
-  adb logcat -d | grep -E "FATAL|ANR in|ReactNativeJS|AndroidRuntime|lowmemorykiller.*limitful" | tail -40
+  adb logcat -d | grep -E "FATAL|ANR in|ReactNativeJS|AndroidRuntime|lowmemorykiller.*limitful" | tail -250
   exit $failed
 }
 trap explain EXIT
