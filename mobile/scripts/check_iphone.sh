@@ -13,6 +13,9 @@ phone=$(xcrun simctl list devices available -j | python3 -c "
 import json, sys
 found = [d for each in json.load(sys.stdin)['devices'].values() for d in each if d['name'].startswith('iPhone')]
 print(sorted(found, key=lambda d: 'Pro Max' not in d['name'])[0]['udid'])")
+# On GitHub's machine, not yours: Spotlight indexes the whole simulator while it starts.
+[ -z "${GITHUB_ACTIONS:-}" ] || sudo mdutil -a -i off > /dev/null
+date +%T
 xcrun simctl boot "$phone"
 xcrun simctl bootstatus "$phone" | tail -1
 xcrun simctl install "$phone" "$app"
@@ -22,7 +25,7 @@ xcrun simctl install "$phone" "$app"
 for _ in $(seq 24); do
   now=$(top -l 2 -s 8 -n 6 -o cpu -stats cpu,command | awk '/^Processes/ {n++} n == 2')
   idle=$(echo "$now" | sed -nE 's/.* ([0-9]+)\.[0-9]+% idle.*/\1/p')
-  echo "$(date +%T) ${idle:-?}% free, busiest: $(echo "$now" | tail -6 | tr -s ' \n' ' ')"
+  echo "$(date +%T) $(echo "$now" | grep "^CPU usage"), $(echo "$now" | grep -oE "^Processes: [0-9]+"), busiest: $(echo "$now" | tail -6 | tr -s ' \n' ' ')"
   [ "${idle:-0}" -ge 33 ] && break
 done
 
