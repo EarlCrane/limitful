@@ -88,7 +88,7 @@ async def start_again(device):
 
 
 async def run(args):
-    if args.backup.exists() and any(args.backup.iterdir()):
+    if not args.skip_copy and args.backup.exists() and any(args.backup.iterdir()):
         say("the backup folder must be new or empty"); return 2
     device = await client.find(20)
     if device is None:
@@ -98,16 +98,19 @@ async def run(args):
         async with Tester(device) as p:
             before = await p.status()
             say(f"pages on the pendant: {before.page_count}")
-            store = Store(args.backup)
-            try:
-                result = await p.sync(store, ack=False)
-                kept = store.page_count()
-                store.export_audio()
-            finally:
-                store.close()
-            say(f"copy: {result.reason}, {result.pages_received} received, {kept} saved")
-            if result.reason not in ("caught_up", "empty") or result.pages_received < before.page_count:
-                say("the copy is not complete, so nothing was sent"); return 1
+            if args.skip_copy:
+                say("not copying the recordings, as asked")
+            else:
+                store = Store(args.backup)
+                try:
+                    result = await p.sync(store, ack=False)
+                    kept = store.page_count()
+                    store.export_audio()
+                finally:
+                    store.close()
+                say(f"copy: {result.reason}, {result.pages_received} received, {kept} saved")
+                if result.reason not in ("caught_up", "empty") or result.pages_received < before.page_count:
+                    say("the copy is not complete, so nothing was sent"); return 1
             base = await growth(p, "BASELINE", args.seconds)
             if min(base) < 3:
                 say("the pendant is not steadily storing audio, so a test would prove nothing"); return 1
@@ -135,10 +138,13 @@ async def run(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--backup", type=Path, required=True)
+    ap.add_argument("--backup", type=Path, help="new folder to copy the recordings to")
+    ap.add_argument("--skip-copy", action="store_true", help="when nothing on the pendant matters")
     ap.add_argument("--send", action="store_true")
     ap.add_argument("--seconds", type=float, default=60)
     args = ap.parse_args()
+    if bool(args.backup) == args.skip_copy:
+        ap.error("give either --backup NEW_FOLDER or --skip-copy")
     done = threading.Event()
     threading.Thread(target=listen_usb, args=(done,), daemon=True).start()
     try:
