@@ -2,8 +2,9 @@
 
 import Feather from "@expo/vector-icons/Feather";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Circle, Path } from "react-native-svg";
 import { Button, type Colours, forest, gold, green, IconButton, knob, pale, paper, Solid, Top, ui } from "./brand";
 import { clock, dayKey, dayName, elapsed, midnight, span } from "./dates";
 import { measure } from "./media";
@@ -171,7 +172,7 @@ export function Conversation({ at, library, playback, colours: c, now, close }: 
               const done = item.status === "done";
               return <Pressable key={each.id} accessibilityRole="checkbox" accessibilityLabel={each.text} accessibilityState={{ checked: done }} style={[ui.row, { minHeight: 32, paddingVertical: 4 }]}
                 onPress={() => { linked?.toggle(item).then(() => { library.redraw(); library.again(); }).catch(failed); }}>
-                <Tick on={done} size={20} edge={c.accent} />
+                <Tick at={done ? 1 : 0} size={20} edge={c.accent} />
                 <Text style={[ui.label, { flex: 1, fontSize: 16, color: done ? c.muted : c.ink, textDecorationLine: done ? "line-through" : "none" }]}>{each.text}</Text>
               </Pressable>;
             })}
@@ -197,8 +198,16 @@ export function Conversation({ at, library, playback, colours: c, now, close }: 
   </KeyboardAvoidingView>;
 }
 
-export function Tick({ on, size, edge }: { on: boolean; size: number; edge: string }) {
-  return <View style={[ui.center, { width: size, height: size, borderRadius: size / 2, borderWidth: on ? 0 : 2, borderColor: edge, backgroundColor: on ? green : "transparent" }]}>
-    {on && <Feather name="check" size={size * 0.62} color={paper} />}
+/** `at` is how far it is ticked, 0 to 1: the circle fills, then the tick is drawn. */
+export function Tick({ at, size, edge }: { at: number; size: number; edge: string }) {
+  const fill = Math.min(1, at / 0.5), drawn = Math.max(0, (at - 0.3) / 0.7);
+  return <View style={{ width: size, height: size }}>
+    {at < 1 && <View style={[StyleSheet.absoluteFill, { borderRadius: size / 2, borderWidth: 2, borderColor: edge }]} />}
+    {at > 0 && <Svg width={size} height={size} viewBox="0 0 24 24" style={StyleSheet.absoluteFill}>
+      <Circle cx={12} cy={12} r={12 * fill} fill={green} />
+      {drawn > 0 && <Path d="M 7.04 12 L 10.14 15.1 L 16.96 8.28" fill="none" stroke={paper} strokeWidth={1.24} strokeLinecap="round" strokeLinejoin="round"
+        strokeDasharray={[TICK, TICK]} strokeDashoffset={TICK * (1 - drawn)} />}
+    </Svg>}
   </View>;
 }
+const TICK = 14.1; // the length of the path above
