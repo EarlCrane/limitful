@@ -7,6 +7,18 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-30
 
+- Starred moments: a quick press of the pendant's button now shows in Limitful,
+  as a star on the day's strip, on the conversation and on the line, with the
+  words around it shaded. A day can be kept to its starred conversations, a new
+  **Starred** page (the `s` key) lists them all, `limitful stars` prints them,
+  and assistants get a read-only `limitful_list_stars` tool. For audio already
+  synced, run `limitful stars --rescan` once. The meaning of what the pendant
+  records was worked out from its stored pages and is partly guesswork.
+  ([@EarlCrane])
+- The day's recap covers starred moments, in a **Starred moments** block under
+  the headline: each star with its time, what was starred and whether it is
+  something to do, linking to its line. A star that syncs after a recap was
+  written has it written again. ([@EarlCrane])
 - Pause the pendant from the phone app, under Settings. The pendant itself
   stops recording until you resume, and the app says Paused only once the
   pendant confirms it. ([@andreibondarev])
