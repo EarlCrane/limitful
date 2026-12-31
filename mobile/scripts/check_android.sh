@@ -24,13 +24,34 @@ explain() {
 }
 trap explain EXIT
 
-# "adb root" restarts the connection a moment later, so waiting for the device can end too soon.
-adb root
-for _ in $(seq 60); do [ "$(adb shell id -u | tr -d '\r')" = 0 ] && break; sleep 1; done
+# The connection drops when "adb root" restarts it, and now and then by itself just after the
+# emulator starts. Ask again until it has been root, without a break, for ten seconds.
+steady=0
+for _ in $(seq 90); do
+  if [ "$(adb shell id -u 2>&1 | tr -d '\r')" = 0 ]; then steady=$((steady + 1)); else steady=0; adb root || true; fi
+  [ $steady -ge 10 ] && break
+  sleep 1
+done
+[ $steady -ge 10 ]
+# The emulator's own home screen freezes at times while it starts, and Android's question about
+# that covers the app. Android reads this setting again when the appearance changes. It then closes
+# whatever freezes, Limitful too, which the walk-through would notice.
+adb shell settings put global hide_error_dialogs 1
+adb shell cmd uimode night yes
+adb shell cmd uimode night no
+adb shell dumpsys activity | grep -i "showdialogs" || true
 adb install -r "$apk"
 timeout 120 adb shell am wait-for-broadcast-idle # just started, it is still busy, and with the new app too
 cd "$out"
-maestro test --debug-output "$out/debug" "$flows/walk.yaml"
+walk() { maestro test --debug-output "$out/debug" "$flows/walk.yaml"; }
+# The emulator now and then drops its connection for a second, soon after starting. That says
+# nothing about the app, so start over, once. Any other failure stands.
+if ! walk; then
+  grep -rqs --include=maestro.log "device offline" "$out/debug"
+  echo "::warning::The emulator dropped its connection, so the walk-through starts over."
+  timeout 60 adb wait-for-device
+  walk
+fi
 adb pull /data/data/$app/cache/share "$out/share"
 python3 "$flows/../scripts/check_export.py" "$out"/share/*.zip
 rm -r "$out/share"
