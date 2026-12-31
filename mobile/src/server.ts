@@ -1,9 +1,10 @@
-/** The Lifelog on the computer: signing in, and handing it pages. */
+/** The web app on the computer: linking to it, and handing it pages. */
 
 import { type Computer, SignedOut, Unreachable } from "./engine";
 import { type FlashPage, encodePages } from "./pendant/protocol";
 
 const TIMEOUT_MS = 20_000;
+const FIRST_TRY_MS = 6_000; // while there is another address to try
 
 /** What the person typed, as an address: "192.168.1.20:4748" becomes "http://192.168.1.20:4748". */
 export function tidyAddress(typed: string): string {
@@ -11,9 +12,30 @@ export function tidyAddress(typed: string): string {
   return /^https?:\/\//i.test(text) ? text : `http://${text}`;
 }
 
-async function call(url: string, init: RequestInit): Promise<Response> {
+/** What a code to link this phone holds, from the QR code the web app shows. */
+export type Offer = { addresses: string[]; code: string };
+
+/** "limitful://link?code=12345678&address=http://…&address=http://…", or null if it is anything else. */
+export function readOffer(url: string | null | undefined): Offer | null {
+  const query = /^limitful:\/\/link\/?\?(.*)$/i.exec(url ?? "")?.[1];
+  if (query === undefined) return null;
+  const offer: Offer = { addresses: [], code: "" };
+  try {
+    for (const pair of query.split("&")) {
+      const cut = pair.indexOf("=");
+      const value = decodeURIComponent(pair.slice(cut + 1).replace(/\+/g, " ")).trim();
+      if (pair.slice(0, cut) === "code") offer.code = value;
+      if (pair.slice(0, cut) === "address" && value) offer.addresses.push(tidyAddress(value));
+    }
+  } catch {
+    return null; // not text we wrote
+  }
+  return offer.addresses.length && /^\d+$/.test(offer.code) ? offer : null;
+}
+
+async function call(url: string, init: RequestInit, wait = url.endsWith("/api/ask") ? 180_000 : TIMEOUT_MS): Promise<Response> {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), url.endsWith("/api/ask") ? 180000 : TIMEOUT_MS);
+  const timer = setTimeout(() => stop.abort(), wait);
   try {
     return await fetch(url, { ...init, signal: stop.signal });
   } catch (err) {
@@ -23,28 +45,36 @@ async function call(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
-/** A session token for the passcode. Throws with words for the person if it is refused. */
-export async function signIn(address: string, passcode: string): Promise<string> {
-  let reply: Response;
-  try {
-    reply = await call(`${address}/api/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ passcode, token: true }),
-    });
-  } catch {
+/**
+ * Swap the code on the computer's screen for a session, at the first address that answers: a computer
+ * can have one for this Wi-Fi and one that works from anywhere. Throws with words for the person.
+ */
+export async function link(addresses: string[], code: string): Promise<{ address: string; token: string }> {
+  let reply: Response | null = null;
+  let address = "";
+  for (const [at, each] of addresses.entries()) {
+    address = each;
+    try {
+      reply = await call(`${each}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code.replace(/\s/g, ""), token: true }),
+      }, at < addresses.length - 1 ? FIRST_TRY_MS : TIMEOUT_MS);
+      break;
+    } catch { /* not this one; try the next */ }
+  }
+  if (!reply) {
     throw new Error(
-      "Could not reach that address. Check the phone is on the same network as the computer, " +
-        "and that phone access is on under Settings, Phone.",
+      "Could not reach the computer. Check that both are on the same Wi-Fi and that the code is still on its screen.",
     );
   }
-  if (reply.status === 401) throw new Error("That is not the passcode.");
-  if (reply.status === 429) throw new Error("Too many wrong passcodes. Wait five minutes and try again.");
+  if (reply.status === 401) throw new Error("That code is not right, or has run out. Make a new one on the computer.");
+  if (reply.status === 429) throw new Error("Too many wrong codes. Wait five minutes and try again.");
   const body = reply.ok ? await reply.json().catch(() => null) : null;
   if (!body || typeof body.token !== "string") {
-    throw new Error("That address answered, but not like a Lifelog. Update Limitful on the computer and check the address.");
+    throw new Error("That address answered, but not like Limitful. Update Limitful on the computer and check the address.");
   }
-  return body.token;
+  return { address, token: body.token };
 }
 
 export function computer(address: string, token: string): Computer {
@@ -84,7 +114,7 @@ export function client(address: string, token: string) {
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       ...(data && { method: "POST", body: JSON.stringify(data) }),
     });
-    if (reply.status === 401) throw new SignedOut("Reconnect your computer under Settings.");
+    if (reply.status === 401) throw new SignedOut("Link the web app again under Settings.");
     if (!reply.ok) throw new Error((await reply.text()).slice(0, 180) || "Could not reach your archive.");
     if (path === "/api/ask") {
       const result = JSON.parse((await reply.text()).trim().split("\n").pop() || "{}");

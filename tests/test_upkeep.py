@@ -77,7 +77,7 @@ def test_retime_shows_progress_stops_between_recordings_and_resumes(imported, wh
     assert library.job["done"] == 0
 
     # Nothing else may start while it runs, and it may not start twice.
-    for start in (upkeep.start_retime, upkeep.start_index, Library.start_sync,
+    for start in (upkeep.start_retime, upkeep.start_index, Library.start_voice_memos,
                   lambda lib: lib.import_export(None, 0)):
         with pytest.raises(RuntimeError):
             start(library)

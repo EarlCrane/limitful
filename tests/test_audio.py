@@ -126,21 +126,31 @@ def test_last_pages_before_a_reboot_take_their_time_from_earlier_ones(tmp_path):
     assert _resolve_times(rows) == [boot + 1_000, boot + 2_000, 9]
 
 
-def test_a_pause_also_covers_pages_recorded_before_the_clock_was_set(tmp_path):
+def test_a_deleted_stretch_also_covers_pages_recorded_before_the_clock_was_set(tmp_path):
     store = Store(tmp_path)
     boot = 1_763_000_000_000
     frames = [opus_frame(i) for i in range(50)]
-    store.pause(boot + 4_000)
-    store.resume(boot + 6_500)
-    # No clock yet, so these cannot be checked against the pause as they arrive.
+    store.db.execute("INSERT INTO pauses (start_ms, end_ms) VALUES (?, ?)", (boot + 4_000, boot + 6_500))
+    # No clock yet, so these cannot be checked against the deleted stretch as they arrive.
     store.add_page(_page(0, 5_000, frames, uptime=5_000))
     store.add_page(_page(1, 6_000, frames, uptime=6_000))
     store.add_page(_page(2, boot + 7_000, frames, uptime=7_000))
     store.commit()
     assert store.page_count() == 3
     (segment,) = store.export_audio()
-    assert segment.start_ms == boot + 7_000  # only the page from after the pause
+    assert segment.start_ms == boot + 7_000  # only the page from after it
     assert store.page_count() == 1 and store.discarded_pages == 2
+    store.close()
+
+
+def test_a_pause_left_open_by_an_older_version_ends_when_the_store_is_opened(tmp_path):
+    store = Store(tmp_path)
+    store.db.execute("INSERT INTO pauses (start_ms) VALUES (1763000000000)")
+    store.db.commit()
+    store.close()
+    store = Store(tmp_path)
+    (end,) = store.db.execute("SELECT end_ms FROM pauses").fetchone()
+    assert end and store.add_page(_page(0, end + 1_000, [opus_frame(1)]))
     store.close()
 
 

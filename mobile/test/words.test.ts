@@ -23,7 +23,7 @@ test("audio waiting on the phone is given as time, and says where it is held up"
   expect(computerLine({ ...base, waiting: 414, computer: "unreachable" }))
     .toBe("10 min of audio waiting on this phone until the computer is in reach");
   expect(computerLine({ ...base, waiting: 5400 })).toBe("2 h 11 min of audio on its way to the computer");
-  expect(computerLine({ ...base, computer: "signed_out" })).toBe("Signed out of the computer");
+  expect(computerLine({ ...base, computer: "signed_out" })).toBe("No longer linked to the web app");
   expect(audioLength(1)).toBe("1 min");
   expect(ago(now - 2 * 86_400_000, now)).toBe("2 d ago");
 });

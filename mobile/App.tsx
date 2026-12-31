@@ -7,6 +7,7 @@ import {
   Alert,
   BackHandler,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -22,7 +23,7 @@ import { WebView } from "react-native-webview";
 import { Lifelog } from "./src/Lifelog";
 import type { Status } from "./src/engine";
 import type { Note } from "./src/queue";
-import { client, signIn, tidyAddress } from "./src/server";
+import { client, link, type Offer, readOffer, tidyAddress } from "./src/server";
 import { booted, eraseEverything, recent, start, stop, subscribe, syncNow } from "./src/service";
 import { addDemo, removeDemo } from "./src/demo";
 import { About, YourRecordings } from "./src/Extras";
@@ -44,7 +45,22 @@ export default function App() {
     });
   }, []);
 
-  // Syncing follows the sign-in, whichever screen is up.
+  // The camera read the code on the computer's screen, which opened the app with it.
+  const [offer, setOffer] = useState<Offer | null>(null);
+  useEffect(() => {
+    const take = (url?: string | null) => { const found = readOffer(url); if (found) setOffer(found); };
+    Linking.getInitialURL().then(take).catch(() => {});
+    const sub = Linking.addEventListener("url", ({ url }) => take(url));
+    return () => sub.remove();
+  }, []);
+  const ownRecordings = saved?.local && !saved.demo;
+  useEffect(() => {
+    if (!offer || saved === undefined || ownRecordings) return;
+    setOffer(null);
+    Alert.alert("Set up your pendant first", "Then point the camera at the code again to link this phone.");
+  }, [offer, saved, ownRecordings]);
+
+  // Syncing follows the link, whichever screen is up.
   useEffect(() => {
     if (saved === undefined) return;
     if (saved?.local) start(saved);
@@ -84,7 +100,8 @@ export default function App() {
             <ActivityIndicator color={gold} />
           </View>
         ) : saved?.local ? (
-          <Home saved={saved} change={change} colours={colours} leave={leave} erase={erase} />
+          <Home saved={saved} change={change} colours={colours} leave={leave} erase={erase}
+            offer={offer} answered={() => setOffer(null)} />
         ) : (
           <Welcome colours={colours} begin={freeWhen => change({ ...fresh, freeWhen })}
             look={() => { look().catch(() => Alert.alert("Could not open the sample recordings.")); }} />
@@ -118,27 +135,30 @@ function Welcome({ colours: c, begin, look }: { colours: Colours; begin(choice: 
   </ScrollView>;
 }
 
-function SignIn({ address: known, done, colours }: { address: string; done: (address: string, token: string) => void; colours: Colours }) {
+function LinkUp({ known, offer, done, colours }: {
+  known: string; offer: Offer | null; done: (address: string, token: string) => void; colours: Colours;
+}) {
   const [address, setAddress] = useState(known);
-  const [passcode, setPasscode] = useState("");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const input = [ui.input, { color: colours.ink, borderColor: colours.line, backgroundColor: colours.panel }];
 
   const go = async () => {
-    if (!address.trim() || !passcode) return setProblem("Enter the address and the passcode.");
-    if (!/^https:\/\//i.test(address.trim())) {
+    if (!offer && (!address.trim() || !code.trim())) return setProblem("Enter the address and the code.");
+    const addresses = offer?.addresses ?? [tidyAddress(address)];
+    if (addresses.some(each => !/^https:/i.test(each))) {
       const allowed = await new Promise<boolean>(resolve => Alert.alert(
-        "Connect over HTTP?", "Anyone able to read this connection could see the passcode, recordings and transcripts. Only continue on a trusted private network.",
+        "Link over HTTP?", "Anyone able to read this connection could see your recordings and transcripts. Only continue on a trusted private network.",
         [{ text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-          { text: "Connect", onPress: () => resolve(true) }]));
+          { text: "Link", onPress: () => resolve(true) }]));
       if (!allowed) return;
     }
     setBusy(true);
     setProblem(null);
     try {
-      const tidy = tidyAddress(address);
-      done(tidy, await signIn(tidy, passcode));
+      const found = await link(addresses, offer?.code ?? code);
+      done(found.address, found.token);
     } catch (err) {
       setProblem(err instanceof Error ? err.message : String(err));
     } finally {
@@ -149,27 +169,33 @@ function SignIn({ address: known, done, colours }: { address: string; done: (add
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colours.bg }} behavior="padding">
       <ScrollView contentContainerStyle={ui.screen} keyboardShouldPersistTaps="handled">
-        <Text style={[ui.title, { color: colours.ink }]}>Computer backup</Text>
-        <Text style={[ui.copy, { color: colours.muted }]}>
-          On your computer, turn on Settings → Phone. Enter the address and passcode below. Use HTTPS for encryption.
-        </Text>
-        <Text style={[ui.label, { color: colours.ink }]}>Address</Text>
-        <TextInput style={input} value={address} onChangeText={setAddress} placeholder="192.168.1.20:4748"
-          placeholderTextColor={colours.muted} autoCapitalize="none" autoCorrect={false} keyboardType="url"
-          accessibilityLabel="Address" />
-        <Text style={[ui.label, { color: colours.ink }]}>Passcode</Text>
-        <TextInput style={input} value={passcode} onChangeText={setPasscode} secureTextEntry autoCapitalize="none"
-          autoCorrect={false} onSubmitEditing={go} returnKeyType="go" accessibilityLabel="Passcode" />
-        <Text style={[ui.small, { color: colours.muted }]}>Connecting uploads pending recordings and downloads transcripts, reminders and saved pendant audio to this phone.</Text>
+        <Text style={[ui.title, { color: colours.ink }]}>{offer ? "Link to this computer?" : "Link the web app"}</Text>
+        {offer ? <>
+          <Text style={[ui.copy, { color: colours.muted }]}>Only continue if you just scanned this code from your own computer.</Text>
+          {offer.addresses.map(each => <Text key={each} style={[ui.label, { color: colours.ink }]}>{each}</Text>)}
+        </> : <>
+          <Text style={[ui.copy, { color: colours.muted }]}>
+            On your computer, open Limitful, then Phone, and choose Link your phone. Point this phone's camera at the code there, or type what it shows.
+          </Text>
+          <Text style={[ui.label, { color: colours.ink }]}>Address</Text>
+          <TextInput style={input} value={address} onChangeText={setAddress} placeholder="192.168.1.20:4748"
+            placeholderTextColor={colours.muted} autoCapitalize="none" autoCorrect={false} keyboardType="url"
+            accessibilityLabel="Address" />
+          <Text style={[ui.label, { color: colours.ink }]}>Code</Text>
+          <TextInput style={input} value={code} onChangeText={setCode} keyboardType="number-pad" placeholder="1234 5678"
+            placeholderTextColor={colours.muted} autoCorrect={false} onSubmitEditing={go} returnKeyType="go" accessibilityLabel="Code" />
+        </>}
+        <Text style={[ui.small, { color: colours.muted }]}>Linking copies everything on this phone to the computer, and brings its transcripts, reminders and saved pendant audio here.</Text>
         {problem ? <Text style={[ui.copy, { color: colours.bad }]} accessibilityRole="alert">{problem}</Text> : null}
-        <Button label={busy ? "Connecting" : "Connect and sync"} onPress={go} disabled={busy} colours={colours} />
+        <Button label={busy ? "Linking" : "Link and sync"} onPress={go} disabled={busy} colours={colours} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
-function Home({ saved, change, colours, leave, erase }: {
+function Home({ saved, change, colours, leave, erase, offer, answered }: {
   saved: Saved; change: (next: Saved) => void; colours: Colours; leave(): Promise<void>; erase(): Promise<void>;
+  offer: Offer | null; answered(): void;
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [open, setOpen] = useState(false);
@@ -180,6 +206,11 @@ function Home({ saved, change, colours, leave, erase }: {
   const [now, setNow] = useState(Date.now());
   const [history, setHistory] = useState(false);
   const [notes, setNotes] = useState<Note[]>([]);
+
+  const stopLinking = () => { setLinking(false); answered(); };
+  useEffect(() => {
+    if (offer && !saved.demo) { setOpen(false); setWeb(false); setLinking(true); }
+  }, [offer, saved.demo]);
 
   useEffect(() => subscribe(setStatus), []);
   useEffect(() => {
@@ -192,7 +223,7 @@ function Home({ saved, change, colours, leave, erase }: {
 
   useEffect(() => {
     if (!linking && !web) return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => { setLinking(false); setWeb(false); return true; });
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => { stopLinking(); setWeb(false); return true; });
     return () => sub.remove();
   }, [linking, web]);
 
@@ -211,10 +242,10 @@ function Home({ saved, change, colours, leave, erase }: {
   return (
     <View style={{ flex: 1 }}>
       {linking ? <>
-        <View style={[ui.between, { padding: 14 }]}><Brand /><IconButton label="Cancel" icon="x" color={paper} onPress={() => setLinking(false)} /></View>
-        <SignIn address={saved.address} colours={colours} done={(address, token) => {
+        <View style={[ui.between, { padding: 14 }]}><Brand /><IconButton label="Cancel" icon="x" color={paper} onPress={stopLinking} /></View>
+        <LinkUp key={offer?.code} known={saved.address} offer={offer} colours={colours} done={(address, token) => {
           change({ ...saved, address, token, restore: true, freeWhen: "computer" });
-          setLinking(false);
+          stopLinking();
         }} />
       </> : web && saved.token ? <View style={{ flex: 1 }}>
         <View style={[ui.between, { padding: 14 }]}><Brand /><IconButton label="Back to phone" icon="x" color={paper} onPress={() => setWeb(false)} /></View>
@@ -222,7 +253,7 @@ function Home({ saved, change, colours, leave, erase }: {
           <View style={[ui.center, { padding: 24, backgroundColor: colours.bg, flex: 1, gap: 16 }]}>
             <Text style={[ui.title, { color: colours.ink, textAlign: "center" }]}>Your computer is out of reach</Text>
             <Text style={[ui.copy, { color: colours.muted, textAlign: "center" }]}>
-              Your phone library is available offline. The web client at {saved.address} needs a connection.
+              Your phone library is available offline. The web app at {saved.address} needs a connection.
             </Text>
             <Button label="Try again" colours={colours} onPress={() => {
               setPage("loading");
@@ -265,7 +296,7 @@ function Home({ saved, change, colours, leave, erase }: {
             <Button yellow icon="refresh-cw" label="Sync now" colours={colours} onPress={() => { syncNow(); }}
               disabled={!status || status?.pendant === "syncing" || status?.pendant === "connecting" || status?.pendant === "looking"} />
             </View>
-            <Text style={[ui.label, { color: colours.ink }]}>Computer backup</Text>
+            <Text style={[ui.label, { color: colours.ink }]}>Web app</Text>
             {saved.token ? <>
               <Text style={[ui.small, { color: colours.muted }]}>{saved.address}</Text>
               <View style={ui.row}>
@@ -273,11 +304,11 @@ function Home({ saved, change, colours, leave, erase }: {
                 <Switch accessibilityLabel="Download earlier pendant audio" value={saved.restore}
                   onValueChange={restore => change({ ...saved, restore })} trackColor={{ true: colours.accent }} />
               </View>
-              <Text style={[ui.small, { color: colours.muted }]}>Disconnecting keeps local recordings. Any pending reminder changes for this session will stop syncing.</Text>
-              <Button label="Disconnect computer" quiet colours={colours} onPress={() => {
+              <Text style={[ui.small, { color: colours.muted }]}>Unlinking keeps local recordings. Any pending reminder changes for this session will stop syncing.</Text>
+              <Button label="Unlink" quiet colours={colours} onPress={() => {
                 setOpen(false); signOut();
               }} />
-            </> : <Button label="Connect a computer" quiet colours={colours} onPress={() => {
+            </> : <Button label="Link the web app" quiet colours={colours} onPress={() => {
               setOpen(false); setLinking(true);
             }} />}
             <View style={[ui.row, { borderTopColor: colours.line, borderTopWidth: 1, paddingTop: 16 }]}>

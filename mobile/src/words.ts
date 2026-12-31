@@ -41,7 +41,7 @@ export function pendantLine(status: Status, nowMs: number): string {
 
 /** Null when there is nothing to say about the computer. */
 export function computerLine(status: Status): string | null {
-  if (status.computer === "signed_out") return "Signed out of the computer";
+  if (status.computer === "signed_out") return "No longer linked to the web app";
   if (!status.waiting) return null;
   const amount = `${audioLength(status.waiting)} of audio`;
   return status.computer === "unreachable"

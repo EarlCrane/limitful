@@ -34,7 +34,7 @@ export async function shareAudio(clip: Clip): Promise<void> {
 }
 
 export async function exportMonth(month: Month, progress: (done: number, total: number) => void): Promise<number> {
-  if (month.bytes > LARGEST) throw new Error("This month is too large for one file. Connect a computer to back it up instead.");
+  if (month.bytes > LARGEST) throw new Error("This month is too large for one file. Link the web app to back it up instead.");
   if (Paths.availableDiskSpace < month.bytes * 1.2 + 200 * 1024 ** 2) {
     throw new Error("There is not enough free space on this phone to prepare the export.");
   }
