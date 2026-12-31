@@ -23,7 +23,9 @@ explain() {
 }
 trap explain EXIT
 
-adb root; adb wait-for-device
+# "adb root" restarts the connection a moment later, so waiting for the device can end too soon.
+adb root
+for _ in $(seq 60); do [ "$(adb shell id -u | tr -d '\r')" = 0 ] && break; sleep 1; done
 adb install -r "$apk"
 cd "$out"
 maestro test --debug-output "$out/debug" "$flows/walk.yaml"
