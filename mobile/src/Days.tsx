@@ -51,7 +51,8 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
 
   return <View style={{ flex: 1, paddingTop: ios ? 0 : insets.top + 6, backgroundColor: ios ? c.bg : "#0c1511aa" }}>
     {!ios && <Pressable accessibilityLabel="Close the calendar" onPress={close} style={{ height: 24 }} />}
-    <Animated.View accessibilityViewIsModal {...(ios ? {} : pan.panHandlers)}
+    <Animated.View onTouchStart={(e) => console.log("SWIPE touch", e.nativeEvent.pageX, e.nativeEvent.pageY)} onTouchMove={(e) => console.log("SWIPE touch moves", e.nativeEvent.pageY)}
+      onTouchEnd={() => console.log("SWIPE touch ends")} onTouchCancel={() => console.log("SWIPE touch cancelled")} accessibilityViewIsModal {...(ios ? {} : pan.panHandlers)}
       style={{ flex: 1, backgroundColor: c.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, transform: [{ translateY: down }] }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={12} style={[ui.center, { paddingTop: 10, paddingBottom: 8 }]}>
         <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.off }} />
