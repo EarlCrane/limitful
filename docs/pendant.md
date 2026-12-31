@@ -20,29 +20,23 @@ Light colours: blue is ready to pair, purple is a factory reset in progress,
 solid red is recovery mode, blinking or breathing red is an error. White,
 orange and green indicate recording and charging states.
 
-## Moving a pendant to another computer without erasing it
+## Moving a pendant to your phone without erasing it
 
-Pairing mode is a factory reset, but it is only needed because the pendant
-refuses new computers while it remembers an old one. With a USB cable it can
-be told to forget, and then it pairs like new and keeps its audio. This was
-done on a real pendant (firmware 1.1.20), and the 1,400 pages stored on it
-survived:
+The pendant pairs with one device at a time, and refuses a new one while it
+remembers the old. Pairing mode clears that, but it is a factory reset. With a
+USB cable the pendant can be told to forget instead, and then it pairs like new
+and keeps its audio. This was done on a real pendant (firmware 1.1.20), and the
+1,400 pages stored on it survived.
 
-1. Plug the pendant in with its USB cable. In the setup guide choose
-   **Keep its recordings** at the pairing step, or open Settings, Pendant,
-   Pairing and click **Pair without erasing**. Click **Forget the old
-   computer**: Limitful types `ble unpair` into the pendant's USB shell and
-   waits for it to confirm. The pendant forgets every computer and phone.
-2. On a computer that was paired with it before, remove Pendant under
-   Bluetooth in System Settings, then turn Bluetooth off and on. Without this
-   the computer keeps trying its old key and cannot connect at all. A computer
-   that has never seen the pendant should not need this step; that case was
-   not tried.
-3. Click **Pair** and accept the connection request. No button press on the
-   pendant is needed.
-
-The steps were done by hand on the real pendant. The buttons that now do them
-have only been run against a simulated one.
+1. Plug the pendant into a computer with a USB cable that carries data. Run
+   `uv run limitful free-pendant`, or in the web app open **Phone, The pendant
+   will not pair with my phone** and follow it there. Limitful types
+   `ble unpair` into the pendant's USB shell and waits for it to confirm.
+   It never types anything else.
+2. If this phone was paired with the pendant before, remove Pendant in the
+   phone's Bluetooth settings. Otherwise it keeps trying its old key.
+3. Open the phone app near the pendant and accept the pairing request. No
+   button press on the pendant is needed.
 
 ## Hardware notes
 
@@ -52,8 +46,8 @@ Observed on one pendant; treat as provisional.
   (vendor 0x2fe3, product 0x0110) with a serial port.
 - Bluetooth services: battery, the Limitless data service, and Zephyr's device
   management (SMP) service, which is normally used for firmware updates.
-- Commands are refused with "Insufficient Encryption" until the computer is
-  paired. The pendant only accepts a new computer once it has forgotten the old one: by
+- Commands are refused with "Insufficient Encryption" until the device is
+  paired. The pendant only accepts a new one once it has forgotten the old: by
   pairing mode (a factory reset) or by `ble unpair` over USB.
 - Audio is mono Opus in 20 ms frames. A flash page is about 4 KB and holds
   roughly 1.45 s; the pendant reports 95,232 pages, so about 38 hours.

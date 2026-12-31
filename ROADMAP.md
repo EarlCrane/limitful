@@ -32,3 +32,6 @@ Not designed or scheduled. Each needs deciding what it should do first.
   are in [docs/experiments.md](docs/experiments.md). The experimental commands remain.
 - **Transcription on the Apple GPU by default.** Three to four times faster when
   it works, but half the test runs failed outright.
+- **Pairing the pendant with the computer.** The phone is with you when the
+  pendant is, and the pendant pairs with only one device. The computer is now
+  the phone's companion.

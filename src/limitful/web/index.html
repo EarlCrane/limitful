@@ -37,12 +37,14 @@
     /* One colour per speaker in a conversation. */
     --who-0: #1f7a6d; --who-1: #3b6fb6; --who-2: #7a5bb5; --who-3: #b0508f;
     --bad: #b3261e;
+    /* The phone's panel and its card in the column of places: the same in light and dark. */
+    --night: #13201a; --night-2: #253a30; --night-rule: #2f463b; --on-night: #eef2ef; --on-night-soft: #b5c9bf; --glow: #7ce3bb;
     --who-4: #c2553a; --who-5: #a8771a; --who-6: #6f7d2a; --who-7: #5a6b7b;
   }
   /* Dark follows the computer, unless a theme was chosen under Settings. */
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --paper: #0f1613;
+      --paper: #0f1613; --night: #1a2822;
       --ink: #e4ece7;
       --muted: #8fa097;
       --rule: #26322c;
@@ -55,7 +57,7 @@
     }
   }
   :root[data-theme="dark"] {
-    --paper: #0f1613;
+    --paper: #0f1613; --night: #1a2822;
     --ink: #e4ece7;
     --muted: #8fa097;
     --rule: #26322c;
@@ -83,6 +85,7 @@
   }
   button, input { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+  #rail :focus-visible { outline-offset: -2px; }
   .welcome h2:focus { outline: none; }
   /* Read out, not shown. */
   .unseen { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -120,7 +123,18 @@
   #rail button .icon { margin: 0; }
   #rail button:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 5%, transparent); }
   #rail button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--accent) 14%, transparent); }
-  #rail #settings { margin-top: auto; }
+  /* How things stand with the phone, always in view. */
+  #rail #phone { margin: auto 0 0.5rem; padding: 0.6rem 0.65rem; border-radius: 14px; background: var(--night); color: var(--on-night); font-weight: 400; }
+  #rail #phone:hover, #rail #phone[aria-pressed="true"] { background: var(--night-2); color: var(--on-night); font-weight: 400; }
+  #rail #phone { gap: 0.5rem; }
+  #phone .ring { width: 32px; height: 32px; }
+  #phone span { min-width: 0; }
+  #phone b { display: block; font-weight: 600; font-size: 0.8rem; line-height: 1.3; letter-spacing: -0.01em; white-space: nowrap; }
+  #phone small { display: block; color: var(--on-night-soft); font-size: 0.74rem; line-height: 1.35; white-space: nowrap; }
+  #phone .short { display: none; }
+  #rail #phone.unlinked { background: var(--mark); color: var(--mark-ink); }
+  #rail #phone.unlinked:hover, #rail #phone.unlinked[aria-pressed="true"] { filter: brightness(1.05); background: var(--mark); color: var(--mark-ink); }
+  #phone.unlinked small { color: inherit; opacity: 0.85; }
   #remindCount { margin-left: auto; font-size: 0.72rem; font-weight: 600; line-height: 1.5; padding: 0 0.42rem; border-radius: 999px; background: var(--mark); color: var(--mark-ink); }
   #remindCount[hidden] { display: none; }
   /* On a narrow screen the places are a row of tabs above the header. */
@@ -134,9 +148,22 @@
     #rail button:hover { background: none; }
     #rail button[aria-pressed="true"] { background: none; border-bottom-color: var(--accent); }
     #rail #settings { margin: 0 0 0 auto; }
+    #rail #phone, #rail #phone:hover, #rail #phone.unlinked, #rail #phone.unlinked:hover { margin: 0; padding: 0.75rem 0.6rem; border-radius: 0; background: none; color: var(--muted); filter: none; }
+    #rail #phone[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: none; }
+    #phone .ring, #phone .long { display: none; }
+    #phone .short { display: inline; }
+    #phone.unlinked .short::after { content: ""; display: inline-block; width: 0.45rem; height: 0.45rem; margin-left: 0.3rem; border-radius: 50%; background: var(--star); vertical-align: 0.15em; }
     #rail #settings .icon { display: block; }
     #rail #settings span { display: none; }
     #remindCount { margin-left: 0; }
+  }
+  /* Six places have to fit across a phone. */
+  @media (max-width: 480px) {
+    #rail { padding: 0 0.3rem; }
+    #home { margin: 0 0.1rem 0 0.2rem; }
+    #home .star { width: 22px; height: 22px; }
+    #rail button, #rail #phone, #rail #phone:hover, #rail #phone.unlinked, #rail #phone.unlinked:hover { padding: 0.75rem 0.4rem; font-size: 0.88rem; }
+    #remindCount { font-size: 0.66rem; padding: 0 0.34rem; }
   }
   .wordmark { display: block; color: var(--ink); }
   .step {
@@ -199,9 +226,6 @@
     border: 1px solid var(--rule); border-radius: 5px; padding: 0 0.35rem; white-space: nowrap;
   }
   #search:not(:placeholder-shown) + kbd { display: none; }
-  .setup .reach { display: flex; flex-wrap: wrap; align-items: center; gap: 1.2rem; margin: 1rem 0; }
-  .setup .reach .qr { width: 9.5rem; height: 9.5rem; flex: none; border-radius: 8px; }
-  .setup .reach p { flex: 1 1 14rem; margin: 0; }
   /* On a touch screen there is no keyboard shortcut to show, and small buttons need room for a finger. */
   @media (pointer: coarse) {
     #findbox kbd { display: none; }
@@ -531,6 +555,7 @@
   .welcome .progress i { flex: 1; height: 3px; border-radius: 2px; background: var(--rule); }
   .welcome .progress i.done { background: var(--accent); }
   .welcome .where { margin: 0 0 1.4rem; font-size: 0.85rem; color: var(--muted); }
+  .welcome li a { color: var(--accent); }
   .welcome .way {
     display: flex; align-items: center; gap: 1.1rem; width: 100%; margin: 0 0 0.7rem; padding: 1.05rem 1.2rem; text-align: left; cursor: pointer;
     font: inherit; color: var(--ink); background: transparent; border: 1px solid var(--rule); border-radius: 14px;
@@ -548,19 +573,11 @@
   .welcome .pill.plain { border: 0; padding: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   .welcome .status { margin: 1.1rem 0 0; line-height: 1.5; min-height: 1.5em; }
   .welcome .status:empty { display: none; }
-  .welcome .plug { display: inline-block; padding: 0.05rem 0.55rem; border-radius: 999px; background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
-  .welcome .plug.yes { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
   .welcome .trouble { padding: 0.7rem 0.9rem; border-left: 3px solid var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); line-height: 1.5; }
   .welcome .trouble p { margin: 0; }
   .welcome .trouble .advice { margin-top: 0.5rem; color: var(--muted); font-size: 0.93rem; }
-  .welcome .pairing { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2rem; align-items: center; margin-bottom: 0.4rem; }
-  .welcome .pairing .prep { margin: 0; }
-  .welcome .pulsing circle:nth-last-child(-n+2) { animation: beat 1.6s ease-in-out infinite; }
-  @keyframes beat { 50% { opacity: 0.45; } }
-  @media (prefers-reduced-motion: reduce) { .welcome .pulsing circle { animation: none; } }
-  .welcome .meter.wide { width: 100%; height: 6px; margin-top: 0.7rem; }
   .welcome fieldset { border: 0; margin: 0; padding: 0; }
-  @media (max-width: 560px) { .welcome .pairing { grid-template-columns: 1fr; justify-items: center; } .welcome h2 { font-size: 1.8rem; } }
+  @media (max-width: 560px) { .welcome h2 { font-size: 1.8rem; } }
   details.try { display: inline; }
   details.try summary { display: inline; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
   details.try[open] summary { display: block; margin-top: 0.4rem; }
@@ -574,16 +591,6 @@
   .acts button.away:hover { border-color: var(--bad); color: var(--bad); }
   .acts button:not(.away):hover, .pill:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
   .pill { padding: 0.4rem 0.85rem; font-size: inherit; }
-  #paused {
-    border: 0; border-radius: 999px; padding: 0.4rem 0.85rem; cursor: pointer; font-weight: 600;
-    background: var(--mark); color: var(--mark-ink);
-  }
-  #paused[hidden] { display: none; }
-  .hold {
-    margin: 0.9rem 0 0; padding: 0.6rem 0.8rem; border-left: 3px solid var(--mark);
-    background: color-mix(in srgb, var(--mark) 16%, transparent); font-size: 0.9rem; line-height: 1.45;
-  }
-  .hold[hidden] { display: none; }
   .setup details.more { margin-top: 1rem; }
   .setup details.more summary { cursor: pointer; color: var(--accent); font-size: 0.95rem; }
   .setup details.more :is(ol, ul) { margin: 0.7rem 0; padding-left: 1.3rem; color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
@@ -762,34 +769,76 @@
   .icon { flex: none; vertical-align: -0.18em; }
   button .icon { margin-right: 0.4rem; vertical-align: -0.2em; }
   .setup h2 .icon { color: var(--accent); }
-  .device {
-    display: grid; grid-template-columns: auto 1fr; gap: 1.1rem 1.6rem; align-items: center;
-    margin: 0 0 0.4rem; padding: 1.2rem 1.4rem; border: 1px solid var(--rule); border-radius: 16px;
-    background: color-mix(in srgb, var(--accent) 5%, transparent);
+  /* The phone's place: a dark panel, as the pendant is on the phone, in light and dark alike. */
+  .journey {
+    padding: clamp(1.5rem, 3.4vw, 2.6rem); border-radius: 22px; background: var(--night); color: var(--on-night);
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.4rem clamp(1.4rem, 3.4vw, 2.8rem); align-items: center;
   }
-  .device > .row, .device > .note, .device > .wired, .device > .hold { grid-column: 1 / -1; margin: 0; }
-  .wired[hidden] { display: none; }
-  .wired { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 1.4rem; margin: 0.8rem 0 0; padding-top: 0.8rem; border-top: 1px solid var(--rule); font-size: 0.9rem; color: var(--muted); }
-  .wired .icon { align-self: center; color: var(--accent); margin: 0 -0.9rem 0 0; }
-  .wired > span:first-of-type { color: var(--accent); font-weight: 600; }
-  .wired small { margin-right: 0.4rem; }
-  .wired b { color: var(--ink); font-weight: 600; }
-  .readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-  .reading { display: flex; align-items: flex-start; gap: 0.6rem; color: var(--accent); }
-  .reading b { display: block; color: var(--ink); font-family: var(--voice); font-size: 1.45rem; font-weight: 400; line-height: 1.1; white-space: nowrap; }
-  .reading small { display: block; color: var(--muted); font-size: 0.78rem; line-height: 1.3; }
-  .meter { height: 4px; margin-top: 0.3rem; border-radius: 2px; background: var(--rule); overflow: hidden; }
-  .meter i { display: block; height: 100%; background: var(--accent); }
-  .device > .note { color: var(--muted); font-size: 0.9rem; }
-  .device > .note.failed { color: var(--bad); }
-  @media (max-width: 620px) {
-    .device { grid-template-columns: 1fr; justify-items: start; }
-    .readings { grid-template-columns: 1fr; }
+  .journey > .ring { grid-row: 1 / span 2; }
+  .journey h2 { margin: 0; align-self: end; font-size: clamp(1.7rem, 3.4vw, 2.4rem); line-height: 1.12; text-wrap: balance; }
+  .journey > p { margin: 0; align-self: start; color: var(--on-night-soft); line-height: 1.5; max-width: 34rem; }
+  .journey ol {
+    grid-column: 1 / -1; list-style: none; margin: 1.5rem 0 0; padding: 1.3rem 0 0; border-top: 1px solid var(--night-rule);
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.4rem;
   }
-  .setup .row.light { margin-top: 1.1rem; gap: 0.6rem; color: var(--muted); }
-  .setup .row.light label { color: var(--ink); margin-right: 0.3rem; }
-  .setup .row.light input { flex: 0 1 16rem; accent-color: var(--accent); }
-  .setup .row.light output { min-width: 3rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .journey li { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); gap: 0 0.8rem; align-items: center; }
+  .journey li > i { grid-row: 1 / span 2; width: 2.6rem; height: 2.6rem; border-radius: 50%; display: grid; place-items: center; background: var(--night-2); color: var(--glow); }
+  .journey li .icon { margin: 0; }
+  .journey li b { font-weight: 600; }
+  .journey li small { grid-column: 2; color: var(--on-night-soft); font-size: 0.88rem; line-height: 1.4; }
+  .journey .pill.gold { grid-column: 2; justify-self: start; margin-top: 0.7rem; }
+  .pill.gold { background: var(--mark); color: var(--mark-ink); border-color: var(--mark); font-weight: 600; padding: 0.55rem 1.15rem; }
+  .pill.gold:hover:not(:disabled) { color: var(--mark-ink); border-color: var(--mark); filter: brightness(1.06); }
+  .ring { display: block; flex: none; }
+  .ring .track { stroke: var(--night-rule); }
+  .ring .level { stroke: var(--glow); }
+  .ring.low .level { stroke: var(--mark); }
+  .ring .petals { fill: var(--mark); }
+  .ring.idle .petals { fill: #8fa097; }
+  @media (max-width: 720px) {
+    .journey ol { grid-template-columns: 1fr; gap: 1rem; }
+    .journey > .ring { width: 72px; height: 72px; }
+  }
+  .phone { max-width: 60rem; }
+  .phone .linking { margin-top: 2.4rem; }
+  .phone .linking[hidden] { display: none; }
+  .phone .linking h3 { margin: 0 0 0.3rem; font-family: var(--voice); font-weight: 400; font-size: 1.45rem; }
+  .phone .linking > p { margin: 0 0 1rem; color: var(--muted); }
+  .phone .under { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 2.4rem 3.5rem; margin-top: 2.4rem; align-items: start; }
+  .phone .under h3 { margin: 0 0 0.3rem; font-family: var(--voice); font-weight: 400; font-size: 1.45rem; }
+  .phone .under h3:not(:first-child) { margin-top: 2.2rem; }
+  .phone .under p { margin: 0 0 0.9rem; color: var(--muted); line-height: 1.5; }
+  .phone .under .switch { margin: 0; border-top: 0; border-bottom: 0; padding: 0.3rem 0 0; }
+  .phone details { border-top: 1px solid var(--rule); }
+  .phone details:last-child { border-bottom: 1px solid var(--rule); }
+  .phone summary { padding: 0.75rem 0; cursor: pointer; font-weight: 500; }
+  .phone summary:hover { color: var(--accent); }
+  .phone details > :last-child { margin-bottom: 1rem; }
+  .phone details ul, .phone details ol { margin: 0 0 0.9rem; padding-left: 1.2rem; color: var(--muted); line-height: 1.5; }
+  .phone details li { margin-bottom: 0.4rem; }
+  .phone .failed { color: var(--bad); }
+  @media (max-width: 820px) { .phone .under { grid-template-columns: minmax(0, 1fr); } }
+  .linked { list-style: none; margin: 0 0 1.1rem; padding: 0; border-bottom: 1px solid var(--rule); }
+  .linked li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.1rem 0.9rem; align-items: center; padding: 0.75rem 0; border-top: 1px solid var(--rule); }
+  .linked li .icon { color: var(--accent); grid-row: 1 / span 2; margin: 0; }
+  .linked b { font-weight: 600; }
+  .linked small { grid-column: 2; color: var(--muted); }
+  .linked button { grid-column: 3; grid-row: 1 / span 2; }
+  /* Linking a device: the picture for the phone's camera, and the same thing to type. */
+  .linkup { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.6rem; align-items: center; padding: 1.3rem; border: 1px solid var(--rule); border-radius: 18px; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+  .linkup .qr { width: 12rem; height: 12rem; border-radius: 12px; }
+  .linkup p, .phone .linkup p { margin: 0 0 0.9rem; line-height: 1.5; color: var(--muted); }
+  .linkup dl { margin: 0 0 0.9rem; }
+  .linkup dt { color: var(--muted); font-size: 0.85rem; }
+  .linkup dd { margin: 0 0 0.6rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: all; }
+  .linkup dd.code { font-family: var(--voice); font-size: 2rem; line-height: 1.15; letter-spacing: 0.04em; white-space: nowrap; }
+  .linkup .wait { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 0.9rem; }
+  .linkup .wait .star { animation: turn 2.4s linear infinite; flex: none; }
+  .linkup.done { display: flex; gap: 1rem; }
+  .linkup.done p { margin: 0; color: var(--ink); }
+  .linkup.done .icon { color: var(--accent); margin: 0; }
+  @media (prefers-reduced-motion: reduce) { .linkup .wait .star { animation: none; } }
+  @media (max-width: 560px) { .linkup { grid-template-columns: minmax(0, 1fr); } .linkup .qr { justify-self: center; } }
   .setup .small, .settings > div > .small { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
   /* People: everyone who has been named, and where each was heard. */
   .folk { max-width: 52rem; }
@@ -1003,6 +1052,7 @@
   <button id="ask" aria-pressed="false"><span>Ask</span></button>
   <button id="who" aria-pressed="false"><span>People</span></button>
   <button id="remind" aria-pressed="false"><span id="remindLabel">Reminders</span><span id="remindCount" hidden></span></button>
+  <button id="phone" aria-pressed="false"></button>
   <button id="settings" aria-pressed="false" title="Settings"><span>Settings</span></button>
 </nav>
 <header>
@@ -1014,7 +1064,6 @@
       <button class="step" id="next" aria-label="Next day with recordings">›</button>
       <div id="calendar" role="dialog" aria-label="Calendar" hidden></div>
     </div>
-    <button id="paused" hidden title="Audio is not being kept. Click to open Settings."><span>Paused</span></button>
     <input type="file" id="file" accept=".zip,application/zip" hidden>
     <input type="file" id="memos" accept="audio/*,.m4a,.mp3,.wav,.aac,.caf,.flac,.ogg,.opus,.qta" multiple hidden>
     <span id="findbox"><input type="text" id="search" readonly placeholder="Search" aria-label="Search what was said" aria-haspopup="dialog" title="Go to a day, or find what was said. Also ⌘K, Ctrl+K or /."><kbd id="shortcut" aria-hidden="true">⌘K</kbd></span>
@@ -1070,6 +1119,7 @@ let talks = [];       // summarised conversations of the day
 let reminding = false;
 let peopling = false;   // the People page is showing
 let configuring = false;
+let phoning = false;    // the Phone page is showing
 let asking = false;
 let chat = [];        // the Ask thread: [{ role, content, lines }]
 let chatId = null;    // its saved id, once the first question has been answered
@@ -1108,10 +1158,8 @@ const ICONS = {
   settings: "M4 7h9 M17 7h3 M4 17h3 M11 17h9 M15 4.5v5 M9 14.5v5",
   rename: "M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z",
   refresh: "M20 12a8 8 0 1 1-2.6-5.9 M20 4v5h-5",
-  sync: "M12 3v12 M7 10.5l5 5 5-5 M4 20h16",
+  screen: "M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z M9 20h6 M12 16v4",
   wave: "M3 12v0 M7 8.5v7 M11 5v14 M15 9v6 M19 11v2",
-  room: "M4 7c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3Z M4 7v10c0 1.7 3.6 3 8 3s8-1.3 8-3V7 M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3",
-  dim: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z",
   bright: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z M12 3v2.5 M12 18.5V21 M3 12h2.5 M18.5 12H21 M5.6 5.6l1.8 1.8 M16.6 16.6l1.8 1.8 M5.6 18.4l1.8-1.8 M16.6 7.4l1.8-1.8",
   summary: "M5 6h14 M5 11h14 M5 16h9",
   import: "M12 3v11 M7.5 9.5 12 14l4.5-4.5 M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3",
@@ -1122,7 +1170,6 @@ const ICONS = {
   people: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M3.5 19a5.5 5.5 0 0 1 11 0 M16 11a2.5 2.5 0 1 0 0-5 M17.5 14.2A4.8 4.8 0 0 1 20.5 19",
   day: "M5 6h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z M4 10h16 M8 4v4 M16 4v4",
   check: "M5 12.5l4.5 4.5L19 7.5",
-  plug: "M9 3v5 M15 3v5 M6.5 8h11v3.5a5.5 5.5 0 0 1-11 0z M12 17v4",
   x: "M6.5 6.5l11 11 M17.5 6.5l-11 11",
   find: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Z M16.2 16.2 20.5 20.5",
   clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z M12 7.5V12l3 2",
@@ -1131,7 +1178,6 @@ const ICONS = {
   play: "M8 5v14l11-7Z",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   phone: "M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M11 18h2",
-  unlink: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1 M4 4l16 16",
 };
 const SVG = "http://www.w3.org/2000/svg";
 function svgEl(tag, attrs = {}) {
@@ -1213,29 +1259,26 @@ function leaveWelcome() {
 const welcomed = () => { try { return localStorage.getItem("limitful-welcomed") === "1"; } catch { return false; } };
 const setWelcomed = () => { try { localStorage.setItem("limitful-welcomed", "1"); } catch { /* private window */ } };
 
-/* The pendant, front on: clip, microphone holes, side button and its light. */
-function pendantDrawing(width = 108) {
-  const glow = svgEl("circle", { cx: 60, cy: 86, r: 2.7, fill: "#ffffff" });
-  const halo = svgEl("circle", { cx: 60, cy: 86, r: 10, fill: "#ffffff" });
-  const holes = (d) => svgEl("path", { d, fill: "none", stroke: "#131517", "stroke-width": 1.7,
-    "stroke-linecap": "round", "stroke-dasharray": "0.01 3.4" });
-  const node = svgEl("svg", { viewBox: "0 0 120 136", width, height: Math.round(width * 136 / 120), role: "img", "aria-label": "The pendant" });
-  node.append(
-    svgEl("path", { d: "M34 60V28a22 22 0 0 1 22-22h8a22 22 0 0 1 22 22v32Z", fill: "#3c4044" }),       // clip
-    svgEl("rect", { x: 104, y: 79, width: 5, height: 20, rx: 2.5, fill: "#1b1d1f" }),                    // side button
-    svgEl("circle", { cx: 60, cy: 86, r: 47, fill: "#26292c" }),                                         // body
-    svgEl("circle", { cx: 60, cy: 86, r: 43.5, fill: "#3a3e42" }),                                       // face
-    holes("M28.7 71.4A34.5 34.5 0 0 1 91.3 71.4"),
-    holes("M31.9 72.9A31 31 0 0 1 88.1 72.9"),
-    holes("M35.1 74.4A27.5 27.5 0 0 1 84.9 74.4"),
-    halo, glow);
-  return { node, glow, halo };
+/* The mark inside a ring, as the phone draws the pendant. The ring is its battery, when that is known. */
+function ring(size, battery, idle = false) {
+  const svg = svgEl("svg", { viewBox: "-50 -50 100 100", width: size, height: size, "aria-hidden": "true",
+    class: `ring${idle ? " idle" : ""}${battery != null && battery < 15 ? " low" : ""}` });
+  const round = 2 * Math.PI * 46;
+  svg.append(svgEl("circle", { r: 46, fill: "none", "stroke-width": 4.5, class: "track" }));
+  if (battery != null) svg.append(svgEl("circle", { r: 46, fill: "none", "stroke-width": 4.5, "stroke-linecap": "round", class: "level",
+    "stroke-dasharray": `${round * battery / 100} ${round}`, transform: "rotate(-90)" }));
+  const petals = svgEl("g", { transform: "scale(0.72)", class: "petals" });
+  for (let i = 0; i < 6; i++) petals.append(svgEl("path", { d: "M-2.6 0L-6.4 -33.6A6.4 6.4 0 0 1 6.4 -33.6L2.6 0Z", transform: `rotate(${i * 60})` }));
+  petals.append(svgEl("circle", { r: 4.2 }));
+  svg.append(petals);
+  return svg;
 }
 
-async function showWelcome(step = "start", fromSettings = false) {
+/* The setup guide: the phone app, linking it, and what writes summaries. */
+async function showWelcome(step = "start") {
   leaveWelcome();
   welcoming = true;
-  searching = reminding = peopling = configuring = asking = false;
+  searching = reminding = peopling = configuring = phoning = asking = false;
   document.querySelector("header").classList.add("plain");
   for (const id of ["ask", "remind", "settings"]) $(id).setAttribute("aria-pressed", "false");
   visit("#welcome");
@@ -1243,13 +1286,13 @@ async function showWelcome(step = "start", fromSettings = false) {
   strip.replaceChildren();
   say("");
 
-  const ROUTE = ["before", "connect", "sync", "summaries"];  // the numbered steps of the pendant path
+  const ROUTE = ["app", "link", "summaries"];  // the numbered steps of the phone path
   const button = (label, onClick, kind = "") => {
     const b = el("button", { className: `pill ${kind}`, textContent: label });
     b.addEventListener("click", onClick);
     return b;
   };
-  const FIRST = "Keep your pendant working";
+  const FIRST = "The big screen for your Lifelog";
   const page = (stage, title, ...children) => {
     const at = ROUTE.indexOf(stage);
     const head = at < 0 ? [] : [
@@ -1266,18 +1309,6 @@ async function showWelcome(step = "start", fromSettings = false) {
   const trouble = (message, advice) => el("div", { className: "trouble", role: "alert" },
     el("p", { textContent: message.endsWith(".") ? message : `${message}.` }),
     ...(advice ? [el("p", { className: "advice", textContent: advice })] : []));
-  // Poll the server's job until it stops; `each` sees every reading.
-  const follow = (each) => new Promise((resolve) => {
-    const tick = async () => {
-      let job;
-      try { job = await get("/api/status"); } catch { return; }
-      if (!welcoming) return;
-      each(job);
-      if (!job.running) { clearInterval(welcomeTimer); welcomeTimer = null; resolve(job); }
-    };
-    welcomeTimer = setInterval(tick, 1500);
-    tick();
-  });
   const finish = async (fullestDay = false) => {
     setWelcomed();
     try { days = await get("/api/days"); } catch { /* keep what we had */ }
@@ -1296,16 +1327,15 @@ async function showWelcome(step = "start", fromSettings = false) {
     return b;
   };
 
-  const backToSettings = () => { settingsPane = "pendant"; showSettings(); };
 
   const steps = {
     start() {
       const note = el("p", { className: "small" });
       page("", FIRST,
-        el("p", { className: "lede", textContent: "Limitful takes recordings off your Limitless Pendant, turns them into text on this computer, and keeps them here to read, search and ask about. No Limitless account is involved. Where would you like to start?" }),
-        way("pendant", "Connect my pendant", "Pair it with this computer and bring in what it has recorded. Allow ten minutes the first time, mostly for a download.", () => steps.before()),
+        el("p", { className: "lede", textContent: "The Limitful app on your phone looks after your Limitless Pendant. This is its companion: everything the phone records is kept here too, written out in full, summarised, and ready to search and ask about. No Limitless account is involved." }),
+        way("phone", "Link my phone", "Your phone copies everything over by itself from then on. Takes about two minutes.", () => steps.app()),
         way("import", "Import my Limitless history", "Bring in a data export from Limitless: transcripts, audio and reminders.", () => steps.history()),
-        way("day", "Look around first", "Fill the Lifelog with made-up conversations. You can remove them with one click.", async () => {
+        way("day", "Look around first", "No phone or pendant needed. Fills the Lifelog with made-up conversations, which one click removes.", async () => {
           note.textContent = "Writing the made-up conversations…";
           try { await post("/api/demo", { action: "load" }); await showDemoBar(); await finish(true); }
           catch (err) { note.textContent = `Could not load them. ${err.message}`; }
@@ -1314,186 +1344,24 @@ async function showWelcome(step = "start", fromSettings = false) {
         el("p", { className: "small" }, button("Skip, and open the Lifelog", () => finish(), "plain")));
     },
 
-    before() {
-      const item = (lead, rest) => el("li", {}, el("b", { textContent: lead }), " ", rest);
-      page("before", "Before you connect",
+    app() {
+      page("app", "First, the app on your phone",
         el("ol", { className: "prep" },
-          item("Turn off Bluetooth on your phone.", "The pendant talks to one device at a time, and the phone usually gets there first. Quitting the Limitless app also works.")),
-        el("p", { className: "small", textContent: "Your computer may ask whether this program can use Bluetooth. Allow it." }),
-        el("div", { className: "row" }, button("I've done this", () => steps.connect(), "main"), button("Back", () => steps.start())));
+          el("li", {}, el("b", { textContent: "Install Limitful on your iPhone or Android phone. " }), "It is not in the app stores yet: ",
+            el("a", { href: APP_HELP, target: "_blank", rel: "noopener", textContent: "how to put it on your phone" }), "."),
+          el("li", {}, el("b", { textContent: "Pair your pendant in the app. " }), "The phone is what the pendant talks to. This computer never connects to it."),
+          el("li", {}, el("b", { textContent: "Keep the phone and this computer on the same Wi-Fi " }), "while you link them.")),
+        el("div", { className: "row" }, button("The app is on my phone", () => steps.link(), "main"), button("Back", () => steps.start())));
     },
 
-    async connect() {
-      const status = el("p", { className: "lede", textContent: "This takes a few seconds over Bluetooth." });
-      const actions = el("div", { className: "row" });
-      page("connect", "Looking for your pendant…", status, actions);
-      const title = main.querySelector("h2");
-      let p;
-      try { p = await post("/api/pendant", { action: "check" }); }
-      catch (err) { p = { error: err.message }; }
-      if (!welcoming || !title.isConnected) return;
-      if (!p.error) {
-        title.textContent = "Found it";
-        const waiting = p.minutes_waiting < 1 ? "nothing waiting to sync" : `about ${lengthOf(p.minutes_waiting * 60000)} of audio waiting`;
-        status.textContent = `Your pendant is already paired with this computer. Battery ${p.battery}%, ${waiting}.`;
-        actions.append(button("Continue", () => steps.sync(), "main"));
-        return;
-      }
-      if (/not paired/.test(p.error)) {
-        title.textContent = "Found it, not yet paired";
-        status.textContent = "The pendant is nearby but has not been paired with this computer.";
-        actions.append(button("Pair it", () => steps.pair(), "main"), button("Back", () => steps.before()));
-        return;
-      }
-      title.textContent = "Could not find your pendant";
-      status.replaceWith(trouble(p.error, p.advice));
-      actions.append(button("Look again", () => steps.connect(), "main"), button("Pair it anyway", () => steps.pair()), button("Back", () => steps.before()));
-    },
-
-    pair() {
-      page("connect", "Pair your pendant",
-        el("p", { className: "lede", textContent: "The pendant only accepts a new computer once it has forgotten the old one. There are two ways to get there." }),
-        way("plug", "Keep its recordings", "Plug the pendant in with its USB cable and it is told to forget its old computer. Nothing on it is erased.", () => steps.keep()),
-        way("pendant", "Reset the pendant", "No cable needed. A button press puts it in pairing mode, which erases any audio it has not synced yet.", () => steps.reset()),
-        el("div", { className: "row" }, button("Back", () => steps.before())));
-    },
-
-    keep() {
-      const plugged = el("span", { className: "plug", textContent: "Looking for it…" });
-      const status = el("p", { className: "status", role: "status" });
-      const forget = button("Forget the old computer", async () => {
-        forget.disabled = true;
-        status.replaceChildren("Telling the pendant to forget…");
-        try { await post("/api/pendant", { action: "forget" }); }
-        catch (err) { status.replaceChildren(trouble(err.message)); forget.disabled = false; return; }
-        watching = false;
-        status.textContent = "The pendant has forgotten its old computer and kept its recordings. Do step 3 if it applies, then pair.";
-        forget.replaceWith(start);
-        start.focus();
-      }, "main");
-      forget.disabled = true;
-      const start = button("Pair", async () => {
-        start.disabled = true;
-        status.replaceChildren("Waiting for the pendant. Accept the connection request when your computer shows it.");
-        try { await post("/api/pendant", { action: "pair" }); }
-        catch (err) { status.replaceChildren(trouble(err.message)); start.disabled = false; return; }
-        const job = await follow(() => {});
-        if (job.error) {
-          status.replaceChildren(trouble(job.error, "If this computer was paired with the pendant before, remove Pendant under Bluetooth in System Settings, turn Bluetooth off and on, and try again."));
-          start.textContent = "Try again";
-          start.disabled = false;
-          return;
-        }
-        status.textContent = "Paired. The pendant accepted this computer and still has its recordings.";
-        start.replaceWith(fromSettings ? button("Back to Settings", backToSettings, "main") : button("Continue", () => steps.sync(), "main"));
-      }, "main");
-      page(fromSettings ? "" : "connect", "Pair and keep the recordings",
-        el("ol", { className: "prep" },
-          el("li", {}, "Plug the pendant into this computer with its USB cable. ", plugged),
-          el("li", { textContent: "Click Forget the old computer. The pendant drops every computer and phone it was paired with, and keeps its recordings." }),
-          el("li", { textContent: "If this computer was paired with the pendant before, remove Pendant under Bluetooth in System Settings, then turn Bluetooth off and on. Otherwise the computer keeps trying its old key." }),
-          el("li", { textContent: "Click Pair and accept the connection request. There is no button to press on the pendant." })),
-        el("p", { className: "small", textContent: "The Limitless app will stop seeing the pendant until it is paired there again." }),
-        status,
-        el("div", { className: "row" }, forget, ...(fromSettings ? [button("Back to Settings", backToSettings)] : [button("Reset it instead", () => steps.reset()), button("Back", () => steps.pair())])));
-      // Watch for the cable until the pendant shows up.
-      let watching = true;
-      const look = async () => {
-        if (!watching || !welcoming || !plugged.isConnected) return;
-        let seen = false;
-        try { const p = await post("/api/pendant", { action: "usb" }); seen = Boolean(p.usb && !p.usb.error); } catch { /* look again */ }
-        if (!watching || !plugged.isConnected) return;
-        if (seen) {
-          plugged.textContent = "Plugged in";
-          plugged.className = "plug yes";
-          forget.disabled = false;
-          return;
-        }
-        plugged.textContent = "Not plugged in yet";
-        setTimeout(look, 2500);
-      };
-      look();
-    },
-
-    reset() {
-      const { node, glow, halo } = pendantDrawing(150);
-      const light = (colour, pulsing) => {
-        glow.setAttribute("fill", colour);
-        halo.setAttribute("fill", colour);
-        halo.setAttribute("opacity", colour === "#ffffff" ? 0.1 : 0.35);
-        node.classList.toggle("pulsing", Boolean(pulsing));
-      };
-      light("#ffffff");
-      const status = el("p", { className: "status", role: "status" });
-      const start = button("Start pairing", async () => {
-        start.disabled = true;
-        status.replaceChildren("Waiting for the pendant. Do the button press now.");
-        light("#b48cff", true);
-        try { await post("/api/pendant", { action: "pair" }); }
-        catch (err) { status.replaceChildren(trouble(err.message)); light("#ffffff"); start.disabled = false; return; }
-        const began = Date.now();
-        const job = await follow((j) => {
-          const left = Math.max(0, 180 - Math.round((Date.now() - began) / 1000));
-          if (j.running) status.textContent = `Waiting for the pendant. Do the button press now. ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} left.`;
-        });
-        if (job.error) {
-          light("#ffffff");
-          status.replaceChildren(trouble(job.error, job.advice));
-          start.textContent = "Try again";
-          start.disabled = false;
-          return;
-        }
-        light("#3d8bff");
-        status.textContent = "Paired. The pendant accepted this computer.";
-        start.replaceWith(button("Continue", () => steps.sync(), "main"));
-      }, "main");
-      page("connect", "Pair your pendant",
-        el("div", { className: "pairing" }, node,
-          el("ol", { className: "prep" },
-            el("li", { textContent: "Click Start pairing. It waits three minutes." }),
-            el("li", { textContent: "On the pendant, press the side button once and let go, then straight away press and hold it." }),
-            el("li", { textContent: "A purple light comes on. Keep holding until it goes out, then let go." }),
-            el("li", { textContent: "A blue light means it is ready. Accept the connection request your computer shows." }))),
-        el("p", { className: "hold", textContent: "This resets the pendant. Any audio it has not synced yet is erased." }),
-        status,
-        el("div", { className: "row" }, start, button("Back", () => steps.pair())));
-    },
-
-    sync() {
-      const status = el("p", { className: "status", role: "status" });
-      const bar = el("i");
-      const meter = el("div", { className: "meter wide", hidden: true }, bar);
-      const skip = button("Skip for now", () => steps.summaries());
-      const start = button("Sync now", async () => {
-        start.disabled = true;
-        skip.hidden = true;
-        status.replaceChildren("Syncing the pendant…");
-        try { await post("/api/pendant", { action: "sync" }); }
-        catch (err) { status.replaceChildren(trouble(err.message)); start.disabled = false; skip.hidden = false; return; }
-        const job = await follow((j) => {
-          if (!j.running) return;
-          meter.hidden = !j.total;
-          bar.style.width = j.total ? `${Math.min(100, 100 * j.done / j.total)}%` : "0";
-          status.textContent = j.detail ? `${j.what}: ${j.detail}`
-            : j.total ? `${j.what}: ${j.done.toLocaleString()} of ${j.total.toLocaleString()}` : `${j.what}…`;
-        });
-        meter.hidden = true;
-        skip.hidden = false;
-        if (job.error) {
-          status.replaceChildren(trouble(job.error, job.advice));
-          start.textContent = "Try again";
-          start.disabled = false;
-          return;
-        }
-        status.textContent = job.note || "Synced.";
-        start.replaceWith(button("Continue", () => steps.summaries(), "main"));
-        skip.remove();
-      }, "main");
-      page("sync", "Bring in what it has recorded",
-        el("p", { className: "lede", textContent: "This downloads the audio, frees that space on the pendant, and turns the speech into text on this computer." }),
-        ...(state.model_ready ? [] : [el("p", { className: "small", textContent: "The first time, a 1.6 GB speech model is downloaded. Text appears once it has arrived, and nothing has stalled while the numbers are moving." })]),
-        status, meter,
-        el("div", { className: "row" }, start, skip));
+    link() {
+      const next = el("div", { className: "row" }, button("Skip for now", () => steps.summaries()), button("Back", () => steps.app()));
+      page("link", "Link your phone",
+        el("p", { className: "lede", textContent: "Point your phone's camera at the code. Limitful opens there and asks you to confirm." }),
+        linkUp(() => {
+          countPhone();
+          next.replaceChildren(button("Continue", () => steps.summaries(), "main"));
+        }), next);
     },
 
     summaries() {
@@ -1534,7 +1402,7 @@ async function showWelcome(step = "start", fromSettings = false) {
       try { days = await get("/api/days"); } catch { /* keep what we had */ }
       const have = days.length
         ? `Your Lifelog has ${days.length} day${days.length === 1 ? "" : "s"} in it.`
-        : "Nothing has been recorded yet, so the Lifelog is empty for now. Wear the pendant, then sync.";
+        : "Nothing has arrived yet. Your recordings show up here as your phone hands them over.";
       page("", "You're set",
         el("p", { className: "lede", textContent: `${have}${summarising ? " Summaries are being written in the background and appear as they finish." : ""}` }),
         autostartSwitch(),
@@ -1561,7 +1429,7 @@ async function showWelcome(step = "start", fromSettings = false) {
           status.textContent = r.conversations
             ? imported(r)
             : "Nothing new in that export.";
-          choose.replaceWith(button("Continue", () => steps.done(false), "main"));
+          choose.replaceWith(button("Continue", () => steps.app(), "main"));
         } catch (err) {
           status.replaceChildren(trouble(`Import failed. ${sentence(err.message)}`));
           choose.disabled = false;
@@ -1569,7 +1437,7 @@ async function showWelcome(step = "start", fromSettings = false) {
       });
       page("", "Import your Limitless history",
         el("p", { className: "lede", textContent: "A data export from Limitless is a .zip file. Choose it here to bring in your conversations, transcripts, audio and reminders." }),
-        el("p", { className: "small", textContent: "The file stays on this computer. You can import more exports later under Settings, and connect a pendant from there too." }),
+        el("p", { className: "small", textContent: "The file stays on this computer. You can import more exports later under Settings." }),
         status, file,
         el("div", { className: "row" }, choose, button("Back", () => steps.start())));
     },
@@ -1581,10 +1449,9 @@ async function showWelcome(step = "start", fromSettings = false) {
    in: Google's own sign-in, and a private .ics link. Links, tokens and secrets are never sent
    back to the page. Fills itself in once loaded. */
 let calendarNow = null;
-let phoneNow = null;  // phone access, once Settings has asked
 function calendarPanel(changed) {
   const node = el("div", { className: "panel" });
-  const read = (c) => `${c.events.toLocaleString()} event${c.events === 1 ? "" : "s"} since your Lifelog began${c.checked ? `, read ${shortDay.format(new Date(c.checked))}, ${clock.format(new Date(c.checked))}` : ""}. It is read again at each sync.`;
+  const read = (c) => `${c.events.toLocaleString()} event${c.events === 1 ? "" : "s"} since your Lifelog began${c.checked ? `, read ${shortDay.format(new Date(c.checked))}, ${clock.format(new Date(c.checked))}` : ""}. It is read again every half hour.`;
   function draw(c) {
     calendarNow = c;
     changed();
@@ -1733,9 +1600,9 @@ function recordingsPanel() {
       const problem = el("p", { className: "note" });
       const box = el("input", { type: "checkbox", checked: vm.enabled });
       const about = vm.enabled && vm.since
-        ? `Memos recorded since ${shortDay.format(new Date(vm.since))}, ${clock.format(new Date(vm.since))} are added at each sync, filed at the time they were recorded, and transcribed.`
-        : vm.enabled ? "Every memo is added at each sync, filed at the time it was recorded, and transcribed."
-        : "Memos you record from now on are added at each sync, filed at the time they were recorded, and transcribed like the pendant's audio.";
+        ? `Memos recorded since ${shortDay.format(new Date(vm.since))}, ${clock.format(new Date(vm.since))} are added within a few minutes, filed at the time they were recorded, and transcribed.`
+        : vm.enabled ? "Every memo is added within a few minutes, filed at the time it was recorded, and transcribed."
+        : "Memos you record from now on are added within a few minutes, filed at the time they were recorded, and transcribed like the rest.";
       box.addEventListener("change", () => act("/api/voicememos", { enabled: box.checked }, problem));
       parts.push(el("h2", {}, ...withIcon("import", "Voice Memos on this Mac", 22)),
         el("p", { textContent: "Reads the Voice Memos this Mac keeps in step with your iPhone through iCloud. Nothing is fetched from Apple, and the Voice Memos library is never changed." }),
@@ -1756,7 +1623,7 @@ function recordingsPanel() {
         if (rest && !(vm.enabled && !vm.since)) {
           row.append(twice(some ? `Bring in the other ${count(rest, "memo")} too` : `Bring in all ${count(rest, "memo")}, older ones too`,
             `Add and transcribe ${some ? "the other" : "all"} ${rest}? Click again`, async () => {
-            if (await act("/api/voicememos", { enabled: true, older: true }, problem)) { try { await post("/api/voicememos/sync", {}); watchJob(); } catch { /* the next sync does it */ } }
+            if (await act("/api/voicememos", { enabled: true, older: true }, problem)) { try { await post("/api/voicememos/sync", {}); watchJob(); } catch { /* the next round does it */ } }
           }));
         }
         const here = vm.memos - rest;
@@ -1797,7 +1664,9 @@ function recordingsPanel() {
 }
 
 /* A switch for starting at login and syncing without a terminal. Fills itself in once loaded. */
-/* Settings, Phone: let another device open the Lifelog, behind a passcode. Only this computer can change it. */
+/* The phone: how things stand with it, linking it, and what to do when something is stuck. Only this
+   computer can link and unlink; a linked device that opens the page sees how things stand. */
+const APP_HELP = "https://github.com/andreibondarev/limitful/blob/main/mobile/README.md";
 // A QR code from rows of "1" and "0". Always dark on white, with the blank border scanners need.
 function qrCode(rows, label) {
   const n = rows.length, edge = 4;
@@ -1808,88 +1677,211 @@ function qrCode(rows, label) {
   return svg;
 }
 
-function phonePanel(onChange) {
-  const box = el("div", {});
-  const tell = el("p", { className: "note", role: "status" });
-  const draw = (p) => {
-    onChange(p);
-    const code = el("input", { type: "password", id: "phoneCode", autocomplete: "new-password", minLength: p.min_passcode });
-    const save = el("button", { className: "pill", textContent: p.has_passcode ? "Change passcode" : "Save passcode" });
-    const act = async (button, body, said) => {
-      button.disabled = true;
-      tell.classList.remove("failed");
-      try { const next = await post("/api/phone", body); draw(next); tell.textContent = said(next); }
-      catch (err) { button.disabled = false; tell.textContent = sentence(err.message); tell.classList.add("failed"); }
-    };
-    save.addEventListener("click", () => act(save, { passcode: code.value },
-      () => p.has_passcode ? "Passcode changed. Every device has to sign in again." : "Passcode saved. Now switch phone access on."));
-    const toggle = el("input", { type: "checkbox", checked: p.on, disabled: !p.has_passcode });
-    toggle.addEventListener("change", () => act(toggle, { on: toggle.checked },
-      (next) => next.error ? next.error : next.on ? "Phone access is on." : "Phone access is off. Nothing outside this computer can reach the Lifelog."));
-    const parts = [
-      el("div", { className: "key", style: "margin-left: 0" },
-        el("label", { htmlFor: "phoneCode", textContent: p.has_passcode ? "New passcode" : "Passcode" }), code,
-        el("small", { textContent: `At least ${p.min_passcode} characters. You type it once on each device.` })),
-      el("div", { className: "row" }, save),
-      el("label", { className: "switch" }, toggle, el("span", {},
-        el("b", { textContent: "Let other devices open the Lifelog" }),
-        el("small", { textContent: p.has_passcode
-          ? "Anyone on your network who knows the passcode can read, search, ask and delete, as you can here. Only this computer can change this page."
-          : "Choose a passcode first." }))),
-    ];
-    if (p.on && p.error) parts.push(el("p", { className: "note failed", textContent: p.error }));
-    if (p.on && !p.error) {
-      const out = el("button", { className: "pill", textContent: "Sign out every device" });
-      out.addEventListener("click", () => act(out, { sign_out: true }, () => "Every device is signed out."));
-      parts.push(
-        // One code: the Tailscale address when there is one, since it works at home and away alike.
-        ...(p.away ? [
-          el("div", { className: "reach" },
-            qrCode(p.away_qr, `QR code for ${p.away}`),
-            el("p", {}, "On your phone, with Tailscale on, point the camera at this code, or open ", el("b", { textContent: p.away }),
-              ". It works on any network, at home and away, and Tailscale encrypts it. To keep it like an app, use Add to Home Screen in the browser's share or main menu.")),
-          el("p", { className: "note" }, "Without Tailscale on the phone, on the same Wi-Fi as this computer, open ",
-            p.address ? el("b", { textContent: p.address }) : `this computer's address, port ${p.port}`, " instead."),
-        ] : [
-          el("div", { className: "reach" },
-            ...(p.qr ? [qrCode(p.qr, `QR code for ${p.address}`)] : []),
-            el("p", {}, p.qr ? "On your phone, on the same Wi-Fi, point the camera at this code, or open " : "On your phone, on the same Wi-Fi, open ",
-              p.address ? el("b", { textContent: p.address }) : `this computer's address, port ${p.port}`,
-              ". To keep it like an app, use Add to Home Screen in the browser's share or main menu.")),
-        ]),
-        el("p", { className: "note", textContent: "If the phone shows nothing: check it is on the same Wi-Fi as this computer and not on mobile data, that this computer's firewall lets Python accept incoming connections, and that no other VPN is on at either end." }),
-        el("p", { className: "note", textContent: `${p.signed_in === 1 ? "1 device is" : `${p.signed_in} devices are`} signed in. A device stays signed in for 30 days.` }),
-        el("div", { className: "row" }, out));
-    }
-    if (p.secure) parts.push(el("p", { className: "note", textContent: "HTTPS is on. Use the address covered by your certificate." }));
-    else parts.push(el("p", { className: "note", textContent: "The connection is not encrypted. Use it on a network you trust, such as your home Wi-Fi: on shared Wi-Fi, others could read what is sent, the passcode included. The computer must be on and running Limitful." }));
-    box.replaceChildren(...parts, tell);
+/* "2 min ago" for today, then the day. */
+function since(ms) {
+  const minutes = Math.floor((Date.now() - ms) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  return minutes < 48 * 60 ? "yesterday" : `on ${shortDay.format(new Date(ms))}`;
+}
+/* How far the recordings here reach: a time today, a day otherwise. */
+const upTo = (ms) => dayKey(new Date(ms)) === dayKey(new Date()) ? clock.format(new Date(ms)) : `${shortDay.format(new Date(ms))}, ${clock.format(new Date(ms))}`;
+const QUIET_PHONE_MS = 24 * 3600000;  // a phone not heard from for this long is worth pointing out
+
+/* The card at the foot of the places. */
+let phoneState = { at: null, through: null, reading: null, linked: false }, phoneJob = null;
+function drawPhoneCard() {
+  const card = $("phone"), { at, reading, linked } = phoneState, battery = reading?.battery ?? null;
+  const [title, note] = phoneJob ? [phoneJob.what, phoneJob.total ? `${phoneJob.done.toLocaleString()} of ${phoneJob.total.toLocaleString()}` : "On this computer"]
+    : !linked ? ["Link your phone", "Nothing syncs yet"]
+    : !at ? ["Phone linked", "Waiting for its first sync"]
+    : [`Synced ${since(at)}`, battery != null ? `Pendant at ${battery}%` : "From your phone"];
+  card.classList.toggle("unlinked", !linked && !phoneJob);
+  card.replaceChildren(!linked && !phoneJob ? icon("phone", 22) : ring(34, battery, !at || Date.now() - at > QUIET_PHONE_MS),
+    el("span", { className: "long" }, el("b", { textContent: title }), el("small", { textContent: note })),
+    el("span", { className: "short", textContent: "Phone" }));
+}
+async function countPhone() {
+  try { phoneState = await get("/api/pendant"); } catch { return; }
+  drawPhoneCard();
+}
+
+/* A code for one device, as a picture and to type. Calls `linked` once a device has used it. */
+function linkUp(linked, cancelled) {
+  const box = el("div", { className: "linkup" }, el("p", { textContent: "Making a code…" }));
+  let known = null;
+  const failed = (message) => box.replaceChildren(el("p", { className: "failed", role: "alert", textContent: message }), again("Try again"));
+  const again = (label) => { const b = el("button", { className: "pill", textContent: label }); b.addEventListener("click", begin); return b; };
+  const left = el("span");
+  const count = (until) => {
+    const seconds = Math.max(0, Math.round((until - Date.now()) / 1000));
+    left.textContent = `Waiting for your phone. The code lasts ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} more.`;
   };
-  get("/api/phone").then(draw).catch(() => {
-    // Refused: this page is itself open through phone access.
-    const out = el("button", { className: "pill", textContent: "Sign out of this device" });
-    out.addEventListener("click", async () => { out.disabled = true; try { await post("/api/logout", {}); } finally { location.reload(); } });
+  const draw = (p) => {
+    const pairs = [el("dt", { textContent: "Code" }), el("dd", { className: "code", textContent: `${p.code.slice(0, 4)} ${p.code.slice(4)}` })];
+    if (p.address) pairs.push(el("dt", { textContent: "Address, on this Wi-Fi" }), el("dd", { textContent: p.address }));
+    if (p.away) pairs.push(el("dt", { textContent: "Address, over Tailscale" }), el("dd", { textContent: p.away }));
+    count(p.code_until);
+    const stop = el("button", { className: "pill", textContent: "Cancel" });
+    stop.addEventListener("click", async () => { try { await post("/api/phone", { link: false }); } catch { /* it runs out by itself */ } cancelled(); });
     box.replaceChildren(
-      el("p", { textContent: "You are reading the Lifelog from another device. Phone access is switched on and off on the computer that runs Limitful." }),
-      el("div", { className: "row" }, out));
-  });
+      ...(p.qr ? [qrCode(p.qr, "Code for your phone's camera")] : []),
+      el("div", {},
+        el("p", { textContent: "Or type these: in the app, under Settings, Web app. To link another computer's browser, open the address there." }),
+        el("dl", {}, ...pairs),
+        el("p", { className: "wait", role: "status" }, star(18), left),
+        ...(cancelled ? [el("div", { className: "row", style: "margin-top: 0.8rem" }, stop)] : [])));
+  };
+  async function begin() {
+    let p;
+    try { p = await post("/api/phone", { link: true }); }
+    catch (err) { return failed(sentence(err.message)); }
+    if (p.error) return failed(p.error);
+    known = new Set(p.devices.map((d) => d.id));
+    draw(p);
+    const code = p.code;
+    const look = async () => {
+      if (!box.isConnected) return;
+      try { p = await get("/api/phone"); } catch { return setTimeout(look, 2000); }
+      const fresh = p.devices.find((d) => !known.has(d.id));
+      if (fresh) {
+        box.className = "linkup done";
+        box.replaceChildren(icon("check", 28), el("p", { textContent: fresh.kind === "phone"
+          ? "Your phone is linked. It starts copying its recordings over now." : "The browser is linked." }));
+        return linked(p);
+      }
+      if (p.code !== code) return box.replaceChildren(el("p", { textContent: "That code has run out." }), again("Make a new one"));
+      count(p.code_until);
+      setTimeout(look, 1000);
+    };
+    setTimeout(look, 1000);
+  }
+  setTimeout(begin);
   return box;
 }
+
+async function showPhone() {
+  leaveWelcome();
+  document.title = "Lifelog, phone";
+  document.querySelector("header").classList.add("plain");
+  searching = reminding = peopling = configuring = asking = false;
+  phoning = true;
+  visit("#phone");
+  $("title").textContent = "Phone";
+  strip.replaceChildren();
+  main.replaceChildren();
+  try { phoneState = await get("/api/pendant"); } catch { /* draw what was last known */ }
+  drawPhoneCard();
+  let links = null;
+  try { links = await get("/api/phone"); } catch { /* refused: this page is itself open on a linked device */ }
+  if (!phoning) return;
+
+  const { at, through, reading, linked } = phoneState;
+  const quiet = at && Date.now() - at > QUIET_PHONE_MS;
+  const hours = reading ? Math.round(reading.hours_free) : 0;
+  const stop = (pic, name, note) => el("li", {}, el("i", {}, icon(pic, 20)), el("b", { textContent: name }), el("small", { textContent: note }));
+  const journey = el("section", { className: "journey", ariaLabel: "From your pendant to here" },
+    ring(112, reading?.battery, !at || quiet),
+    el("h2", { textContent: !linked ? "No phone linked yet" : !at ? "Your phone is linked" : quiet ? `Your phone last synced ${since(at)}` : `Synced ${since(at)}` }),
+    el("p", { textContent: !linked ? "Link the Limitful app and everything it records is copied here by itself."
+      : !at ? "Recordings appear here after its first sync. Open the app near your pendant to start one."
+      : quiet ? "Open Limitful on it, on the same network as this computer, and it catches up by itself."
+      : "To pause or sync right now, use the app on your phone. It is what the pendant talks to." }));
+  const devices = el("div", {}), linking = el("section", { className: "linking", ariaLabel: "Link a device", hidden: true });
+  if (at || linked) journey.append(el("ol", {},
+    stop("pendant", "Pendant", !reading ? "Shown after the next sync" : `${reading.battery != null ? `${reading.battery}% battery, room` : "Room"} for ${hours} h ${quiet ? "back then" : "more"}`),
+    stop("phone", "Phone", at ? `Synced ${since(at)}` : "Linked"),
+    stop("screen", "This computer", through ? `Has everything up to ${upTo(through)}` : "Nothing received yet")));
+
+  const startLinking = () => {
+    linking.replaceChildren(el("h3", { textContent: "Point your phone's camera at the code" }),
+      el("p", { textContent: "Limitful opens there and asks you to confirm." }),
+      linkUp(() => setTimeout(() => { if (phoning) showPhone(); }, 2500), () => showPhone()));
+    linking.hidden = false;
+    linking.scrollIntoView({ block: "nearest" });
+  };
+  const drawDevices = (p) => {
+    const rows = p.devices.map((d) => {
+      const off = el("button", { className: "pill danger", textContent: "Unlink" });
+      off.addEventListener("click", async () => {
+        if (!off.classList.contains("sure")) { off.classList.add("sure"); off.textContent = "Really unlink?"; return; }
+        off.disabled = true;
+        try { await post("/api/phone", { unlink: d.id }); showPhone(); } catch (err) { off.textContent = sentence(err.message); }
+      });
+      return el("li", {}, icon(d.kind === "phone" ? "phone" : "screen", 22), el("b", { textContent: d.kind === "phone" ? "Phone app" : "Browser" }),
+        el("small", { textContent: `Linked ${shortDay.format(new Date(d.linked))}, last here ${since(d.seen)}` }), off);
+    });
+    const add = el("button", { className: rows.length ? "pill" : "pill main", textContent: rows.length ? "Link another device" : "Link a phone" });
+    add.addEventListener("click", startLinking);
+    devices.replaceChildren(
+      el("h3", { textContent: "Linked devices" }),
+      el("p", { textContent: rows.length ? "Each can do here what you can, apart from linking other devices."
+        : "Nothing outside this computer can reach your Lifelog until you link something." }),
+      ...(rows.length ? [el("ul", { className: "linked" }, ...rows)] : []),
+      ...(p.error ? [el("p", { className: "failed", textContent: p.error })] : []),
+      add);
+  };
+  if (!linked && links) {
+    const go = el("button", { className: "pill gold", textContent: "Link your phone" });
+    go.addEventListener("click", startLinking);
+    journey.append(go);
+  }
+
+  const more = (title, ...body) => el("details", {}, el("summary", { textContent: title }), ...body);
+  const freed = el("p", { role: "status" });
+  const free = el("button", { className: "pill", textContent: "Free the pendant" });
+  free.addEventListener("click", async () => {
+    free.disabled = true;
+    freed.classList.remove("failed");
+    freed.textContent = "Asking the pendant…";
+    try { await post("/api/phone", { free_pendant: true }); freed.textContent = "Done. It has forgotten the old device and kept its recordings. Now pair it in the app."; }
+    catch (err) { freed.textContent = sentence(err.message); freed.classList.add("failed"); }
+    free.disabled = false;
+  });
+  const side = links ? el("div", {},
+    el("h3", { textContent: "Always ready" }),
+    autostartSwitch(),
+    el("h3", { textContent: "If something is stuck" }),
+    more("The phone cannot reach this computer",
+      el("ul", {},
+        el("li", { textContent: "Put both on the same Wi-Fi. Guest networks often keep devices apart." }),
+        el("li", { textContent: "Leave this computer awake, with Limitful running." }),
+        el("li", { textContent: "If the computer has a firewall, let Python accept incoming connections." }),
+        el("li", { textContent: "To sync away from home, put Tailscale on both, then link the phone again." }))),
+    more("The pendant will not pair with my phone",
+      el("p", { textContent: "It pairs with one device at a time, and refuses others until it forgets the old one. Resetting it with its button erases what it holds. A cable does not:" }),
+      el("ol", {},
+        el("li", { textContent: "Plug the pendant into this computer with its USB cable." }),
+        el("li", { textContent: "Free it, then pair it in the app." })),
+      free, freed),
+    more("Is the connection private?",
+      el("p", { textContent: links.secure ? "Yes. HTTPS is on, with your own certificate."
+        : "It is not encrypted by Limitful. On your own Wi-Fi that is usually fine; do not link over shared or public Wi-Fi. Over Tailscale it is encrypted." })))
+    : el("div", {});
+  if (links) drawDevices(links);
+  else {
+    const out = el("button", { className: "pill", textContent: "Sign out of this device" });
+    out.addEventListener("click", async () => { out.disabled = true; try { await post("/api/logout", {}); } finally { location.reload(); } });
+    devices.append(el("p", { textContent: "You are reading this on a linked device. Devices are linked and unlinked on the computer that runs Limitful." }), out);
+  }
+  main.replaceChildren(el("div", { className: "phone" }, journey, linking, el("div", { className: "under" }, devices, side)));
+}
+$("phone").addEventListener("click", () => showPhone());
 
 function autostartSwitch() {
   const box = el("input", { type: "checkbox", disabled: true });
   const about = el("small", { textContent: "Checking…" });
   const node = el("label", { className: "switch" }, box,
-    el("span", {}, el("b", { textContent: "Start at login and keep the pendant synced" }), about));
+    el("span", {}, el("b", { textContent: "Start when I log in" }), about));
   const show = (a) => {
     box.checked = a.enabled;
     box.disabled = !a.supported;
     about.classList.remove("failed");
-    if (!a.supported) { about.textContent = "Only on macOS so far. Elsewhere, leave uv run limitful watch running in a terminal."; return; }
-    const last = a.last ? ` Last tried ${clock.format(new Date(a.last))}: ${a.found ? "pendant found" : "pendant not in reach"}.` : "";
+    if (!a.supported) { about.textContent = "Only on macOS so far. Elsewhere, leave uv run limitful serve running in a terminal."; return; }
     about.textContent = a.enabled
-      ? `Limitful starts when you log in and syncs the pendant every two minutes, with no terminal open. Synced audio is freed on the pendant.${a.syncing_every ? " It is syncing by itself now." : ""}${last}`
-      : "Off. The pendant syncs only when you click Sync now or run uv run limitful watch.";
+      ? "On. Your phone has this computer to sync to whenever it is awake, with no terminal open."
+      : "Off. Your phone can only sync while you have Limitful running.";
   };
   get("/api/autostart").then(show).catch(() => { about.textContent = "Could not check."; });
   box.addEventListener("change", async () => {
@@ -1952,7 +1944,7 @@ async function showPeople() {
   leaveWelcome();
   document.title = "Lifelog, people";
   document.querySelector("header").classList.add("plain");
-  searching = reminding = configuring = asking = false;
+  searching = reminding = configuring = phoning = asking = false;
   peopling = true;
   for (const id of ["ask", "remind", "settings"]) $(id).setAttribute("aria-pressed", "false");
   $("who").setAttribute("aria-pressed", "true");
@@ -2015,7 +2007,7 @@ async function showReminders() {
   document.querySelector("header").classList.add("plain");
   reminding = true;
   peopling = false;
-  configuring = false;
+  configuring = phoning = false;
   asking = false;
   $("ask").setAttribute("aria-pressed", "false");
   $("who").setAttribute("aria-pressed", "false");
@@ -2500,8 +2492,8 @@ function renderDay() {
     groups = [];
     drawStrip();
     main.replaceChildren(el("div", { className: "empty" },
-      el("p", { textContent: "Nothing was said on this day, or nothing has been synced yet." }),
-      ...(days.length ? [el("p", {}, "To bring in new audio from the pendant, run ", el("code", { textContent: "uv run limitful watch" }), ", or use Sync now under Settings.")]
+      el("p", { textContent: "Nothing was said on this day, or your phone has not handed it over yet." }),
+      ...(days.length || phoneState.linked ? [el("p", { textContent: phoneState.linked ? "Recordings appear here by themselves once your phone has synced." : "Link your phone to bring its recordings in." })]
         : [(() => { const b = el("button", { className: "pill main", textContent: "Set up Limitful" }); b.addEventListener("click", () => showWelcome()); return b; })()])));
     return;
   }
@@ -3034,7 +3026,7 @@ function reveal(id, mark) {
 }
 
 /* True while the day view is showing this day: answers that arrive after leaving it are dropped. */
-const onDay = (key) => day === key && !searching && !reminding && !peopling && !configuring && !asking && !welcoming;
+const onDay = (key) => day === key && !searching && !reminding && !peopling && !configuring && !phoning && !asking && !welcoming;
 
 async function openDay(key, revealId, revealTalk, startPlaying) {
   leaveWelcome();
@@ -3042,7 +3034,7 @@ async function openDay(key, revealId, revealTalk, startPlaying) {
   searching = false;
   reminding = false;
   peopling = false;
-  configuring = false;
+  configuring = phoning = false;
   asking = false;
   $("ask").setAttribute("aria-pressed", "false");
   $("remind").setAttribute("aria-pressed", "false");
@@ -3102,7 +3094,7 @@ async function runSearch(query) {
   searching = true;
   reminding = false;
   peopling = false;
-  configuring = false;
+  configuring = phoning = false;
   asking = false;
   $("ask").setAttribute("aria-pressed", "false");
   $("remind").setAttribute("aria-pressed", "false");
@@ -3470,12 +3462,13 @@ async function watchJob() {
   let job;
   try { job = await get("/api/status"); } catch { return; }
   document.querySelectorAll(".busy-off").forEach((b) => { b.disabled = job.running; });
+  const had = phoneJob;
+  phoneJob = job.running ? job : null;
+  if (had || phoneJob) drawPhoneCard();
   if (job.running) {
     if (job.percent != null) {
       const which = job.total > 1 ? `, recording ${Math.min(job.done + 1, job.total)} of ${job.total}` : "";
       sayBusy(`${job.what}: ${job.percent}%${which}. You can keep using the page.`, job.percent / 100);
-    } else if (job.total && job.detail) {
-      sayBusy(`${job.what}: ${job.detail}. You can keep using the page.`, job.done / job.total);
     } else if (job.total) {
       sayBusy(`${job.what}: ${job.done.toLocaleString()} of ${job.total.toLocaleString()}. You can keep using the page.`, job.done / job.total);
     } else {
@@ -3503,7 +3496,7 @@ async function watchJob() {
     if (showNext && !job.error) { day = showNext; showNext = null; }
     if (configuring) showSettings();
     try { days = await get("/api/days"); } catch { /* keep what we had */ }
-    if (!searching && !reminding && !peopling && !configuring && !asking && !welcoming) openDay(day);
+    if (!searching && !reminding && !peopling && !configuring && !phoning && !asking && !welcoming) openDay(day);
   } else if (job.error && job.error !== toldError) {
     toldError = job.error;  // an old failure is shown once, not on every visit to Settings
     say(failure(job.error, job.advice), true);
@@ -3591,12 +3584,13 @@ $("memos").addEventListener("change", (e) => {
 }
 
 /* Settings: what writes summaries, the Anthropic key, and importing an export. */
-let settingsPane = "pendant";  // the section last open, kept across saves
+let settingsPane = "transcription";  // the section last open, kept across saves
 async function showSettings() {
   leaveWelcome();
   document.title = "Lifelog, settings";
   document.querySelector("header").classList.add("plain");
   configuring = true;
+  phoning = false;
   reminding = false;
   peopling = false;
   searching = false;
@@ -3698,7 +3692,7 @@ async function showSettings() {
   const picked = () => document.querySelector('input[name="provider"]:checked')?.value ?? "";
   const options = el("fieldset", {},
     el("legend", { className: "unseen", textContent: "What writes summaries" }),
-    choice("", "Off", "Conversations recorded from the pendant keep their opening words as a title."),
+    choice("", "Off", "Conversations keep their opening words as a title."),
     choice("claude", "Claude", `Best results. The text of each conversation is sent to Anthropic, and usage is billed to your Anthropic account.`),
     keyBox,
     choice("ollama", "Ollama", `Sends conversation text to ${now.ollama_host} to run ${now.ollama_model}. With localhost, it stays on this computer.`),
@@ -3764,158 +3758,7 @@ async function showSettings() {
   // Removing the key also goes back to this computer: Deepgram cannot be used without one.
   dgForget.addEventListener("click", () => heardSend({ transcriber: "local", deepgram_api_key: "" }, "Key removed."));
 
-  // --- the pendant: what it reports, its light, and syncing on demand
-  const about = el("p", { className: "note", role: "status" });
-
-  // A drawing of the pendant, front on: the clip over the top, the arc of microphone
-  // holes, the side button, and the light, which follows the brightness slider.
-  const { node: drawing, glow, halo } = pendantDrawing(84);
-
-  // Battery: an outline that fills to the level, turning amber then red as it runs down.
-  const cell = svgEl("rect", { x: 3.5, y: 8.5, width: 0, height: 7, rx: 1.2, stroke: "none" });
-  const battery = svgEl("svg", { viewBox: "0 0 24 24", width: 30, height: 30, fill: "none", stroke: "currentColor",
-    "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
-  battery.append(svgEl("rect", { x: 2, y: 7, width: 17, height: 10, rx: 2.5 }), svgEl("path", { d: "M21.5 10.5v3" }), cell);
-
-  const reading = (pic, label) => {
-    const value = el("b", { textContent: "–" });
-    return { value, node: el("div", { className: "reading" }, pic, el("div", {}, value, el("small", { textContent: label }))) };
-  };
-  const power = reading(battery, "battery");
-  const waiting = reading(icon("wave", 30), "waiting to sync");
-  const room = reading(icon("room", 30), "of room left");
-  const used = el("i");
-  const meter = el("div", { className: "meter", title: "How full the pendant's storage is" }, used);
-  room.node.lastChild.append(meter);
-
-  const describe = (p) => {
-    about.classList.toggle("failed", Boolean(p.error));
-    const known = p.checked && !p.error;
-    // With the phone app syncing it, this computer cannot reach the pendant: show what the app
-    // last reported, say so, and put away what cannot work.
-    const away = Boolean(p.on_phone) && !known;
-    const seen = known ? p : away ? p.phone_reading : null;
-    power.value.textContent = seen && seen.battery != null ? `${seen.battery}%` : "–";
-    cell.setAttribute("width", seen && seen.battery != null ? Math.max(1, 14 * seen.battery / 100) : 0);
-    cell.setAttribute("fill", !seen || seen.battery == null ? "none" : seen.battery < 15 ? "var(--bad)" : seen.battery < 30 ? "var(--mark)" : "var(--accent)");
-    waiting.value.textContent = !seen ? "–" : seen.minutes_waiting < 1 ? "nothing" : lengthOf(seen.minutes_waiting * 60000);
-    room.value.textContent = seen ? `${Math.round(seen.hours_free)} h` : "–";
-    meter.hidden = !seen;
-    used.style.width = seen && seen.total_pages ? `${Math.max(1, 100 * (1 - seen.free_pages / seen.total_pages))}%` : "0";
-    for (const control of [sync, check]) control.style.display = away ? "none" : "";
-    light.disabled = away;
-    if (away) {
-      const at = (ms) => new Date(ms).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
-      about.classList.remove("failed");
-      about.textContent = `The phone app has the pendant. It last handed recordings over ${at(p.on_phone)}. `
-        + (seen ? `Battery and space are as the app found them ${at(seen.at)}. ` : "Battery and space show here after the app's next sync. ")
-        + "Sync now is in the phone app: tap the bar at the bottom. The light cannot be changed from here. To use the pendant with this computer again, pair it here (Pairing, below).";
-      return;
-    }
-    if (p.refused && !known && !p.error) {
-      about.textContent = "The pendant refused this computer: it was unpaired, or is paired with something else. This computer has stopped trying by itself. Sync now, Check pendant or pairing try again.";
-      return;
-    }
-    if (!p.checked) { about.textContent = "Not checked yet. Checking takes a few seconds over Bluetooth."; return; }
-    const ago = Math.max(0, Math.round((Date.now() - p.checked) / 60000));
-    const when = ago < 1 ? "just now" : `${ago} min ago`;
-    if (p.error) about.replaceChildren(...failure(p.error, p.advice, `Could not reach it (${when}): `));
-    else about.textContent = `Checked ${when}.`;
-  };
-  const check = el("button", { className: "pill busy-off" }, ...withIcon("refresh", "Check pendant", 16));
-  const sync = el("button", { className: "pill main busy-off" }, ...withIcon("sync", "Sync now", 16));
-  // Pause: kept by the app, since the pendant cannot be told to stop recording.
-  const hold = el("p", { className: "hold", hidden: true });
-  const pause = el("button", { className: "pill" });
-  let pausedSince = null;
-  const showHold = (since) => {
-    pausedSince = since ?? null;
-    pause.replaceChildren(...withIcon(pausedSince ? "play" : "pause", pausedSince ? "Resume keeping audio" : "Pause keeping audio", 16));
-    hold.hidden = !pausedSince;
-    if (pausedSince) hold.textContent = `Paused since ${clock.format(new Date(pausedSince))}. The pendant is still recording, because it has no way to be told to stop. Audio from this period is deleted when it syncs, without being kept or transcribed.`;
-    $("paused").hidden = !pausedSince;
-    restate();
-  };
-  pause.addEventListener("click", async () => {
-    try { showHold((await post("/api/pendant", { action: pausedSince ? "resume" : "pause" })).paused_since); }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
-  });
-
-  // Pairing and unpairing.
-  const pair = el("button", { className: "pill busy-off" }, ...withIcon("link", "Start pairing", 16));
-  const unpair = el("button", { className: "pill danger busy-off" }, ...withIcon("unlink", "Unpair", 16));
-  pair.addEventListener("click", async () => {
-    try { await post("/api/pendant", { action: "pair" }); watchJob(); }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
-  });
-  let sure = false;
-  unpair.addEventListener("click", async () => {
-    if (!sure) { sure = true; unpair.lastChild.textContent = "Really unpair?"; return; }
-    unpair.disabled = true;
-    about.classList.remove("failed");
-    about.textContent = "Unpairing…";
-    try { describe(await post("/api/pendant", { action: "unpair" })); about.textContent = "Unpaired. The pendant has forgotten this computer and keeps its recordings. Pair again to use it here."; }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
-    sure = false;
-    unpair.lastChild.textContent = "Unpair";
-    unpair.disabled = false;
-  });
-
-  const light = el("input", { type: "range", min: 0, max: 100, step: 5, id: "light", ariaLabel: "Brightness of the pendant's light" });
-  const lightValue = el("output", { htmlFor: "light" });
-  const showLight = () => {
-    const level = Number(light.value);
-    lightValue.textContent = level === 0 ? "off" : `${level}%`;
-    glow.setAttribute("opacity", level === 0 ? 0.12 : 0.35 + 0.65 * level / 100);
-    halo.setAttribute("opacity", 0.22 * level / 100);
-  };
-  check.addEventListener("click", async () => {
-    check.disabled = true;
-    about.classList.remove("failed");
-    about.textContent = "Looking for the pendant…";
-    try { pendantNow = { ...await post("/api/pendant", { action: "check" }), usb: pendantNow.usb }; describe(pendantNow); restate(); }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
-    post("/api/pendant", { action: "usb" }).then(showWired).catch(() => {});
-    check.disabled = false;
-  });
-  sync.addEventListener("click", async () => {
-    try { await post("/api/pendant", { action: "sync" }); watchJob(); }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
-  });
-  light.addEventListener("input", showLight);
-  light.addEventListener("change", async () => {
-    light.disabled = true;
-    about.classList.remove("failed");
-    about.textContent = "Setting the light…";
-    try { await post("/api/pendant", { action: "brightness", value: Number(light.value) }); about.textContent = `Light set to ${lightValue.textContent}.`; }
-    catch (err) { about.textContent = err.message; about.classList.add("failed"); }
-    light.disabled = false;
-  });
-  // Over a USB cable the pendant answers questions Bluetooth cannot: firmware, real brightness.
-  const wired = el("p", { className: "wired", hidden: true });
-  const lightNote = el("p", { className: "small" });
-  const fact = (label, value) => el("span", {}, el("small", { textContent: label }), el("b", { textContent: value }));
-  const showWired = (p) => {
-    const u = p.usb;
-    wired.hidden = !u;
-    pendantNow = { ...pendantNow, usb: u };
-    restate();
-    if (!u) return;
-    if (u.error) { wired.replaceChildren(icon("plug", 16), el("span", { textContent: `Plugged in, but USB did not answer: ${u.error}.` })); return; }
-    wired.replaceChildren(icon("plug", 16), el("span", { textContent: "Plugged in" }));
-    if (u.firmware) wired.append(fact("firmware", u.firmware));
-    if (u.millivolts != null) wired.append(fact("battery", `${(u.millivolts / 1000).toFixed(2)} V`));
-    if (u.celsius != null) wired.append(fact("temperature", `${u.celsius} °C`));
-    if (u.battery != null && !(pendantNow.checked && !pendantNow.error)) { power.value.textContent = `${u.battery}%`; cell.setAttribute("width", Math.max(1, 14 * u.battery / 100)); cell.setAttribute("fill", "var(--accent)"); }
-    if (u.brightness != null) { light.value = u.brightness; showLight(); lightNote.textContent = "Read from the pendant over USB just now."; }
-  };
   let restate = () => {};
-  let pendantNow = { checked: null };
-  try { pendantNow = await get("/api/pendant"); } catch { /* shown as not checked */ }
-  light.value = pendantNow.brightness ?? 100;
-  showLight();
-  describe(pendantNow);
-  showHold(pendantNow.paused_since);
 
   // --- upkeep: the search index and the timing of imported lines
   let upkeep = { retime: { recordings: 0, hours: 0 }, index: { indexed: 0, total: 0, left: 0 } };
@@ -3943,10 +3786,6 @@ async function showSettings() {
   const indexing = el("div", { className: "row" }, ...(upkeep.index.left ? [starter("index", "find", upkeep.index.indexed ? "Index the rest" : "Set up search by meaning")] : []));
   const retiming = el("div", { className: "row" }, ...(upkeep.retime.recordings ? [starter("retime", "clock", "Fix the timing")] : []));
 
-  lightNote.textContent = pendantNow.brightness == null
-    ? "Over Bluetooth the pendant does not report its brightness, so this shows 100% until you set it here. Plug it in with a USB cable to read the real value."
-    : "Over Bluetooth the pendant does not report its brightness; this is the last value known. Plug it in with a USB cable to read the real value.";
-  post("/api/pendant", { action: "usb" }).then(showWired).catch(() => {});  // quick, and silent when not plugged in
   const pick = el("button", { className: "pill busy-off" }, ...withIcon("import", "Choose an export zip", 16));
   pick.addEventListener("click", () => $("file").click());
   const addAudio = el("button", { className: "pill busy-off" }, ...withIcon("import", "Choose audio files", 16));
@@ -3968,41 +3807,15 @@ async function showSettings() {
   });
   // One section at a time, picked from a menu that also says where each one stands.
   const panes = {
-    pendant: el("section", { className: "setup" },
-    el("h2", {}, ...withIcon("pendant", "Pendant", 22)),
-    el("p", { textContent: "Sync pulls new audio off the pendant, frees it there, then transcribes and summarises it. The pendant must be near this computer and not connected to a phone." }),
-    el("div", { className: "device" },
-      drawing,
-      el("div", { className: "readings" }, power.node, waiting.node, room.node),
-      el("div", { className: "row" }, sync, check, pause),
-      hold,
-      about,
-      wired),
-    el("div", { className: "row light" }, el("label", { htmlFor: "light", textContent: "Light" }), icon("dim", 18), light, icon("bright", 20), lightValue),
-    lightNote,
-    autostartSwitch(),
-    el("p", { className: "small", textContent: "Pause stops the app keeping audio; the pendant itself goes on recording. To stop it recording at all, hold its button for two seconds to switch it off." }),
-    el("details", { className: "more" },
-      el("summary", { textContent: "Pairing" }),
-      el("ol", {},
-        el("li", { textContent: "Sync first. Pairing resets the pendant, and any audio it has not synced yet is erased." }),
-        el("li", { textContent: "Click Start pairing. It waits three minutes." }),
-        el("li", { textContent: "On the pendant, press the side button once and let go, then straight away press and hold it." }),
-        el("li", { textContent: "A purple light comes on. Keep holding until it goes out, then let go." }),
-        el("li", { textContent: "A blue light means it is ready. Accept the connection request your computer shows." })),
-      el("p", { className: "small", textContent: "Unpair makes the pendant forget this computer, so it can be paired with another. Its recordings are kept. Your computer may also remember the pendant: if pairing again fails, remove Pendant under Bluetooth in System Settings, then turn Bluetooth off and on." }),
-      el("div", { className: "row" }, pair, unpair),
-      el("p", { className: "small" }, "With the pendant's USB cable you can pair without the reset, and keep the audio on it. ",
-        (() => { const b = el("button", { className: "pill", textContent: "Pair without erasing" }); b.addEventListener("click", () => showWelcome("keep", true)); return b; })()))),
     transcription: el("section", { className: "setup" },
     el("h2", {}, ...withIcon("wave", "Transcription", 22)),
-    el("p", { textContent: "What turns new recordings from the pendant into text. Conversations imported from Limitless keep the transcript they came with." }),
+    el("p", { textContent: "What turns new recordings into text here. It is slower and more accurate than what your phone writes by itself. Conversations imported from Limitless keep the transcript they came with." }),
     heard,
     el("div", { className: "row" }, heardSave, dgForget),
     heardNote),
     summaries: el("section", { className: "setup" },
     el("h2", {}, ...withIcon("summary", "Summaries", 22)),
-    el("p", { textContent: "A title, a short summary and suggested reminders for each conversation recorded from the pendant, and a recap at the top of each day. Conversations imported from Limitless already have their own titles; an imported day gets a recap only when you ask for one on its page." }),
+    el("p", { textContent: "A title, a short summary and suggested reminders for each conversation, and a recap at the top of each day. Conversations imported from Limitless already have their own titles; an imported day gets a recap only when you ask for one on its page." }),
     options,
     el("div", { className: "row" }, save, run, forget),
     note),
@@ -4018,16 +3831,12 @@ async function showSettings() {
       el("h2", {}, ...withIcon("link", "Integrations", 22)),
       el("p", { textContent: "Connect a calendar and each conversation shows the meeting it was: the event it overlaps, and who was invited. Transcription, summaries and Ask are told the event and who was invited, so names come out right; if you chose Deepgram or Claude, that goes to them with the conversation. Calendars are only read, and only the events since your Lifelog began are copied here. All-day events are left out." }),
       calendarPanel(() => restate())),
-    phone: el("section", { className: "setup" },
-      el("h2", {}, ...withIcon("phone", "Phone", 22)),
-      el("p", { textContent: "Read, search and ask from your phone, while this computer keeps doing the syncing and transcribing. Off until you switch it on." }),
-      phonePanel((p) => { phoneNow = p; restate(); })),
     import: el("section", { className: "setup" },
     el("h2", {}, ...withIcon("import", "Import from Limitless", 22)),
     el("p", { textContent: "Bring in a data export: conversations, transcripts, audio and reminders. Importing the same export twice adds nothing." }),
     el("div", { className: "row" }, pick),
     el("h2", {}, ...withIcon("import", "Add recordings", 22)),
-    el("p", { textContent: "Bring in audio recorded elsewhere, such as Voice Memos from your phone: .m4a, .mp3, .wav and most other kinds. Each is filed at the time it was recorded and transcribed like the pendant's audio. You can also drop files anywhere on this page." }),
+    el("p", { textContent: "Bring in audio recorded elsewhere, such as Voice Memos from your phone: .m4a, .mp3, .wav and most other kinds. Each is filed at the time it was recorded and transcribed like the rest. You can also drop files anywhere on this page." }),
     el("div", { className: "row" }, addAudio),
     recordingsPanel(),
     el("h2", {}, ...withIcon("clock", "Timing of imported lines", 22)),
@@ -4035,13 +3844,11 @@ async function showSettings() {
     retiming),
   };
   const menu = [
-    ["pendant", "pendant", "Pendant", () => pausedSince ? "Paused" : pendantNow.usb && !pendantNow.usb.error ? "Plugged in" : pendantNow.checked && !pendantNow.error ? `${pendantNow.battery}% battery` : "Sync, light, pairing"],
     ["transcription", "wave", "Transcription", () => now.transcriber === "deepgram" ? "Deepgram" : "On this computer"],
     ["summaries", "summary", "Summaries", () => now.provider === "claude" ? "Claude" : now.provider === "ollama" ? "Ollama" : "Off"],
     ["search", "find", "Search by meaning", () => !upkeep.index.total ? "Nothing to index" : !upkeep.index.indexed ? "Not set up" : upkeep.index.left ? `${count(upkeep.index.left)} lines left` : "Up to date"],
     ["appearance", "bright", "Appearance", () => ({ light: "Light", dark: "Dark" })[theme()] || "Matches this computer"],
     ["integrations", "link", "Integrations", () => calendarNow?.google.connected ? "Google Calendar" : calendarNow?.connected ? "Calendar connected" : "Calendar"],
-    ["phone", "phone", "Phone", () => phoneNow?.on ? "On" : phoneNow ? "Off" : "Open it on your phone"],
     ["import", "import", "Import", () => upkeep.retime.recordings ? `${count(upkeep.retime.recordings)} recordings to re-time` : "A Limitless export, or audio files"],
   ];
   const tabs = el("nav", { className: "sections", ariaLabel: "Settings sections" });
@@ -4062,8 +3869,8 @@ async function showSettings() {
   restate = () => { for (const [id, , , state] of menu) states[id].textContent = state(); };
   main.replaceChildren(el("div", { className: "settings" }, tabs, el("div", {}, ...Object.values(panes),
     el("div", { className: "about" }, wordmark(30), el("small", { textContent: `Version ${now.version}. Limits apply.` })),
-    (() => { const b = el("button", { className: "pill", textContent: "Set up again" }); b.title = "Run the setup guide: connect a pendant, import history, choose summaries"; b.addEventListener("click", () => showWelcome()); return el("p", { className: "small" }, b); })())));
-  open(panes[settingsPane] ? settingsPane : "pendant");
+    (() => { const b = el("button", { className: "pill", textContent: "Set up again" }); b.title = "Run the setup guide: link your phone, import history, choose summaries"; b.addEventListener("click", () => showWelcome()); return el("p", { className: "small" }, b); })())));
+  open(panes[settingsPane] ? settingsPane : "transcription");
   showProviderSettings();
   showDgKey();
   watchJob();
@@ -4112,7 +3919,7 @@ function showAsk(question) {
   leaveWelcome();
   document.title = "Lifelog, ask";
   asking = true;
-  searching = false; reminding = false; peopling = false; configuring = false;
+  searching = false; reminding = false; peopling = false; configuring = phoning = false;
   visit("#ask");
   for (const [id, on] of [["ask", true], ["remind", false], ["settings", false]]) $(id).setAttribute("aria-pressed", String(on));
   $("title").textContent = "Ask";
@@ -4299,12 +4106,6 @@ $("life").prepend(icon("day", 16));
 $("who").addEventListener("click", () => { if (!peopling) showPeople(); });
 // Lifelog goes back to the day that was on show.
 $("life").addEventListener("click", () => openDay(day || (days.length ? days[days.length - 1].day : dayKey(new Date()))));
-$("paused").prepend(icon("pause", 16));
-$("paused").addEventListener("click", () => { settingsPane = "pendant"; showSettings(); });
-/* Show on every page when audio is not being kept: it is easy to forget. */
-async function showPaused() {
-  try { $("paused").hidden = (await get("/api/pendant")).paused_since == null; } catch { /* leave it as it is */ }
-}
 $("remind").addEventListener("click", () => { if (!reminding) showReminders(); });
 $("home").addEventListener("click", (e) => {
   e.preventDefault();
@@ -4376,6 +4177,7 @@ function quickDraw() {
     ["People", "", () => showPeople()],
     ["Reminders", "", () => showReminders()],
     ["Ask", "", () => showAsk()],
+    ["Phone", "", () => showPhone()],
     ["Settings", "", () => showSettings()],
   ];
   const addPages = (list) => list.forEach(([name, note, run]) => add("Go to", `page ${name}`, wide(name, note), run));
@@ -4516,7 +4318,7 @@ $("search").addEventListener("keydown", (e) => {
 document.addEventListener("keydown", (e) => {
   const typing = e.target.matches("input, textarea");
   // Escape goes back to the day, but not out of a field with something typed in it (search aside).
-  if (e.key === "Escape" && (searching || reminding || peopling || configuring || asking) && (!typing || e.target.id === "search")) { openDay(day); return; }
+  if (e.key === "Escape" && (searching || reminding || peopling || configuring || phoning || asking) && (!typing || e.target.id === "search")) { openDay(day); return; }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "/") { e.preventDefault(); openQuick(); }
   else if (e.shiftKey && track && e.key === "ArrowLeft") jumpTo(position() - 10);
@@ -4526,10 +4328,11 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === " " && playing && !e.defaultPrevented && !e.target.closest("button, summary, a, [role=button]")) { e.preventDefault(); $("toggle").click(); }
 });
 
-/* New lines arrive while `limitful watch` runs; pick them up quietly. */
+/* New lines arrive as the phone hands recordings over; pick them up quietly. */
 setInterval(async () => {
-  showPaused();
-  if (searching || reminding || peopling || configuring || asking || welcoming || document.hidden || !day) return;
+  countPhone();
+  if (!watching) watchJob();  // the phone may have started something
+  if (searching || reminding || peopling || configuring || phoning || asking || welcoming || document.hidden || !day) return;
   const at = day;
   try {
     days = await get("/api/days");
@@ -4547,8 +4350,8 @@ setInterval(async () => {
 let arriving = true;
 /* The rail marks the place on show. Asked once the view that is opening has said which it is. */
 function markPlace() {
-  const on = { life: !welcoming && !searching && !reminding && !peopling && !configuring && !asking,
-    ask: asking, who: peopling, remind: reminding, settings: configuring };
+  const on = { life: !welcoming && !searching && !reminding && !peopling && !configuring && !phoning && !asking,
+    ask: asking, who: peopling, remind: reminding, phone: phoning, settings: configuring };
   for (const [id, here] of Object.entries(on)) $(id).setAttribute("aria-pressed", String(Boolean(here)));
 }
 function visit(hash) {
@@ -4557,6 +4360,9 @@ function visit(hash) {
   if (arriving) history.replaceState(null, "", hash);
   else history.pushState(null, "", hash);
 }
+
+/* A page opened at #phone has the browser put its focus ring on the button of that name. Nobody asked for it. */
+window.addEventListener("load", () => requestAnimationFrame(() => { if (document.activeElement?.closest?.("#rail")) document.activeElement.blur(); }));
 
 /* Following a link, editing the address or pressing Back goes there without a reload. */
 window.addEventListener("hashchange", () => {
@@ -4567,6 +4373,7 @@ window.addEventListener("hashchange", () => {
   else if (where === "people") showPeople();
   else if (where === "settings") { if (id) settingsPane = id; showSettings(); }
   else if (where === "ask") showAsk();
+  else if (where === "phone") showPhone();
   else if (where === "welcome") showWelcome();
   arriving = false;
 });
@@ -4589,13 +4396,14 @@ window.addEventListener("hashchange", () => {
   if (hashDay === "people") showPeople();
   if (hashDay === "settings") { if (hashId) settingsPane = hashId; showSettings(); }
   if (hashDay === "ask") showAsk();
+  if (hashDay === "phone") showPhone();
   showDemoBar();
   // An empty Lifelog that has never been set up starts with the guide.
   if (hashDay === "welcome" || (!days.length && !welcomed() && !hashDay)) showWelcome();
   arriving = false;
   watchJob();
   countReminders();
-  showPaused();
+  countPhone();
 })();
 </script>
 </body>

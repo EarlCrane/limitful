@@ -14,7 +14,7 @@ On one iPhone and one Android phone, with recordings you can afford to lose:
 2. Lock the phone for a day with the pendant worn. In **Settings → Show sync
    history**, check that it synced along the way. Note both batteries.
 3. Walk out of range and back. The next sync should start by itself.
-4. Connect a computer. Check the same audio is in its Lifelog, and that the
+4. Link the web app with the camera, then again by typing the code. Check the same audio is in its Lifelog, and that the
    phone still plays it.
 5. Switch on **Free space after saving on this phone**, sync, and check the
    new recordings play before trusting it with anything.
@@ -104,7 +104,7 @@ In App Store Connect:
 > - Turns speech into text on the phone, if you choose to.
 > - Browse by day, search every transcript, and name what matters.
 > - Export your recordings and transcripts whenever you like.
-> - Connect your own computer for a second copy, summaries and questions.
+> - Link the web app on your own computer for a second copy, summaries and questions.
 >
 > Free and open source. Requires a Limitless Pendant; sample recordings are
 > included for a look around. Ask people before you record them.

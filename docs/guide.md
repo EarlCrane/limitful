@@ -1,6 +1,9 @@
 # Using Limitful
 
-Everything the app and the commands do. The short version is in the [README](../README.md).
+The [phone app](#the-phone-app) looks after the pendant. The web app, on your
+computer, is its companion: everything the phone records is copied there. Most
+of this guide is about the web app and its commands. The short version is in
+the [README](../README.md).
 
 ## Where things are kept
 
@@ -18,8 +21,6 @@ are kept apart, in `~/.config/limitful/config.json`, and downloaded models in
 The raw pages from the pendant are kept in `pendant.db`, so audio can be
 re-exported later with `uv run limitful export`.
 
-On macOS the first run asks for Bluetooth permission for your terminal app.
-
 ## Reading and listening
 
 ```sh
@@ -28,7 +29,7 @@ uv run limitful serve
 
 Serves the Lifelog at http://localhost:4747 (another port with `--port` or
 the `PORT` environment variable); open that address in a browser. The page
-only answers on your own machine.
+only answers on your own machine until you [link a device](#linking-your-phone).
 
 **A day.** Each day is a list of its conversations, with time, title and a bar
 for how long each ran, under headings for night, morning, afternoon and evening.
@@ -60,7 +61,8 @@ title stays in view as you scroll, and the whole thing can be copied as
 Markdown.
 
 **Getting around.** The places are listed down the left: Lifelog, Ask, People
-and Reminders, with Settings at the foot. On a narrow screen they are tabs
+and Reminders. At the foot are Settings and a card for your phone, which says when it
+last synced and opens the Phone page. On a narrow screen they are tabs
 along the top. On a day, the arrows beside its date step
 through the days with recordings, and Calendar between them opens a calendar, each day shaded
 by how much was said, with its recap shown as you point at it. The search box
@@ -72,8 +74,8 @@ after, and the conversation it is from.
 once and then removes it for good: the lines, the title, notes and reminders,
 its entries in search, and the audio. A recording that runs past the
 conversation has that part replaced with silence, so the rest keeps its
-timing. What is deleted stays deleted: syncing the pendant again does not
-bring it back. There is no undo, and it is refused while something else is
+timing. What is deleted stays deleted: the phone sending the same audio
+again does not bring it back. The phone keeps its own copy until you delete it there. There is no undo, and it is refused while something else is
 running. To delete several at once, click **Select** above the day's
 conversations, tick the ones to go (the box on a row of short moments ticks
 all of them), then **Delete…**. It asks once for the lot. Choosing is for one
@@ -88,7 +90,7 @@ floors.
 
 **Quick find.** Click the search box, or press ⌘K (Ctrl+K on Linux and Windows) or `/` anywhere, for one box
 that goes places. Type a date ("yesterday", "12 nov", "thursday", "march
-2025") to open that day, the start of "reminders", "ask" or "settings" to go
+2025") to open that day, the start of "reminders", "ask", "phone" or "settings" to go
 there, or any words to see the first lines that contain them, with lines
 close in meaning underneath if that index is built. Arrow keys move, Enter
 opens, and the last row hands what you typed to Ask as a question, unsent.
@@ -127,7 +129,7 @@ what writes them, under Settings, Summaries:
   usable titles and summaries, but suggested three times as many reminders as
   Claude and got some details wrong.
 
-New conversations are summarised after each sync. `uv run limitful digest`
+New conversations are summarised as they arrive. `uv run limitful digest`
 does it by hand, and `--redo` writes them again for conversations recorded
 from the pendant. Imported conversations keep Limitless's titles and are not
 summarised.
@@ -213,7 +215,7 @@ original).
 
 On a Mac signed in to the same Apple account as your iPhone, the Voice Memos
 app keeps a copy of every memo. Limitful can read that copy, so a memo
-recorded on the phone appears in the Lifelog at the next sync, with its title
+recorded on the phone appears in the Lifelog within minutes, with its title
 and exact time. Turn it on in Settings, Import, **Bring in Voice Memos**, or
 run it once with:
 
@@ -243,7 +245,7 @@ audio's length on a laptop CPU, and nearer a third when the laptop is busy.
 
 The same job runs from Settings, under **Timing of imported lines**, which
 shows how many recordings and hours are left. Progress shows at the top of the
-page, the page stays usable, and nothing else (a sync, an import) can start
+page, the page stays usable, and nothing else (transcribing, an import) can start
 until it finishes. **Stop** lets the recording in hand finish, then stops;
 starting again carries on with the rest.
 
@@ -310,7 +312,7 @@ service with the conversation. Email addresses are not used as name hints.
   key: in the settings file, sent only to the calendar's own address, and
   never shown on the page again.
 - Calendars are only read. Events since your first recording are copied
-  into the data folder and replaced at each sync (at most every half hour) or
+  into the data folder and replaced every half hour or
   when you press **Check now**. Disconnecting deletes the copy.
 - A conversation takes the event it shares the most time with, as long as
   that is at least a minute and half of the shorter of the two. All-day and
@@ -349,86 +351,87 @@ Once the index exists:
 
 How well it works was measured: see [Experiments](experiments.md#search-by-meaning).
 
-## On your phone
+## Linking your phone
 
-The Lifelog page works on a phone screen, and a phone on your network can open
-it once you allow that. The computer keeps doing the work: it syncs the
-pendant, transcribes and stores everything, and has to be on and running
-Limitful. The phone only reads and plays.
+The web app never talks to the pendant. Your phone does, and copies what it
+records to the web app whenever it can reach it. Link the two once:
 
-1. On the computer, open Settings, Phone. Choose a passcode of at least eight
-   characters and save it.
-2. Switch on **Let other devices open the Lifelog**. The page shows an address
-   such as `http://192.168.1.20:4748`.
-3. On the phone, on the same Wi-Fi, point the camera at the QR code on that
-   page, or type the address, and enter the passcode.
-4. To keep it like an app, use Add to Home Screen in the browser's share menu
-   (Safari) or main menu (Chrome).
+1. On the computer, open **Phone** and choose **Link your phone**. A QR code
+   appears.
+2. With the phone on the same Wi-Fi, point its camera at the code. Limitful
+   opens and shows the computer's address.
+3. Choose **Link and sync**.
 
-What to know before switching it on:
+Without the camera: in the phone app open **Settings → Link the web app** and
+type the address and the eight digits shown beside the QR code.
 
-- **It is off by default.** Until you switch it on, nothing outside the
-  computer can reach the Lifelog. Switching it off closes the door again at
-  once.
-- **A signed-in device can do what you can do at the computer**: read, search,
-  play, ask, rename, delete. It cannot change phone access, start-at-login or
-  the Google sign-in; those stay on the computer.
+**Another browser**, on a tablet or a second computer, is linked the same way:
+choose **Link another device**, open the address shown there and type the
+code. The page adapts to a small screen, and Add to Home Screen in the
+browser's menu keeps it like an app.
+
+The **Phone** page then shows when the phone last synced, how it found the
+pendant's battery and storage, how far the recordings here reach, and every
+linked device, each with an **Unlink** button.
+
+What to know:
+
+- **Nothing is open until you ask for a code.** The computer answers other
+  devices only while a code is waiting or something is linked. Unlink the last
+  device and it stops.
+- **A code works once, for ten minutes.** Five wrong codes in five minutes
+  stop all linking for five minutes. A device unused for 90 days has to be
+  linked again.
+- **A linked device can do what you can do at the computer**: read, search,
+  play, ask, rename, delete. It cannot link other devices, or change
+  start-at-login or the Google sign-in; those stay on the computer.
 - **The connection is not encrypted.** On your home Wi-Fi that means other
-  devices on it could, with effort, read what passes, the passcode included.
-  Do not switch it on while on shared or public Wi-Fi.
-- A device stays signed in for 30 days. Changing the passcode, or **Sign out
-  every device**, ends every session. Five wrong passcodes in five minutes
-  stop all sign-ins for five minutes.
-- The address uses the port one above the Lifelog's own (4748 for the usual
-  4747). If your computer's address on the network changes, so does the
-  address to open.
+  devices on it could, with effort, read what passes. Do not link anything on
+  shared or public Wi-Fi.
+- The address uses the port one above the web app's own (4748 for the usual
+  4747). If your computer's address on the network changes, link the phone
+  again.
 
-If the phone shows nothing, or keeps loading:
+If the phone cannot reach the computer:
 
-- The phone must be on the same Wi-Fi as the computer, not on mobile data.
-  Guest networks, and some routers' "client isolation", keep devices apart.
+- Both must be on the same Wi-Fi, not mobile data. Guest networks, and some
+  routers' "client isolation", keep devices apart.
 - The computer's firewall must let Python accept incoming connections. On
   macOS, System Settings, Network, Firewall, Options: allow the `python` entry,
-  or answer Allow when macOS asks as you switch phone access on.
-- A VPN on the computer can make Settings show an address the phone cannot
-  reach. Turn it off, or use the computer's Wi-Fi address from its network
-  settings with the same port.
-- From the computer itself, `http://localhost:4748` should show the sign-in
-  page. If it does not, phone access is not running.
+  or answer Allow when macOS asks as you make a code.
+- A VPN on the computer can make it show an address the phone cannot reach.
+  Turn it off, or type the computer's Wi-Fi address from its network settings
+  with the same port.
+- With a code waiting, `http://localhost:4748` on the computer itself should
+  show the linking page.
 
-Away from home, a private network such as Tailscale reaches the computer
+**Away from home**, a private network such as Tailscale reaches the computer
 without opening anything to the internet, and encrypts the connection. With
-Tailscale on the computer, the QR code in Settings, Phone is for its Tailscale
-address, which works at home too; the Wi-Fi address is written under it. Do not forward the port on your router.
+Tailscale on the computer, the QR code holds its Tailscale address as well, and
+the phone uses that one if it can. Do not forward the port on your router.
 
-To enable HTTPS on the phone listener, start Limitful with
-`LIMITFUL_PHONE_CERT` set to the PEM certificate chain and
-`LIMITFUL_PHONE_KEY` to its private key. Set `LIMITFUL_PHONE_HOST` to the
-hostname on the certificate. Use a certificate trusted by the phone. Restart
-the server and check the address in Settings, Phone starts with `https://`.
-If either file is missing or invalid, the listener stays closed. Without
-either setting, it uses HTTP.
+**HTTPS.** Start Limitful with `LIMITFUL_PHONE_CERT` set to the PEM
+certificate chain and `LIMITFUL_PHONE_KEY` to its private key, and
+`LIMITFUL_PHONE_HOST` to the hostname on the certificate. Use a certificate
+the phone trusts, and check that the address shown starts with `https://`. If
+either file is missing or invalid, the web app stays closed to other devices.
 
-### The phone app (experimental)
+## The phone app
 
-[Build the app for iPhone or Android](../mobile/README.md). A computer is
+Experimental. [Build it for iPhone or Android](../mobile/README.md). A computer is
 optional after installation. The earlier Bluetooth client ran on one real
 iPhone and pendant. The new library, playback and transcription have been
 exercised on an iPhone simulator and an Android emulator with sample recordings. Test with expendable
 recordings before relying on it.
 
-- **The pendant talks to one device.** While it remembers the computer it
-  refuses the phone. Make it forget first, with the USB cable: Settings,
-  Pendant, Pairing, **Forget the old computer** (see
-  [Moving a pendant](pendant.md#moving-a-pendant-to-another-computer-without-erasing-it)).
-  Then open the app near the pendant and accept the pairing request. From then
-  on the phone does the syncing and the computer cannot.
-  Once the phone has handed recordings over, the computer stops trying by
-  itself until it reaches the pendant again.
+- **The pendant talks to one device.** While it is paired with a computer or
+  another phone, it refuses this one. Make it forget first, with a USB cable
+  (see [Moving a pendant](pendant.md#moving-a-pendant-to-your-phone-without-erasing-it)).
+  Then open the app near the pendant and accept the pairing request.
 - **Choose where audio stays.** With **Set up on this phone**, the pendant
   can clear its copy once the phone has saved it. Deleting the app or losing
   the phone could lose everything. **Keep audio on the pendant too** waits
-  for a computer to receive the audio. Without one, the pendant can fill up.
+  for the web app to receive the audio. Without it, the pendant can fill up.
   Change this later under Settings.
 - **Browse recordings.** Lifelog opens on the latest day with recordings.
   A dot under a date marks a day with audio. Tap the date heading to browse
@@ -445,30 +448,29 @@ recordings before relying on it.
   the pendant's own audio, a transcript for each day and your reminders. Do
   this now and then if the phone holds your only copy.
 - **Erase everything on this phone**, under Settings, removes recordings,
-  transcripts, reminders, the speech model and the connection to a computer.
+  transcripts, reminders, the speech model and the link to the web app.
   Copies on the pendant and computer stay.
 - **Listen with the screen locked.** The lock screen shows the recording and
   its controls.
 - **No pendant yet?** Choose **Look around with sample recordings** on the
   first screen. **Settings → Set up my pendant** removes them.
-- **Connect a computer** under Settings for optional backup. Use the address
-  and passcode from Settings, Phone. Use HTTPS or a private encrypted network.
-  This sends all pending pages and changes the release policy to wait for
-  computer receipt. Already uploaded pages remain on the phone. The computer
-  applies its own transcription, pause and summary settings.
-- **Archive** saves desktop transcripts, summaries and reminders for offline
-  reading. Check off a computer reminder offline to send the change later in
-  the same session. Renaming a desktop conversation and using Ask require a
-  connection. Ask uses the computer's configured model. The web client is
-  available under Archive for imports and administration.
-- **Older audio.** New connections also download earlier dated pendant audio
+- **Link the web app** under Settings, or with the camera (see
+  [Linking your phone](#linking-your-phone)). This sends everything waiting,
+  and from then on the pendant keeps its copy until the computer has
+  received it. What was sent also stays on the phone. The computer
+  applies its own transcription and summary settings.
+- **Archive** saves the web app's transcripts, summaries and reminders for offline
+  reading. Check off one of its reminders offline and the change is sent
+  later, as long as the phone stays linked. Renaming its conversations and using Ask need
+  a connection. Ask uses the model chosen on the computer. The whole web app
+  opens from Archive too.
+- **Older audio.** Linking also downloads earlier dated pendant audio
   in batches while the app is open and more than 1 GiB is free. Turn this
-  off under Settings. Older installations can opt in there after upgrading the
-  computer. Imported files remain on the computer.
-- **Separate copies.** Disconnecting preserves local recordings. A pause or
-  deletion on the computer does not erase the phone's copies. Delete a local
+  off under Settings. Imported files remain on the computer.
+- **Separate copies.** Unlinking keeps the phone's recordings. A deletion
+  on the computer does not erase the phone's copies. Delete a local
   recording from its playback screen to stop future downloads of the same
-  audio. Delete desktop copies separately. A transfer already underway can
+  audio. Delete the computer's copies separately. A transfer already underway can
   still finish.
 - Tap the pendant status beside the Limitful logo or open **Settings**
   to check battery, space left and pending uploads, or choose **Sync now**.
@@ -497,8 +499,7 @@ recordings before relying on it.
 - **Sync as you talk (experimental)** adds a third reason to wake: the pendant
   tells the phone whenever it hears something. It still records to its own
   storage. What this costs the pendant's battery has not been measured.
-- A newly installed app starts signed out, even if an earlier install was
-  signed in.
+- A newly installed app starts unlinked, even if an earlier install was linked.
 
 ## Using it from other apps (MCP)
 
@@ -552,85 +553,25 @@ assistant is told to change things only when you ask. A transcript is still
 text a model reads, so keep the app's own confirmation for these two tools
 switched on if it has one.
 
-## The pendant, from the app
-
-The Lifelog's Settings page has a Pendant section:
-
-- **Check pendant** reads its battery level, how much audio is waiting and how
-  much room is left.
-- **Sync now** does what `watch` does, once: downloads new audio, frees it on
-  the pendant, then transcribes and summarises it, with progress shown.
-- **Light** sets the brightness of the pendant's light, from off to 100%. The
-  pendant does not report its brightness, so the slider shows the last value
-  set from here.
-
-From the command line, `uv run limitful status` shows the same readings and
-`--brightness 40` sets the light.
-
-With the pendant plugged in by USB cable, the section also shows its firmware
-version, battery voltage and temperature, and the light slider shows the
-pendant's real brightness. These are read over the pendant's USB shell, using
-three read-only commands. The only other thing Limitful ever types there is
-`ble unpair`, and only when you click Forget the old computer (see
-[Moving a pendant without erasing it](pendant.md#moving-a-pendant-to-another-computer-without-erasing-it)).
-
-- **Pause** stops Limitful on the computer keeping audio. The pendant goes on
-  recording, and anything from the paused period is deleted when it syncs,
-  without being stored or transcribed. A Paused marker shows on every page
-  until you resume. To stop the pendant itself, use Pause recording in the
-  phone app, or hold the pendant's button for two seconds.
-- **Pairing** has three buttons. Start pairing waits three minutes while
-  you put the pendant in pairing mode. Unpair makes the pendant forget this
-  computer so another can pair with it, keeping its recordings. Pair without
-  erasing opens the USB route described in
-  [Moving a pendant without erasing it](pendant.md#moving-a-pendant-to-another-computer-without-erasing-it).
-
-On the command line: `uv run limitful pause`, `resume`, `pair` and `unpair`.
-
-The Bluetooth unpair command has only been tested against a simulated
-pendant. Unpairing over USB has been done on a real one.
-
 ## Running in the background
 
-On macOS, Limitful can start when you log in and keep the pendant synced with
-no terminal open. Switch it on under Settings, Pendant, or:
+The phone can only hand recordings over while the web app is running. On macOS
+it can start when you log in, with no terminal open. Switch it on under
+**Phone, Start when I log in**, or:
 
 ```sh
 uv run limitful autostart on      # off, or status
 ```
 
 This adds a login item (`~/Library/LaunchAgents/dev.limitful.app.plist`) that
-runs the Lifelog with `--sync-every 120`: every two minutes it looks for the
-pendant and, when it is in reach, downloads new audio, frees it on the pendant,
-and transcribes and summarises it. A pendant that is away is not an error. Its
-log is `limitful.log` in the data folder. Switched on from the app, it takes
-effect at your next login, and the app you have open starts syncing by itself
-straight away. The first time, macOS may ask whether Python can use Bluetooth.
+runs `limitful serve`. Its log is `limitful.log` in the data folder. Switched
+on from the page, it takes effect at your next login. On other systems, leave
+`uv run limitful serve` running in a terminal.
 
-On other systems, or to do the same by hand:
-
-```sh
-uv run limitful watch
-```
-
-`watch` checks for the pendant every two minutes. When it is in range it
-downloads new audio, frees that audio on the pendant, transcribes it and, if
-a summary writer is chosen, summarises it. Leave
-it running in a terminal. Use `--keep` to leave audio on the pendant and
-`--no-transcribe` to download only. `uv run limitful serve --sync-every 120` does the
-same from inside the Lifelog.
-
-## Freeing space on the pendant
-
-By default `sync` is read-only: the pendant keeps its copy and will send the
-same pages again next time (they are skipped locally).
-
-```sh
-uv run limitful sync --ack
-```
-
-`--ack` tells the pendant to delete pages once they are safely on disk. After
-that your computer holds the only copy, so back up the data folder.
+While it runs, it transcribes and summarises recordings as the phone sends
+them. Every two minutes it also looks for anything left over, such as a
+conversation that had not ended yet or one cut short by a restart, and for new
+Voice Memos and calendar events if you turned those on.
 
 ## Options and environment variables
 
@@ -639,17 +580,13 @@ that your computer holds the only copy, so back up the data folder.
 
 | Option | On | What it does |
 |---|---|---|
-| `--address` | `status`, `sync` | Name the pendant, from `scan`, when more than one is near |
-| `--timeout` | `scan`, `status`, `sync`, `pair`, `unpair` | Wait longer for the pendant |
-| `--no-export` | `sync` | Download pages without writing audio files |
-| `--model`, `--language` | `transcribe`, `watch`, `retime` | Another Whisper model, or a fixed language such as `en` |
+| `--model`, `--language` | `transcribe`, `retime` | Another Whisper model, or a fixed language such as `en` |
 | `--redo` | `transcribe` | Transcribe the pendant's recordings again |
 | `--reset`, `--unlink-imported` | `speakers` | Start speaker grouping over, or undo `--link-imported` |
-| `--provider`, `--llm-model` | `digest`, `notes`, `watch`, `ask` | Use another summary writer or model for this run |
+| `--provider`, `--llm-model` | `digest`, `notes`, `ask` | Use another summary writer or model for this run |
 | `--redo` | `notes` | Write notes again for conversations that have them |
 | `--data-dir` | `mcp` | Serve another Lifelog than the default |
 | `--allow-changes` | `mcp` | Let the app set reminders and rename conversations too |
-| `--interval`, `--no-transcribe` | `watch` | Seconds between attempts; download only |
 | `--port` | `serve`, `autostart` | Port for the Lifelog |
 
 | Environment variable | What it sets |
@@ -659,6 +596,7 @@ that your computer holds the only copy, so back up the data folder.
 | `LIMITFUL_CACHE` | Where the voice and search models are kept (default `~/.cache/limitful`) |
 | `LIMITFUL_LLM` | `claude` or `ollama`, overriding the Summaries choice in Settings |
 | `LIMITFUL_TRANSCRIBER` | `local` or `deepgram`, overriding the Transcription choice |
+| `LIMITFUL_PHONE_CERT`, `LIMITFUL_PHONE_KEY`, `LIMITFUL_PHONE_HOST` | HTTPS for linked devices: see [Linking your phone](#linking-your-phone) |
 | `PORT` | The Lifelog's port (default 4747) |
 | `ANTHROPIC_API_KEY` | Used for Claude when no key is saved in Settings |
 

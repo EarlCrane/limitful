@@ -60,7 +60,7 @@ export function YourRecordings({ colours: c, erase }: { colours: Colours; erase(
 
 const LINKS = [
   ["Privacy policy", "https://limitful.ai/privacy.html"],
-  ["Guide", "https://github.com/andreibondarev/limitful/blob/main/docs/guide.md#the-phone-app-experimental"],
+  ["Guide", "https://github.com/andreibondarev/limitful/blob/main/docs/guide.md#the-phone-app"],
   ["Source code and licences", "https://github.com/andreibondarev/limitful"],
   ["Report a problem", "https://github.com/andreibondarev/limitful/issues/new/choose"],
 ] as const;
