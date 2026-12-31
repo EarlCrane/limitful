@@ -1,7 +1,13 @@
 name: Phone app builds
 
 # Builds the app for both kinds of phone and walks through it on an emulator and a simulator.
+# Compiling takes most of the time, so a finished build is kept, and a change to the TypeScript
+# alone is put into it (scripts/reuse_build.sh). Pull requests can only use what was kept by a
+# run on main or their own earlier runs, which is why this also runs on main.
 on:
+  push:
+    branches: [main]
+    paths: ["mobile/**", ".github/workflows/mobile-builds.yml"]
   pull_request:
     paths: ["mobile/**", ".github/workflows/mobile-builds.yml"]
   workflow_dispatch:
@@ -27,19 +33,41 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Bundle the TypeScript, and see what a build depends on
+        id: needs
+        run: key=$(scripts/reuse_build.sh key android) && echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: kept
+        if: github.event_name != 'workflow_dispatch' # started by hand, it always builds
+        with:
+          path: mobile/build/kept
+          key: android-app-${{ steps.needs.outputs.key }}-${{ hashFiles('.github/workflows/mobile-builds.yml') }}
       - uses: actions/setup-java@v4
+        if: steps.kept.outputs.cache-hit != 'true'
         with:
           distribution: temurin
           java-version: 17
           cache: gradle
-      - run: npm ci
-      - run: npx expo prebuild --platform android --no-install
-      - run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon
-        working-directory: mobile/android
-      - name: Native code fits 16 KB memory pages, which Google Play requires
+      - name: Build
+        if: steps.kept.outputs.cache-hit != 'true'
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk limitful-debug-signed.apk
-          python3 scripts/check_alignment.py limitful-debug-signed.apk
+          npx expo prebuild --platform android --no-install
+          (cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon --build-cache)
+          mkdir -p build/kept
+          cp android/app/build/outputs/apk/release/app-release.apk android/app/debug.keystore build/kept/
+      - uses: actions/cache/save@v4
+        if: steps.kept.outputs.cache-hit != 'true' && github.event_name != 'workflow_dispatch'
+        with:
+          path: mobile/build/kept
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+      - name: Put this change's TypeScript in the kept build
+        if: steps.kept.outputs.cache-hit == 'true'
+        run: scripts/reuse_build.sh swap android build/kept/app-release.apk build/kept/debug.keystore limitful-debug-signed.apk
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: cp build/kept/app-release.apk limitful-debug-signed.apk
+      - name: Native code fits 16 KB memory pages, which Google Play requires
+        run: python3 scripts/check_alignment.py limitful-debug-signed.apk
       - name: Permissions asked for
         run: |
           tools=$(ls -d $ANDROID_HOME/build-tools/* | tail -1)
@@ -54,6 +82,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          JUMP_CLOCK: ${{ github.event_name == 'pull_request' && '1' || '' }} # main waits the real five minutes
         with:
           api-level: 35
           arch: x86_64
@@ -77,42 +107,60 @@ jobs:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v4
+      - name: Start the simulator, which takes minutes to settle, while the rest gets ready
+        run: |
+          phone=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          found = [d for each in json.load(sys.stdin)['devices'].values() for d in each if d['name'].startswith('iPhone')]
+          print(sorted(found, key=lambda d: 'Pro Max' not in d['name'])[0]['udid'])")
+          echo "phone=$phone" >> "$GITHUB_ENV"
+          xcrun simctl boot $phone
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
-      - run: npx expo prebuild --platform ios --no-install
-      - run: xcodebuild -version && pod install
-        working-directory: mobile/ios
+      - name: Bundle the TypeScript, and see what a build depends on
+        id: needs
+        run: key=$(scripts/reuse_build.sh key ios) && echo "key=$key" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: kept
+        if: github.event_name != 'workflow_dispatch' # started by hand, it always builds
+        with:
+          path: mobile/build/Build/Products/Release-iphonesimulator/Limitful.app
+          key: iphone-app-${{ steps.needs.outputs.key }}-${{ hashFiles('.github/workflows/mobile-builds.yml') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: npx expo prebuild --platform ios --no-install && cd ios && xcodebuild -version && pod install
       - name: Build # signed for this machine only, without which there is no keychain to keep settings in
+        if: steps.kept.outputs.cache-hit != 'true'
         run: |
           set -o pipefail
           xcodebuild -workspace ios/Limitful.xcworkspace -scheme Limitful -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
             ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES | grep -E "error:|warning: .*limitful|BUILD|fatal" 
+      - uses: actions/cache/save@v4
+        if: steps.kept.outputs.cache-hit != 'true' && github.event_name != 'workflow_dispatch'
+        with:
+          path: mobile/build/Build/Products/Release-iphonesimulator/Limitful.app
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+      - name: Put this change's TypeScript in the kept build
+        if: steps.kept.outputs.cache-hit == 'true'
+        run: scripts/reuse_build.sh swap ios build/Build/Products/Release-iphonesimulator/Limitful.app
       - name: Walk through it
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: 600000 # the first start on these machines takes minutes
         run: |
           curl -fsSL https://get.maestro.mobile.dev | bash
           export PATH="$HOME/.maestro/bin:$PATH"
-          phone=$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
-          found = [d for each in json.load(sys.stdin)['devices'].values() for d in each if d['name'].startswith('iPhone')]
-          print(sorted(found, key=lambda d: 'Pro Max' not in d['name'])[0]['udid'])")
-          xcrun simctl boot $phone && xcrun simctl bootstatus $phone
+          xcrun simctl bootstatus $phone
           xcrun simctl install $phone build/Build/Products/Release-iphonesimulator/Limitful.app
           mkdir -p pictures && cd pictures
-          xcrun simctl launch $phone ai.limitful.app && sleep 20
-          xcrun simctl io $phone screenshot 00-launch.png
-          maestro --device $phone test --debug-output debug ../.maestro/samples.yaml || {
+          maestro --device $phone test --debug-output debug ../.maestro/walk.yaml || {
             xcrun simctl io $phone screenshot failed.png
             maestro --device $phone hierarchy | grep -oE '"(text|accessibilityText)" *: *"[^"]+"'
             exit 1
           }
-          maestro --device $phone test --debug-output debug ../.maestro/export.yaml
           python3 ../scripts/check_export.py "$(xcrun simctl get_app_container $phone ai.limitful.app data)"/Library/Caches/share/*.zip
       - uses: actions/upload-artifact@v4
         if: always()
