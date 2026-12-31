@@ -56,6 +56,11 @@ appId: ai.limitful.app
 - tapOn: "Add"
 - assertVisible: ".*Buy flour.*"
 - takeScreenshot: 06-reminders
+- tapOn:
+    text: "Buy flour"
+    index: 0
+- assertVisible: "Remove Buy flour"
+- takeScreenshot: 06-reminder-done
 - tapOn: "Lifelog"
 - tapOn: "Settings"
 - extendedWaitUntil:
