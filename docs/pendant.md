@@ -57,6 +57,16 @@ Observed on one pendant; treat as provisional.
   pairing mode (a factory reset) or by `ble unpair` over USB.
 - Audio is mono Opus in 20 ms frames. A flash page is about 4 KB and holds
   roughly 1.45 s; the pendant reports 95,232 pages, so about 38 hours.
+- Bluetooth commands 18 and 17 stop and start recording. Stopped, it logs
+  "Switching to idle mode after event BUTTON_LONG_PRESS": the same as holding
+  the button, except that it was still connected and could be told to start
+  again. In one run with speech playing it stored 39 pages in the minute
+  before the stop, none in the minute after it, and 40 in the minute after the
+  start. It was plugged in at the time. Hours of idling, and going out of
+  reach while idle, have not been tried. `scripts/pendant_stop_test.py`
+  repeats the test.
+- It says over Bluetooth whether it is recording, when that changes and in its
+  status. Silence and idle mode look the same there.
 - The pendant stops recording during silence, so audio arrives as short bursts.
 
 The USB serial port (115200 baud) carries the firmware's log and a Zephyr

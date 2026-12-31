@@ -32,6 +32,3 @@ Not designed or scheduled. Each needs deciding what it should do first.
   are in [docs/experiments.md](docs/experiments.md). The experimental commands remain.
 - **Transcription on the Apple GPU by default.** Three to four times faster when
   it works, but half the test runs failed outright.
-- **A true pause or power-off command.** The pendant's USB shell has no
-  recording switch, and anything it can do only works while plugged in. The
-  app-side pause stands in for it.

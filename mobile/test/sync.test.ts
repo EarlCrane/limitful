@@ -17,7 +17,7 @@ function setup(freeWhen: FreeWhen = "computer", pages = range(100, 139)) {
   let clock = 1_800_000_000_000;
   const engine = new Engine({
     radio, queue, computer, freeWhen: () => freeWhen, sync: fast, scanMs: 10, pairingMs: 5000,
-    now: () => clock, sleep: async (ms) => void (clock += ms),
+    settleMs: 1, now: () => clock, sleep: async (ms) => void (clock += ms),
   });
   return { pendant, radio, queue, computer, engine, tick: (ms: number) => (clock += ms) };
 }
@@ -230,4 +230,94 @@ test("cleanup cannot acknowledge a checkpoint that failed to commit", async () =
   expect(acks(pendant)).toEqual([]);
   expect(pendant.commands.at(-1)).toEqual([8, 0]);
   expect(engine.status.problem).toBe("No space");
+});
+
+const told = (pendant: FakePendant) => pendant.commands.map(([field]) => field).filter((field) => field === 17 || field === 18);
+const LATER = 10 * 60_000; // after everything the pretend pendant has stored was recorded
+
+test("pause stops the pendant itself, resume starts it, and both wait for it to say so", async () => {
+  const { pendant, engine, tick } = setup();
+  tick(LATER);
+  const seen: unknown[] = [];
+  engine.subscribe(({ changing, pausedMs }) => seen.push(changing ?? (pausedMs !== null)));
+  await engine.setRecording(false);
+  expect(pendant.idle).toBe(true);
+  expect(engine.status).toMatchObject({ changing: null, pauseProblem: null, pausedMs: 1_800_000_000_000 + LATER });
+  expect(seen.filter((each, i) => each !== seen[i - 1])).toEqual([false, "pausing", true]);
+  expect(told(pendant)).toEqual([18]);
+
+  await engine.cycle(); // syncing does not end a pause
+  expect(engine.status.pausedMs).not.toBeNull();
+
+  await engine.setRecording(true);
+  expect(pendant.idle).toBe(false);
+  expect(engine.status).toMatchObject({ changing: null, pauseProblem: null, pausedMs: null });
+});
+
+test("a pendant that is away or does not obey is never shown as paused", async () => {
+  const { pendant, radio, engine } = setup();
+  radio.near = false;
+  await engine.setRecording(false);
+  expect(engine.status).toMatchObject({ pausedMs: null, changing: null, pauseProblem: "The pendant is out of reach, so it was not paused." });
+
+  radio.near = true;
+  await engine.cycle(); // the pause that failed is not carried out later, behind the person's back
+  expect(told(pendant)).toEqual([]);
+
+  pendant.deaf = true;
+  await engine.setRecording(false);
+  expect(engine.status).toMatchObject({ pausedMs: null, changing: null });
+  expect(engine.status.pauseProblem).toMatch(/may still be recording/);
+});
+
+test("the pendant turned back on by its button ends the pause", async () => {
+  const { pendant, radio, engine, tick } = setup();
+  radio.holds = true;
+  tick(LATER);
+  await engine.setRecording(false);
+  pendant.hold(); // while connected: it says so at once
+  expect(engine.status.pausedMs).toBeNull();
+
+  await engine.setRecording(false);
+  expect(engine.status.pausedMs).not.toBeNull();
+  // Out of reach, then found quiet, but with audio from after the pause.
+  pendant.pages = [page(1000)];
+  await engine.cycle();
+  expect(engine.status.pausedMs).toBeNull();
+});
+
+test("a stop that woke the pendant instead is put right", async () => {
+  const { pendant, engine, tick } = setup();
+  tick(LATER);
+  pendant.toggles = pendant.idle = true; // already switched off with its button
+  await engine.setRecording(false);
+  expect(pendant.idle).toBe(true);
+  expect(told(pendant)).toEqual([18, 18]);
+  expect(engine.status.pausedMs).not.toBeNull();
+});
+
+test("a pause in the middle of a download takes effect at once and loses nothing", async () => {
+  const { pendant, computer, engine, tick } = setup();
+  tick(LATER);
+  let asked: Promise<void> | null = null;
+  engine.subscribe(({ received }) => { if (received === 5) asked ??= engine.setRecording(false); });
+  await engine.cycle();
+  await asked;
+  expect(engine.status.pausedMs).not.toBeNull();
+  expect(pendant.idle).toBe(true);
+  expect(computer.has).toEqual(range(100, 139));
+});
+
+test("a pause outlives the app being closed, and is kept only while it lasts", async () => {
+  const pendant = new FakePendant();
+  pendant.idle = true;
+  const kept: (number | null)[] = [];
+  const engine = new Engine({
+    radio: new FakeRadio(pendant), queue: new MemoryQueue(), freeWhen: () => "computer", sync: fast, scanMs: 10, settleMs: 1,
+    pausedMs: 1_800_000_000_000, onPaused: (ms) => kept.push(ms),
+  });
+  await engine.cycle();
+  expect(engine.status.pausedMs).toBe(1_800_000_000_000);
+  await engine.setRecording(true);
+  expect(kept).toEqual([null]);
 });

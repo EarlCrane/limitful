@@ -23,6 +23,7 @@ export type Saved = {
 
 const KEY = "limitful.settings";
 const PENDANT = "limitful.pendant";
+const PAUSED = "limitful.paused";
 // Readable while the phone is locked, which is when the app syncs in the background.
 const LOCKED_TOO = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK };
 
@@ -60,8 +61,19 @@ export async function savePendant(id: string): Promise<void> {
   await SecureStore.setItemAsync(PENDANT, id, LOCKED_TOO);
 }
 
+/** When this phone paused the pendant, if it still is. */
+export async function loadPaused(): Promise<number | null> {
+  return Number(await SecureStore.getItemAsync(PAUSED, LOCKED_TOO).catch(() => null)) || null;
+}
+
+export async function savePaused(ms: number | null): Promise<void> {
+  if (ms === null) await SecureStore.deleteItemAsync(PAUSED, LOCKED_TOO);
+  else await SecureStore.setItemAsync(PAUSED, String(ms), LOCKED_TOO);
+}
+
 /** Forget everything, as a newly installed app should: the phone's keychain outlives the app. */
 export async function forget(): Promise<void> {
   await SecureStore.deleteItemAsync(KEY, LOCKED_TOO).catch(() => {});
   await SecureStore.deleteItemAsync(PENDANT, LOCKED_TOO).catch(() => {});
+  await SecureStore.deleteItemAsync(PAUSED, LOCKED_TOO).catch(() => {});
 }

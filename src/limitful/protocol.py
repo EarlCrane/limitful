@@ -11,9 +11,11 @@ Shape of the protocol:
   A payload can span several notifications and must be reassembled.
 * Commands (written to TX) carry one message field plus a request trailer
   (field 30): 6=set time, 7=acknowledge pages, 8=set mode, 21=get status,
-  15=unpair, 26=set LED brightness. No command to pause recording is known,
-  and live-stream mode does not pause it: the pendant keeps writing to flash
-  while it streams (measured: 15 pages in 20 s, the same as normal).
+  15=unpair, 17=start recording, 18=stop recording, 26=set LED brightness.
+  Stop puts the pendant in the idle mode that holding its button does, still
+  connected, and start wakes it (tried on firmware 1.1.20). Live-stream mode
+  does not pause recording: the pendant keeps writing to flash while it
+  streams (measured: 15 pages in 20 s, the same as normal).
 * In download mode each reassembled payload holds StorageBuffers (field 2):
   2=session, 4=sequence, 5=flash page index, 6=flash page data.
 * A flash page starts with the pendant-clock timestamp (field 1, ms) and the
@@ -127,6 +129,14 @@ class CommandEncoder:
 
     def get_status(self) -> bytes:
         return self._command(21, b"")
+
+    def start_recording(self) -> bytes:
+        """Wake the pendant from the idle mode stop_recording puts it in."""
+        return self._command(17, b"")
+
+    def stop_recording(self) -> bytes:
+        """Stop recording until told to start, or until the button is held."""
+        return self._command(18, b"")
 
     def unpair(self, reset: bool = False) -> bytes:
         """Make the pendant forget this host so another can pair with it.

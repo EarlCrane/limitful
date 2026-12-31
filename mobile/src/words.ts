@@ -19,6 +19,14 @@ export function ago(thenMs: number, nowMs: number): string {
   return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
 }
 
+/** "Paused since 4:38 PM", with the day if that was not today. */
+export function pausedLine(sinceMs: number, nowMs: number): string {
+  const since = new Date(sinceMs);
+  const time = since.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const today = since.toDateString() === new Date(nowMs).toDateString();
+  return `Paused since ${today ? "" : since.toLocaleDateString([], { month: "short", day: "numeric" }) + ", "}${time}`;
+}
+
 export function pendantLine(status: Status, nowMs: number): string {
   switch (status.pendant) {
     case "looking":
@@ -34,6 +42,7 @@ export function pendantLine(status: Status, nowMs: number): string {
     case "error":
       return status.problem ?? "Something went wrong with the pendant";
     default:
+      if (status.pausedMs !== null) return pausedLine(status.pausedMs, nowMs);
       if (!status.lastSyncMs) return "Pendant not synced yet";
       return `Pendant synced ${ago(status.lastSyncMs, nowMs)}${status.left ? `, ${audioLength(status.left)} more to copy` : ""}`;
   }

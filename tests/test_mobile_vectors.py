@@ -30,6 +30,8 @@ def build() -> dict:
         ["acknowledge", [70_000], encoder.acknowledge(70_000)],
         ["setMode", [False, False], encoder.set_mode(download=False, realtime=False)],
         ["setMode", [False, True], encoder.set_mode(download=False, realtime=True)],
+        ["startRecording", [], encoder.start_recording()],
+        ["stopRecording", [], encoder.stop_recording()],
     ]
     # Index 0, session 0 and a five-byte index: zero fields are left out, and big ones are multi-byte.
     pages = [(0, 0, 0), (1, 7, 0), (300, 7, 2), (3_000_000_000, 70_000, 0)]

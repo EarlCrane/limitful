@@ -7,6 +7,9 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-30
 
+- Pause the pendant from the phone app, under Settings. The pendant itself
+  stops recording until you resume, and the app says Paused only once the
+  pendant confirms it. ([@andreibondarev])
 - The phone app no longer stops a sync with "database is locked" when it is
   also downloading earlier audio from the computer. ([@andreibondarev])
 

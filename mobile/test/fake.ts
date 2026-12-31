@@ -34,6 +34,19 @@ export class FakePendant implements Link {
   hear(): void {
     if (this.live) this.notify(Uint8Array.of(0x1a, 0x02, 0x01, 0x02));
   }
+  /** In the idle mode its button, or being told to stop, puts it in. */
+  idle = false;
+  /** Does nothing when told to stop or start. */
+  deaf = false;
+  /** Treats either command as its button being held, whichever state it is in. */
+  toggles = false;
+
+  /** Hold the button for two seconds. */
+  hold(): void {
+    this.idle = !this.idle;
+    this.notify(ld(0x2a, this.recordingBytes()));
+  }
+  private recordingBytes = () => ld(0x3a, this.idle ? new Uint8Array(0) : vi(0x08, 1));
   private sent = 0;
   private out = 0;
 
@@ -51,8 +64,9 @@ export class FakePendant implements Link {
     const field = tag >> 3;
     const first = body.length ? decodeVarint(body, 1)[0] : 0;
     this.commands.push([field, first]);
+    if ((field === 17 || field === 18) && !this.deaf && (this.toggles || this.idle === (field === 17))) this.hold();
     if (field === 6) this.clockMs = first;
-    if (field === 21) queueMicrotask(() => this.notify(this.statusBytes()));
+    if (field === 21) queueMicrotask(() => this.notify(this.statusBytes(), 1));
     if (field === 7) this.pages = this.pages.filter((p) => p.index > first);
     if (field === 8) this.live = first === 0 && decodeVarint(body, 3)[0] === 1;
     if (field === 8 && first === 1) setTimeout(() => this.pour(), 0);
@@ -62,16 +76,16 @@ export class FakePendant implements Link {
     const oldest = this.pages[0]?.index ?? 1;
     const newest = this.pages.at(-1)?.index ?? 0;
     const storage = concat(vi(0x08, oldest), vi(0x10, newest), vi(0x18, 7), vi(0x20, this.free), vi(0x28, 200_000));
-    return ld(0x22, ld(0x2a, ld(0x2a, storage)));
+    return ld(0x2a, concat(ld(0x2a, storage), this.recordingBytes()));
   }
 
-  private notify(payload: Uint8Array): void {
+  /** Split in two unless told otherwise, as over a small MTU. A status fits in one, as the real one does. */
+  private notify(payload: Uint8Array, parts = 2): void {
     if (!this.up) return;
-    // Split in two, as a real notification over a small MTU would be.
-    const half = Math.ceil(payload.length / 2);
+    const size = Math.ceil(payload.length / parts);
     const index = this.out++;
-    for (const [seq, chunk] of [payload.subarray(0, half), payload.subarray(half)].entries()) {
-      this.onNotify?.(concat(vi(0x08, index), vi(0x10, seq), vi(0x18, 2), ld(0x22, chunk)));
+    for (let seq = 0; seq < parts; seq++) {
+      this.onNotify?.(concat(vi(0x08, index), vi(0x10, seq), vi(0x18, parts), ld(0x22, payload.subarray(seq * size, (seq + 1) * size))));
     }
   }
 
@@ -83,7 +97,7 @@ export class FakePendant implements Link {
         return;
       }
       this.sent += 1;
-      if (this.chatter.has(each.index)) this.notify(this.statusBytes());
+      if (this.chatter.has(each.index)) this.notify(this.statusBytes(), 1);
       if (!this.lose.has(each.index)) this.notify(encodePages([each]));
     }
   }

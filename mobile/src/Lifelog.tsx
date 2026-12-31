@@ -202,17 +202,18 @@ export function Lifelog({ colours: c, saved, change, status, settings, web }: Pr
       {done && remove && <IconButton icon="trash-2" size={17} label="Remove reminder" color={c.muted} onPress={remove} />}
     </View>;
   const busy = status && ["syncing", "looking", "connecting"].includes(status.pendant);
-  const connected = status?.pendant === "idle" && !!status.lastSyncMs;
+  const paused = !busy && status?.pausedMs != null;
+  const connected = !paused && status?.pendant === "idle" && !!status.lastSyncMs;
   const backup = linked && status ? computerLine(status) : null;
   const detail = !!selected || !!day;
   const caption = saved.demo ? "Sample recordings" : status ? pendantLine(status, Date.now()) : "Starting";
   const device = <Pressable accessibilityRole="button" accessibilityLabel="Pendant" accessibilityHint={caption}
     onPress={settings} style={[ui.row, { minHeight: 44 }]}>
     <View style={[ui.row, {backgroundColor: "#253a30", borderRadius: 22, paddingHorizontal: 13, height: 36, gap: 7}]}>
-      <Feather name={busy ? "refresh-cw" : "radio"} size={16} color={connected ? "#7ce3bb" : gold} />
+      <Feather name={busy ? "refresh-cw" : paused ? "pause" : "radio"} size={16} color={connected ? "#7ce3bb" : gold} />
       <Text style={{fontFamily: "Medium", fontSize: 14, color: paper}}>
         {busy ? status?.pendant === "looking" ? "Looking…" : status?.pendant === "connecting" ? "Connecting…" : "Syncing…" :
-          saved.demo ? "Samples" : connected ? status?.battery != null ? status.battery + "%" : "Synced" : status ? "Offline" : "Pendant"}
+          saved.demo ? "Samples" : paused ? "Paused" : connected ? status?.battery != null ? status.battery + "%" : "Synced" : status ? "Offline" : "Pendant"}
       </Text>
       <Feather name="chevron-right" size={14} color={pale} />
     </View>

@@ -472,6 +472,13 @@ recordings before relying on it.
   still finish.
 - Tap the pendant status beside the Limitful logo or open **Settings**
   to check battery, space left and pending uploads, or choose **Sync now**.
+- **Pause recording**, in the same place, stops the pendant itself, as holding
+  its button for two seconds does. **Resume recording**, or the button, starts
+  it again. The pendant has to be in reach. The app shows Paused only once the
+  pendant confirms it, and stops showing it if the pendant is turned back on
+  by hand, though it can take a sync to find out. The commands were tried on
+  one pendant (firmware 1.1.20) from a computer; the app's buttons have so far
+  only been run against a simulated one.
 - **Tell me when syncing stops** sends a notification if nothing has come from
   the pendant for four hours, or it has under four hours of room left. One
   that would come between 10 at night and 8 in the morning waits until 8:30.
@@ -567,13 +574,11 @@ three read-only commands. The only other thing Limitful ever types there is
 `ble unpair`, and only when you click Forget the old computer (see
 [Moving a pendant without erasing it](pendant.md#moving-a-pendant-to-another-computer-without-erasing-it)).
 
-- **Pause** stops the app keeping audio. The pendant itself cannot be told to
-  stop recording (no such command is known, and its live-stream mode keeps
-  writing to storage, which was measured). So a pause is kept by the app: the
-  pendant goes on recording, and anything from the paused period is deleted
-  when it syncs, without being stored or transcribed. A Paused marker shows on
-  every page until you resume. To stop the pendant recording at all, hold its
-  button for two seconds to switch it off.
+- **Pause** stops Limitful on the computer keeping audio. The pendant goes on
+  recording, and anything from the paused period is deleted when it syncs,
+  without being stored or transcribed. A Paused marker shows on every page
+  until you resume. To stop the pendant itself, use Pause recording in the
+  phone app, or hold the pendant's button for two seconds.
 - **Pairing** has three buttons. Start pairing waits three minutes while
   you put the pendant in pairing mode. Unpair makes the pendant forget this
   computer so another can pair with it, keeping its recordings. Pair without
