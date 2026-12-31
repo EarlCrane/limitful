@@ -38,7 +38,7 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
   const sameYear = new Date(shown).getFullYear() === new Date(today).getFullYear();
 
   const [pad] = useState(() => opened++ % 2 ? 900 : 12);
-  const scrolled = useRef(0), latest = useRef(close), list = useRef<FlatList<Day>>(null);
+  const scrolled = useRef(0), began = useRef(0), latest = useRef(close), list = useRef<FlatList<Day>>(null);
   // Android's list takes a drag for itself before the sheet can. So a touch at the top of the list first
   // holds the list still, and lets go of it once the finger turns out to go up.
   const hold = (still: boolean) => { list.current?.setNativeProps({ scrollEnabled: !still }); };
@@ -66,7 +66,7 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
         <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.off }} />
       </Pressable>
       <FlatList ref={list} onScroll={(event) => { scrolled.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={16}
-        onScrollBeginDrag={() => console.log("SWIPE list begins", scrolled.current)} onScrollEndDrag={(e) => console.log("SWIPE list ends", e.nativeEvent.contentOffset.y)}
+        onScrollBeginDrag={(event) => { began.current = event.nativeEvent.contentOffset.y; console.log("SWIPE list begins", began.current); }} onScrollEndDrag={(e) => { console.log("SWIPE list ends", e.nativeEvent.contentOffset.y); if (!ios && began.current <= 0 && e.nativeEvent.contentOffset.y <= 0) close(); }}
                 onContentSizeChange={(_, h) => console.log("SWIPE content", h)} onLayout={(e) => console.log("SWIPE list", e.nativeEvent.layout.height)} data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: pad, flexGrow: 1 }]}
         ListFooterComponent={<View {...claim} style={{ flex: 1 }} />} ListFooterComponentStyle={{ flexGrow: 1 }}
         ListHeaderComponent={<View {...claim} style={{ borderBottomWidth: 1, borderBottomColor: c.line, paddingBottom: 14 }}>
