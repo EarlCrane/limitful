@@ -5,6 +5,18 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md). Each change names who wrote it.
 
+## 2026-12-30
+
+- Sending tasks to other tools. Reminders can now be added by hand or by an
+  assistant, and each starred moment becomes one. What is kept waits in an
+  **outbox** for each task system (`GET /api/tasks/outbox`,
+  `limitful_list_task_candidates`) until it is linked to the task made there,
+  which shows as a chip such as "PER-312". There is also
+  `limitful tasks export` (JSON, CSV or iCalendar) and an optional signed
+  webhook, off until you give it an address. Limitful holds no other service's
+  password or token. The first read of an outbox includes what you had already
+  kept. ([@EarlCrane])
+
 ## 2026-12-29: the phone's Lifelog shows what the computer has
 
 - Signed in to a computer, the app's Lifelog lays out each day as the web page does: the recap, the conversations with their summaries, and who said what. Every day the computer has is on the calendar, and Archive lists them all at once. Search asks the computer as well as the phone. Recordings on the phone that the day does not already cover are listed below it. Starred moments show on conversations and lines, in the day's recap, and in a list of their own; a day can show only those. Rebuild the app to get it; the computer needs no update. ([@EarlCrane])

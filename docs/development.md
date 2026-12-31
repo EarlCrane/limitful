@@ -27,11 +27,13 @@ All under `src/limitful/`.
 - `scoring.py`: scoring a service's speaker labels against Limitless's.
 - `speakers.py`: voice fingerprints for speaker labels.
 - `digest.py`: titles, summaries, notes and reminders from a language model.
+- `tasks.py`: the outbox of reminders for other task systems, and exporting it.
+- `webhook.py`: the optional signed POSTs to one address of the owner's.
 - `ask.py`: question answering over the transcripts, with citations.
 - `phone.py`: phone access: the passcode and sessions behind the second listener in `web.py`.
 - `forget.py`: deleting a stretch for good: lines, notes, reminders and the audio.
 - `mcp_server.py`: the same lookups, and a few more, offered to other apps over the Model
-  Context Protocol, with two tools that act when started with `--allow-changes`.
+  Context Protocol, with four tools that act when started with `--allow-changes`.
 - `events.py`: calendar events from a private .ics link, and which one a conversation was.
 - `google_calendar.py`: the same events from Google Calendar, through Google's sign-in.
 - `search.py`: search by meaning: the local model and its index.

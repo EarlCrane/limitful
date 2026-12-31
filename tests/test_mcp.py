@@ -73,7 +73,7 @@ def test_an_app_can_read_the_lifelog_and_nothing_else(lifelog):
     ])
     assert sorted(tool.name for tool in tools) == [
         "limitful_get_day", "limitful_list_conversations", "limitful_list_people", "limitful_list_reminders",
-        "limitful_list_stars", "limitful_overview", "limitful_read_conversation", "limitful_search_lines", "limitful_search_meaning"]
+        "limitful_list_stars", "limitful_list_task_candidates", "limitful_overview", "limitful_read_conversation", "limitful_search_lines", "limitful_search_meaning"]
     # Every tool says it only reads, and describes what it is for.
     assert all(tool.annotations.read_only_hint and not tool.annotations.destructive_hint and tool.description
                for tool in tools)
@@ -113,7 +113,8 @@ def test_with_changes_allowed_an_app_can_set_a_reminder_and_rename_a_conversatio
         ("limitful_get_day", {"date": "2026-11-13"}),
     ], "--allow-changes")
     acting = {tool.name: tool for tool in tools if not tool.annotations.read_only_hint}
-    assert sorted(acting) == ["limitful_rename_conversation", "limitful_set_reminder"] and len(tools) == 11
+    assert sorted(acting) == ["limitful_add_reminder", "limitful_link_reminder", "limitful_rename_conversation",
+                              "limitful_set_reminder"] and len(tools) == 14
     assert not any(tool.annotations.destructive_hint for tool in tools)  # nothing here deletes
     assert not any(failed for failed, _text in replies)
     kept, again, missing, renamed, nowhere, day = [text for _failed, text in replies]
@@ -175,3 +176,22 @@ def test_a_days_starred_moments_follow_its_headline(lifelog):
     assert ("Recap: A short planning day\nStarred moments:\n"
             f"- 09:00:01 [todo] Keep the report short. [L{first}]\nThe day's threads:\n"
             "- The report was scoped.") in text
+
+
+def test_an_app_can_add_list_and_link_tasks_when_allowed(lifelog):
+    data_dir, first, _second = lifelog
+    Store(data_dir).close()
+    _tools, ((_e, added), (_e2, linked), (_e3, waiting), (_e4, other), (_e5, listed)) = _talk(data_dir, [
+        ("limitful_add_reminder", {"text": "Call the plumber", "line_id": first}),
+        ("limitful_link_reminder", {"reminder_id": 3, "system": "jira", "key": "PER-312"}),
+        ("limitful_list_task_candidates", {"system": "jira"}),
+        ("limitful_list_task_candidates", {"system": "google-tasks"}),
+        ("limitful_list_reminders", {}),
+    ], "--allow-changes")
+    assert "limitful:reminder:3" in added and "PER-312 in jira" in linked
+    assert json.loads(waiting)["items"] == []
+    assert [i["idempotency_key"] for i in json.loads(other)["items"]] == ["limitful:reminder:3"]
+    assert "Call the plumber" in listed and "in jira: PER-312" in listed
+
+    tools, ((failed, _text),) = _talk(data_dir, [("limitful_add_reminder", {"text": "No"})])
+    assert failed and "limitful_list_task_candidates" in [tool.name for tool in tools]

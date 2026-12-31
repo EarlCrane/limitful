@@ -42,6 +42,8 @@ from . import hosted as hosted_mod
 from . import phone as phone_mod
 from .turns import turn_options
 from . import upkeep
+from . import tasks
+from . import webhook as webhook_mod
 from .store import STAR_LIMIT_MS, starred
 from . import whisper_server
 from .podcast import NOT_PODCAST_SQL
@@ -1621,6 +1623,42 @@ class Library:
     def reminders(self, include_done: bool = False) -> list[dict]:
         return self._with_store(lambda store: store.reminders(include_done))
 
+    def add_reminder(self, body: dict) -> dict:
+        whole = lambda x: x is None or (isinstance(x, int) and not isinstance(x, bool) and 0 <= x < 2**62)  # noqa: E731
+        ids = [body.get(name) for name in ("conversation_id", "utterance_id", "star_ts_ms")]
+        if not isinstance(body.get("text"), str) or not all(map(whole, ids)):
+            raise ValueError("send the reminder's text, and ids and times as whole numbers")
+        rid = self._with_store(lambda store: store.add_reminder(
+            body["text"], ids[0], ids[1], body.get("source", "manual"), body.get("status", "accepted"), ids[2]))
+        return {"id": rid}
+
+    def link_reminder(self, reminder_id: int, body: dict) -> dict:
+        system, key, url = body.get("system"), body.get("key"), body.get("url", "")
+        if not all(isinstance(value, str) for value in (system, key, url)):
+            raise ValueError("send the system, the key and, if there is one, the url")
+        had = self._with_store(lambda store: store.link_reminder(reminder_id, system, key, url))
+        return {"id": reminder_id, "replaced": had if had != key else None}
+
+    def outbox(self, system: str, since: int, limit: int) -> dict:
+        def look(store):
+            store.add_star_reminders()
+            return tasks.candidates(store.db, system, since, limit)
+        return self._with_store(look)
+
+    def webhook(self) -> dict:
+        return self._with_store(webhook_mod.status)
+
+    def set_webhook(self, body: dict) -> dict:
+        url, secret, events = body.get("url"), body.get("secret"), body.get("events", [])
+        if (not isinstance(url, str) or not (secret is None or isinstance(secret, str))
+                or not isinstance(events, list) or not all(isinstance(e, str) for e in events)):
+            raise ValueError("send the url, the secret and the list of events")
+
+        def change(store):
+            webhook_mod.save(store, url, secret, events)
+            return webhook_mod.status(store)
+        return self._with_store(change)
+
     def people(self) -> list[dict]:
         """The speakers who have been named, for suggesting a name while one is typed."""
         return [{"name": name, "lines": lines, "last": last}
@@ -1752,6 +1790,18 @@ def make_handler(library: Library):
                     if any(day and not _DAY.match(day) for day in (start, end)):
                         return self._text(HTTPStatus.BAD_REQUEST, "Days must be YYYY-MM-DD.")
                     return self._json(library.stars(start, end, int(limit or _STARS_DEFAULT), context == "1"))
+                if path == "/api/tasks/outbox":
+                    asked = parse_qs(url.query)
+                    try:
+                        return self._json(library.outbox(asked.get("system", [""])[0],
+                                                         int(asked.get("since", ["0"])[0]),
+                                                         int(asked.get("limit", ["100"])[0])))
+                    except (ValueError, OverflowError) as err:
+                        return self._text(HTTPStatus.BAD_REQUEST, str(err))
+                if path == "/api/webhook":
+                    if self._remote():  # it holds where words are sent: this computer only
+                        return self._text(HTTPStatus.FORBIDDEN, "That can only be seen on the computer itself.")
+                    return self._json(library.webhook())
                 if path == "/api/reminders":
                     done = parse_qs(url.query).get("done", ["0"])[0] == "1"
                     return self._json(library.reminders(include_done=done))
@@ -1827,7 +1877,7 @@ def make_handler(library: Library):
                     phone_mod.sign_out(self._session())
                     return self._send(HTTPStatus.OK, b"{}", "application/json", {
                         "Set-Cookie": f"{phone_mod.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"})
-                if path in ("/api/phone", "/api/google", "/api/autostart"):
+                if path in ("/api/phone", "/api/google", "/api/autostart", "/api/webhook"):
                     return self._text(HTTPStatus.FORBIDDEN, "That can only be done on the computer itself.")
             if path == "/api/phone":
                 try:
@@ -2074,6 +2124,20 @@ def make_handler(library: Library):
                 except RuntimeError as err:
                     return self._text(HTTPStatus.CONFLICT, str(err))
                 except ValueError as err:
+                    return self._text(HTTPStatus.BAD_REQUEST, str(err))
+            linking = re.match(r"^/api/reminders/(\d{1,18})/link$", path)
+            if linking or path in ("/api/reminders", "/api/webhook"):
+                try:
+                    length = max(0, min(int(self.headers.get("Content-Length") or 0), 8192))
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(body, dict):
+                        raise ValueError("send a JSON object")
+                    if linking:
+                        return self._json(library.link_reminder(int(linking.group(1)), body))
+                    if path == "/api/webhook":
+                        return self._json(library.set_webhook(body))
+                    return self._json(library.add_reminder(body))
+                except (ValueError, sqlite3.Error) as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
             match = (re.match(r"^/api/(speakers|reminders|conversations)/(\d+)$", path)
                      or re.match(r"^/api/(lines)/(\d+)/speaker$", path))

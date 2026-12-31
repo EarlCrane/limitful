@@ -13,6 +13,7 @@ from __future__ import annotations
 import bisect
 import hashlib
 import json
+import re
 import sqlite3
 import time
 from collections import Counter
@@ -20,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     import numpy as np
@@ -142,11 +144,38 @@ CREATE TABLE IF NOT EXISTS added (
     key    TEXT NOT NULL               -- imports.key: what stops it being added twice
 );
 CREATE TABLE IF NOT EXISTS reminders (
-    id              INTEGER PRIMARY KEY,
-    conversation_id INTEGER NOT NULL,
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused: it names the task outside
+    conversation_id INTEGER,                            -- NULL when it belongs to none (yet)
     text            TEXT    NOT NULL,
     status          TEXT    NOT NULL DEFAULT 'suggested',  -- suggested, accepted, done, dismissed
-    created_ms      INTEGER NOT NULL
+    created_ms      INTEGER NOT NULL,
+    utterance_id    INTEGER,
+    source          TEXT,                   -- manual, star or agent; NULL if a model or an import found it
+    star_ts_ms      INTEGER,                -- the starred moment it was made from
+    seq             INTEGER                 -- when it last became a task to send; see _TASK_SCHEMA
+);
+CREATE TABLE IF NOT EXISTS reminder_links (
+    reminder_id INTEGER NOT NULL,
+    system      TEXT    NOT NULL,           -- jira, google-tasks...
+    key         TEXT    NOT NULL,           -- what that system calls it, such as PER-312
+    url         TEXT    NOT NULL,
+    created_ms  INTEGER NOT NULL,
+    UNIQUE (reminder_id, system)
+);
+CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+INSERT OR IGNORE INTO counters VALUES ('task_seq', 0), ('webhook_accepted', 0), ('webhook_star_since', 0);
+CREATE TABLE IF NOT EXISTS webhook_queue (     -- ids only: what is sent is read when it is sent
+    id          INTEGER PRIMARY KEY,
+    event       TEXT    NOT NULL,           -- reminder.accepted or star.created
+    key         TEXT    NOT NULL,
+    reminder_id INTEGER,
+    star_ts_ms  INTEGER,
+    created_ms  INTEGER NOT NULL,
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    next_try_ms INTEGER NOT NULL DEFAULT 0,
+    sent_ms     INTEGER,
+    error       TEXT,
+    UNIQUE (event, key)
 );
 CREATE TABLE IF NOT EXISTS events (
     id       INTEGER PRIMARY KEY,      -- a copy of the calendar, replaced at every refresh
@@ -175,6 +204,48 @@ MIN_DIGEST_WORDS = 25
 # A day needs this many summarised conversations before a recap says anything new.
 MIN_RECAP_CONVERSATIONS = 2
 REMINDER_STATUSES = ("suggested", "accepted", "done", "dismissed")
+REMINDER_SOURCES = ("manual", "star", "agent")
+MAX_REMINDER_TEXT = 500
+# A star's words are waited for this long, at most, before it becomes a reminder without them.
+STAR_WAIT_MS = 60 * 60 * 1000
+STAR_BACKLOG_WAIT_MS = 24 * 60 * 60 * 1000  # while audio around it is still to be transcribed
+
+# Whether a reminder is a task to hand on: kept, or made by the owner or their agent and not yet dealt with.
+_TO_SEND = ("({r}.status = 'accepted' OR ({r}.status = 'suggested' AND COALESCE({r}.source, '') IN ('star', 'agent')))")
+
+# Triggers, so that every path that writes a reminder is covered. `seq` is the outbox's cursor.
+_TASK_SCHEMA = f"""
+CREATE UNIQUE INDEX IF NOT EXISTS reminders_star ON reminders (star_ts_ms);
+CREATE TRIGGER IF NOT EXISTS reminders_new_task AFTER INSERT ON reminders WHEN {_TO_SEND.format(r="NEW")}
+BEGIN
+    UPDATE counters SET value = value + 1 WHERE name = 'task_seq';
+    UPDATE reminders SET seq = (SELECT value FROM counters WHERE name = 'task_seq') WHERE id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS reminders_now_task AFTER UPDATE OF status ON reminders
+WHEN {_TO_SEND.format(r="NEW")} AND NOT {_TO_SEND.format(r="OLD")}
+BEGIN
+    UPDATE counters SET value = value + 1 WHERE name = 'task_seq';
+    UPDATE reminders SET seq = (SELECT value FROM counters WHERE name = 'task_seq') WHERE id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS reminders_hook_new AFTER INSERT ON reminders
+WHEN NEW.status = 'accepted' AND (SELECT value FROM counters WHERE name = 'webhook_accepted') = 1
+BEGIN
+    INSERT OR IGNORE INTO webhook_queue (event, key, reminder_id, created_ms)
+    VALUES ('reminder.accepted', 'limitful:reminder:' || NEW.id, NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+END;
+CREATE TRIGGER IF NOT EXISTS reminders_hook_kept AFTER UPDATE OF status ON reminders
+WHEN NEW.status = 'accepted' AND OLD.status != 'accepted'
+     AND (SELECT value FROM counters WHERE name = 'webhook_accepted') = 1
+BEGIN
+    INSERT OR IGNORE INTO webhook_queue (event, key, reminder_id, created_ms)
+    VALUES ('reminder.accepted', 'limitful:reminder:' || NEW.id, NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+END;
+CREATE TRIGGER IF NOT EXISTS reminders_gone AFTER DELETE ON reminders
+BEGIN
+    DELETE FROM reminder_links WHERE reminder_id = OLD.id;
+    DELETE FROM webhook_queue WHERE reminder_id = OLD.id;
+END;
+"""
 
 # Columns added after the first release; applied to existing databases on open.
 _MIGRATIONS = [
@@ -480,6 +551,14 @@ def starred_conversations(db: sqlite3.Connection, start_ms: int, end_ms: int) ->
     return out
 
 
+def clean_system(system: str) -> str:
+    """An outside system's name as it is kept: "Jira" and "jira" are one."""
+    name = system.strip().lower() if isinstance(system, str) else ""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,31}", name):
+        raise ValueError('name the system in letters, digits and dashes, such as "jira" or "google-tasks"')
+    return name
+
+
 class Store:
     def __init__(self, data_dir: Path) -> None:
         self.data_dir = Path(data_dir)
@@ -498,6 +577,7 @@ class Store:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
                 added.add((table, column))
         self.db.commit()
+        self._upgrade_reminders()
         self.discarded_pages = 0  # pages dropped this session because they fell in a pause
         if ("utterances", "speaker_group") in added:
             # Imported lines were grouped by their import before this column existed.
@@ -505,6 +585,36 @@ class Store:
             self.db.commit()
         if ("reminders", "utterance_id") in added:
             self.link_reminders_to_lines()  # reminders saved before lines were tracked
+
+    def _upgrade_reminders(self) -> None:
+        """Rebuild a reminders table from before tasks: ids must never be reused, and a
+        reminder need not belong to a conversation. Ids are kept."""
+        def old() -> bool:
+            (sql,) = self.db.execute("SELECT sql FROM sqlite_master WHERE name = 'reminders'").fetchone()
+            return "AUTOINCREMENT" not in sql
+
+        if old():
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                if old():  # another Store may have done it while this one waited
+                    (sql,) = self.db.execute(
+                        "SELECT sql FROM sqlite_master WHERE name = 'reminders'").fetchone()
+                    self.db.execute("ALTER TABLE reminders RENAME TO reminders_before")
+                    new = _SCHEMA[_SCHEMA.index("CREATE TABLE IF NOT EXISTS reminders ("):]
+                    self.db.execute(new[:new.index("\n);") + 3])
+                    self.db.execute(
+                        "INSERT INTO reminders (id, conversation_id, text, status, created_ms, utterance_id) "
+                        "SELECT id, conversation_id, text, status, created_ms, utterance_id FROM reminders_before")
+                    self.db.execute("DROP TABLE reminders_before")
+                    # What was already kept is waiting to be sent.
+                    self.db.execute("UPDATE reminders SET seq = id WHERE status = 'accepted'")
+                    self.db.execute("UPDATE counters SET value = (SELECT COALESCE(MAX(id), 0) FROM reminders) "
+                                    "WHERE name = 'task_seq'")
+                self.db.commit()
+            except BaseException:
+                self.db.rollback()
+                raise
+        self.db.executescript(_TASK_SCHEMA)
 
     def close(self) -> None:
         self.db.close()
@@ -643,6 +753,7 @@ class Store:
         except BaseException:
             self.db.rollback()
             raise
+        self.add_star_reminders()
         return self.db.execute("SELECT COUNT(*) FROM stars").fetchone()[0]
 
     def stars(self, start_ms: int, end_ms: int, limit: int | None = None) -> list[dict]:
@@ -724,6 +835,7 @@ class Store:
 
         self.db.execute("UPDATE pages SET exported = 1 WHERE exported = 0")
         self.db.commit()
+        self.add_star_reminders()
         return segments
 
     def exported_segments(self, since_ms: int | None = None,
@@ -814,6 +926,7 @@ class Store:
             from . import search
 
             search.update_if_built(self, on_indexing)  # keeps search by meaning complete, if it is in use
+        self.add_star_reminders()
         return added, [self.write_transcript(day) for day in sorted(days)]
 
     # --- hosted transcription, a conversation at a time -----------------------------
@@ -934,6 +1047,7 @@ class Store:
             from . import search
 
             search.update_if_built(self, on_indexing)  # keeps search by meaning complete, if it is in use
+        self.add_star_reminders()
         return added, [self.write_transcript(day) for day in sorted(days)]
 
     def write_transcript(self, day: str, out: Path | None = None) -> Path:
@@ -1806,6 +1920,7 @@ class Store:
         groups += late
         self.db.executemany(
             "INSERT INTO conversations (start_ms, end_ms, status) VALUES (?, ?, 'pending')", groups)
+        self._place_reminders()
         self.db.commit()
         return len(groups)
 
@@ -1864,7 +1979,8 @@ class Store:
                 cited = item["line"]
                 item["line"] = line_ids[cited - 1] if cited and 1 <= cited <= len(line_ids) else None
             self.db.execute("UPDATE conversations SET notes = ? WHERE id = ?", (json.dumps(found["notes"]), cid))
-            if not self.db.execute("SELECT 1 FROM reminders WHERE conversation_id = ?", (cid,)).fetchone():
+            if not self.db.execute("SELECT 1 FROM reminders WHERE conversation_id = ? AND source IS NULL",
+                                   (cid,)).fetchone():
                 for todo in found["todos"]:
                     self.db.execute(
                         "INSERT INTO reminders (conversation_id, text, created_ms, utterance_id) VALUES (?, ?, ?, ?)",
@@ -1959,7 +2075,8 @@ class Store:
         start_ms, end_ms = found
         text, _words, line_ids = self.conversation_text(start_ms, end_ms)
         result = summarizer.summarize(text)  # DigestError / DigestDeclined go to the caller
-        self.db.execute("DELETE FROM reminders WHERE conversation_id = ? AND status = 'suggested'",
+        self.db.execute("DELETE FROM reminders WHERE conversation_id = ? AND status = 'suggested' "
+                        "AND source IS NULL AND id NOT IN (SELECT reminder_id FROM reminder_links)",
                         (conversation_id,))
         self.db.execute("UPDATE conversations SET notes = NULL WHERE id = ?", (conversation_id,))
         self._save_digest(conversation_id, start_ms, result, line_ids, summarizer.name)
@@ -2151,7 +2268,11 @@ class Store:
         """Drop every conversation, summary and reminder so they can be rebuilt."""
         # Imported conversations carry their own titles; only ours are rebuilt.
         ours = "SELECT id FROM conversations WHERE engine IS NOT 'limitless'"
-        self.db.execute(f"DELETE FROM reminders WHERE conversation_id IN ({ours})")
+        # Reminders the owner made or has sent elsewhere stay, so they are not made or sent twice.
+        self.db.execute(f"DELETE FROM reminders WHERE conversation_id IN ({ours}) AND source IS NULL "
+                        "AND id NOT IN (SELECT reminder_id FROM reminder_links)")
+        self.db.execute(f"UPDATE reminders SET conversation_id = NULL, utterance_id = NULL "
+                        f"WHERE conversation_id IN ({ours})")
         self.db.execute(f"DELETE FROM sections WHERE conversation_id IN ({ours})")
         self.db.execute("DELETE FROM conversations WHERE engine IS NOT 'limitless'")
         self.db.commit()
@@ -2199,6 +2320,7 @@ class Store:
         events = self.events_between(rows[0][1], max(row[2] for row in rows)) if rows else []
         wearers = self._wearers()
         marked = starred_conversations(self.db, lo_ms, hi_ms)
+        links = self.reminder_links()
         out = []
         for cid, start_ms, end_ms, title, summary, notes, kind, kind_by in rows:
             said = self._conversation_lines(start_ms, end_ms, wearers)
@@ -2230,7 +2352,7 @@ class Store:
                         "ORDER BY start_ms, id", (cid,))
                 ],
                 "reminders": [
-                    {"id": rid, "text": text, "status": status, "line": line_id}
+                    {"id": rid, "text": text, "status": status, "line": line_id, "links": links.get(rid, [])}
                     for rid, text, status, line_id in self.db.execute(
                         "SELECT id, text, status, utterance_id FROM reminders "
                         "WHERE conversation_id = ? ORDER BY id", (cid,))
@@ -2283,14 +2405,18 @@ class Store:
         statuses = "('suggested', 'accepted', 'done')" if include_done else "('suggested', 'accepted')"
         rows = self.db.execute(
             "SELECT r.id, r.text, r.status, r.created_ms, c.title, c.id, c.start_ms, "
-            "u.id, u.text, u.start_ms FROM reminders r "
-            "JOIN conversations c ON c.id = r.conversation_id "
+            "u.id, u.text, u.start_ms, r.source, r.star_ts_ms FROM reminders r "
+            "LEFT JOIN conversations c ON c.id = r.conversation_id "
             "LEFT JOIN utterances u ON u.id = r.utterance_id "
-            f"WHERE r.status IN {statuses} ORDER BY c.start_ms DESC, r.id"
+            f"WHERE r.status IN {statuses} "
+            "ORDER BY COALESCE(c.start_ms, r.star_ts_ms, r.created_ms) DESC, r.id"
         ).fetchall()
+        links = self.reminder_links()
         out = []
-        for rid, text, status, when, title, cid, c_start, line_id, line_text, line_start in rows:
-            anchor = line_start if line_id else c_start
+        for rid, text, status, when, title, cid, c_start, line_id, line_text, line_start, source, star_ts in rows:
+            anchor = line_start if line_id else c_start or star_ts or when
+            if cid is None:
+                title = "Starred moment" if source == "star" else "Added by hand" if source == "manual" else "Added by an app"
             out.append({
                 "id": rid, "text": text, "status": status, "when": when, "from": title,
                 # Where to go: the day, the conversation, and the line when it is known.
@@ -2298,7 +2424,127 @@ class Store:
                 "conversation": cid,
                 "start": c_start,
                 "line": {"id": line_id, "text": line_text, "start": line_start} if line_id else None,
+                "source": source, "links": links.get(rid, []),
             })
+        return out
+
+    def add_reminder(self, text: str, conversation_id: int | None = None, utterance_id: int | None = None,
+                     source: str = "manual", status: str = "accepted", star_ts_ms: int | None = None) -> int:
+        """Make a reminder and return its id. A starred moment has one reminder at most: asking
+        again returns the one it has."""
+        text = " ".join(text.split()) if isinstance(text, str) else ""
+        if not text or len(text) > MAX_REMINDER_TEXT:
+            raise ValueError(f"a reminder needs some text, at most {MAX_REMINDER_TEXT} characters")
+        if source not in REMINDER_SOURCES:
+            raise ValueError(f"source must be one of {', '.join(REMINDER_SOURCES)}")
+        if status not in REMINDER_STATUSES:
+            raise ValueError(f"status must be one of {', '.join(REMINDER_STATUSES)}")
+        if (source == "star") != (star_ts_ms is not None):
+            raise ValueError("a reminder from a star, and only that, says which star")
+        if star_ts_ms is not None:
+            have = self.db.execute("SELECT id FROM reminders WHERE star_ts_ms = ?", (star_ts_ms,)).fetchone()
+            if have:
+                return have[0]
+            if not self.db.execute("SELECT 1 FROM stars WHERE ts_ms = ?", (star_ts_ms,)).fetchone():
+                raise ValueError("there is no star at that time")
+        if utterance_id is not None and not self.db.execute(
+                "SELECT 1 FROM utterances WHERE id = ?", (utterance_id,)).fetchone():
+            raise ValueError(f"there is no line {utterance_id}")
+        if conversation_id is not None and not self.db.execute(
+                "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone():
+            raise ValueError(f"there is no conversation {conversation_id}")
+        rid = self.db.execute(
+            "INSERT OR IGNORE INTO reminders (conversation_id, text, status, created_ms, utterance_id, source, "
+            "star_ts_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (conversation_id, text, status, int(time.time() * 1000), utterance_id, source, star_ts_ms)).lastrowid
+        if star_ts_ms is not None:  # another Store may have just made it
+            (rid,) = self.db.execute("SELECT id FROM reminders WHERE star_ts_ms = ?", (star_ts_ms,)).fetchone()
+        self._place_reminders()
+        self.db.commit()
+        return rid
+
+    def _place_reminders(self) -> None:
+        """File each reminder made without a conversation under the one it was said in, once there is one."""
+        self.db.execute(
+            "UPDATE reminders SET conversation_id = (SELECT c.id FROM conversations c WHERE "
+            "COALESCE((SELECT start_ms FROM utterances u WHERE u.id = reminders.utterance_id), reminders.star_ts_ms) "
+            "BETWEEN c.start_ms AND c.end_ms ORDER BY c.start_ms DESC LIMIT 1) "
+            "WHERE conversation_id IS NULL AND (utterance_id IS NOT NULL OR star_ts_ms IS NOT NULL)")
+
+    def add_star_reminders(self, now_ms: int | None = None) -> int:
+        """Make a reminder for each starred moment that has none and whose words are in, so a
+        to-do flagged with the button is somewhere. Returns how many were made."""
+        now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+        stars = self.db.execute(
+            "SELECT ts_ms, created_ms FROM stars WHERE ts_ms NOT IN "
+            "(SELECT star_ts_ms FROM reminders WHERE star_ts_ms IS NOT NULL) ORDER BY ts_ms").fetchall()
+        if not stars:
+            return 0
+        waiting = self.pending_transcription()
+        (since,) = self.db.execute("SELECT value FROM counters WHERE name = 'webhook_star_since'").fetchone()
+        made = 0
+        for ts, seen in stars:
+            context = self.star_context(ts)
+            pending = any(start <= ts + STAR_LIMIT_MS and start + length >= ts - STAR_BEFORE_MS
+                          for _path, start, length in waiting)
+            if pending:
+                if now_ms - seen < STAR_BACKLOG_WAIT_MS:
+                    continue
+            elif not context["lines"] and now_ms - seen < STAR_WAIT_MS and not self.db.execute(
+                    "SELECT 1 FROM segments WHERE start_ms <= ? AND start_ms + duration_ms >= ?",
+                    (ts, ts)).fetchone():
+                continue  # its audio may not have arrived yet
+            ids = [line["id"] for line in context["lines"]]
+            anchor = ids.index(context["line"]) if context["line"] else 0
+            words = " ".join(" ".join(line["text"] for line in context["lines"][anchor:]).split())
+            if len(words) > 200:
+                words = words[:200].rstrip() + "…"
+            text = words or f"Starred moment at {datetime.fromtimestamp(ts / 1000):%H:%M on %Y-%m-%d}"
+            # Two marks close together over the same words are one thing to do.
+            if self.db.execute("SELECT 1 FROM reminders WHERE source = 'star' AND text = ? "
+                               "AND ABS(star_ts_ms - ?) <= ?", (text, ts, STAR_LIMIT_MS)).fetchone():
+                continue
+            self.add_reminder(text, context["conversation"], context["line"], "star", star_ts_ms=ts)
+            made += 1
+            if since and seen >= since:
+                self.db.execute(
+                    "INSERT OR IGNORE INTO webhook_queue (event, key, reminder_id, star_ts_ms, created_ms) "
+                    "SELECT 'star.created', 'limitful:star:' || ?, id, ?, ? FROM reminders WHERE star_ts_ms = ?",
+                    (ts, ts, now_ms, ts))
+                self.db.commit()
+        return made
+
+    def link_reminder(self, reminder_id: int, system: str, key: str, url: str = "") -> str | None:
+        """Record that a reminder is now `key` in another system: this takes it out of that
+        system's outbox. Saying the same again changes nothing. Returns the key it had before."""
+        system = clean_system(system)
+        key = " ".join(key.split()) if isinstance(key, str) else ""
+        if not key or len(key) > 100:
+            raise ValueError("give the key the other system knows it by, at most 100 characters")
+        url = url.strip() if isinstance(url, str) else ""
+        if url:
+            parts = urlsplit(url)
+            if (parts.scheme not in ("http", "https") or not parts.netloc or parts.username is not None
+                    or parts.password is not None or len(url) > 500 or any(c.isspace() for c in url)):
+                raise ValueError("the link must be an http:// or https:// address without a password")
+        if not self.db.execute("SELECT 1 FROM reminders WHERE id = ?", (reminder_id,)).fetchone():
+            raise ValueError(f"there is no reminder {reminder_id}")
+        had = self.db.execute("SELECT key FROM reminder_links WHERE reminder_id = ? AND system = ?",
+                              (reminder_id, system)).fetchone()
+        self.db.execute(
+            "INSERT INTO reminder_links (reminder_id, system, key, url, created_ms) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (reminder_id, system) DO UPDATE SET key = excluded.key, "
+            "url = CASE WHEN excluded.url = '' AND key = excluded.key THEN url ELSE excluded.url END",
+            (reminder_id, system, key, url, int(time.time() * 1000)))
+        self.db.commit()
+        return had[0] if had else None
+
+    def reminder_links(self) -> dict[int, list[dict]]:
+        """{reminder id: [{"system", "key", "url"}]} for those that are somewhere else too."""
+        out: dict[int, list[dict]] = {}
+        for rid, system, key, url in self.db.execute(
+                "SELECT reminder_id, system, key, url FROM reminder_links ORDER BY system"):
+            out.setdefault(rid, []).append({"system": system, "key": key, "url": url})
         return out
 
     def set_reminder_status(self, reminder_id: int, status: str) -> None:

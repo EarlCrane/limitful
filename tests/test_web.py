@@ -199,7 +199,7 @@ def test_conversations_and_reminders(site):
     (talk,) = json.loads(site("/api/conversations/2026-11-13")[2])
     assert (talk["title"], talk["summary"], talk["start"]) == ("Shopping and a call", ["Oat milk is needed."], T0)
     line = json.loads(site("/api/day/2026-11-13")[2])[1]
-    assert talk["reminders"] == [{"id": 1, "text": "Call Joseph", "status": "suggested", "line": line["id"]}]
+    assert talk["reminders"] == [{"id": 1, "text": "Call Joseph", "status": "suggested", "line": line["id"], "links": []}]
     assert json.loads(site("/api/conversations/2026-11-14")[2]) == []
     assert site("/api/conversations/soon")[0] == 400
 
@@ -1109,3 +1109,23 @@ def test_starred_moments(site, tmp_path):
     assert [u["marked"] for u in lines] == [True, True, False, False]
     (talk,) = json.loads(site("/api/conversations/2026-11-13")[2])
     assert talk["stars"] == [T0 + 100]
+
+
+def test_tasks_over_http(site):
+    added = json.loads(site("/api/reminders", JSON, b'{"text": "Buy paint"}')[2])["id"]
+    found = json.loads(site("/api/tasks/outbox?system=jira")[2])
+    assert [i["id"] for i in found["items"]] == [added]
+    link = json.dumps({"system": "jira", "key": "PER-312", "url": "https://x.invalid/PER-312"}).encode()
+    assert site(f"/api/reminders/{added}/link", JSON, link)[0] == 200
+    assert json.loads(site("/api/tasks/outbox?system=jira")[2])["items"] == []
+    assert json.loads(site(f"/api/tasks/outbox?system=google-tasks&since=0")[2])["items"]
+    assert json.loads(site("/api/reminders")[2])[0]["links"][0]["key"] == "PER-312"
+    assert site("/api/tasks/outbox")[0] == 400 and site("/api/tasks/outbox?system=jira&since=x")[0] == 400
+    assert site("/api/reminders", JSON, b'{"text": 4}')[0] == 400
+    for address in ("/api/reminders", f"/api/reminders/{added}/link", "/api/webhook"):
+        for kind in ("text/plain", "application/octet-stream"):  # what another website could send
+            assert site(address, {"Content-Type": kind}, b"{}")[0] == 415
+    assert json.loads(site("/api/webhook")[2])["url"] == ""
+    body = json.dumps({"url": "https://x.invalid/h", "secret": "0123456789abcdef", "events": ["star.created"]}).encode()
+    reply = site("/api/webhook", JSON, body)
+    assert reply[0] == 200 and b"0123456789abcdef" not in reply[2]
