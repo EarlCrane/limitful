@@ -41,6 +41,7 @@ clips.forEach((clip, session) => {
 });
 
 class Radio extends FakeRadio {
+  holds = true;
   async find() { await wait(500); const found = await super.find(); return found && { open: async () => { await wait(500); return found.open(); } }; }
 }
 export const radio = new Radio(pendant);

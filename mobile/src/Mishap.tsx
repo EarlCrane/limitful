@@ -15,7 +15,7 @@ export class Mishap extends Component<{ children: ReactNode }, { error: Error | 
       <Text style={[ui.title, { color: paper }]}>Something went wrong</Text>
       <Text style={[ui.copy, { color: paper }]}>Your recordings are still saved on this phone.</Text>
       <Text selectable style={[ui.small, { color: paper }]}>{this.state.error.message}</Text>
-      <Button yellow label="Try again" colours={light} onPress={() => this.setState({ error: null })} />
+      <Button look="gold" label="Try again" colours={light} onPress={() => this.setState({ error: null })} />
     </View>;
   }
 }

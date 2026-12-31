@@ -8,11 +8,12 @@ export const installed = () => have;
 export const uninstall = () => { have = false; };
 export async function install() { await wait(700); have = true; }
 
-export async function renderAudio(id: number, _purpose: "play" | "speech", peaks?: (values: number[]) => void) {
-  const { db } = await openQueue();
-  const row = await db.getFirstAsync<{ start: number; duration: number }>("SELECT start,duration FROM clips WHERE id=?", id);
-  peaks?.(envelope(row!.start));
-  return { uri: "quiet#" + row!.duration / 1000, exists: false, delete() {} };
+const row = async (id: number) => (await (await openQueue()).db.getFirstAsync<{ start: number; duration: number }>("SELECT start,duration FROM clips WHERE id=?", id))!;
+export const measure = async (id: number) => envelope((await row(id)).start);
+export async function renderAudio(ids: number[]) {
+  let ms = 0;
+  for (const id of ids) ms += (await row(id)).duration;
+  return { uri: "quiet#" + ms / 1000, exists: false, delete() {} };
 }
 
 export async function transcribe(active: () => boolean, updated: () => void) {

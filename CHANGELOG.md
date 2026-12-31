@@ -7,6 +7,16 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-31
 
+- **The phone app is redesigned around the pendant.** A bar above the tabs says
+  Connected, with a green light, or turns gold and says Not connected, with a
+  button to connect. It opens a page for the pendant with its battery, what is
+  left to copy, its light and Pause. ([@andreibondarev])
+- In the phone app, pause the pendant for a while or until this evening, or
+  while it is out of reach: it pauses when it reconnects, and what it recorded
+  in between is deleted. ([@andreibondarev])
+- The phone app shows whole conversations instead of two-minute recordings,
+  marks moments worth finding again, and has its own tabs for Search and
+  Reminders. The app needs rebuilding. ([@andreibondarev])
 - **The phone runs the pendant, and the web app is its companion.** The
   computer no longer pairs with the pendant, syncs it, pauses it or sets its
   light, and the commands `scan`, `pair`, `unpair`, `status`, `sync`, `watch`,

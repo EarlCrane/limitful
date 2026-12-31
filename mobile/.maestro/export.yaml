@@ -4,16 +4,25 @@ appId: ai.limitful.app
 - launchApp:
     clearState: true
     clearKeychain: true
+- extendedWaitUntil:
+    visible: "Connect my pendant"
+    timeout: 60000
 - scrollUntilVisible:
-    element: "Look around with sample recordings"
-- tapOn: "Look around with sample recordings"
+    element: "Try it with sample recordings"
+- tapOn: "Try it with sample recordings"
 - extendedWaitUntil:
     visible: ".*When a van breaks down.*"
     timeout: 30000
 - tapOn: "Settings"
 - scrollUntilVisible:
-    element: "Export .* 20.*"
-- tapOn: "Export .* 20.*"
+    element: "Export, .*"
+- tapOn: "Export, .*"
+- extendedWaitUntil:
+    visible: ".* 20.*recordings?, .*"
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: ".* 20.*recordings?, .*"
 - waitForAnimationToEnd:
     timeout: 10000
 - takeScreenshot: 09-export

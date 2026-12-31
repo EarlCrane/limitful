@@ -7,10 +7,16 @@ import { client } from "./server";
 
 type Batch = { after: number; pages: { index: number; session: number; data: string; hash: string }[] };
 type Day = { day: string; lines: number; talks: number; headline: string | null };
-type Talk = { id: number; title: string; start: number; end: number; summary: string[] };
-type Line = { start: number; text: string; speaker?: { name: string } };
-export type Snapshot = { talks: Talk[]; lines: Line[] };
-export type Reminder = { id: number; text: string; status: string; from: string };
+/** A conversation as the computer has it. */
+export type Heard = {
+  id: number; title: string; start: number; end: number; summary: string[];
+  reminders?: { id: number; text: string; status: string }[];
+};
+export type Said = { start: number; end?: number; text: string; speaker?: { name: string } | null };
+export type Snapshot = { talks: Heard[]; lines: Said[] };
+export type Reminder = { id: number; text: string; status: string; from: string;
+  start?: number; line?: { start: number | null } | null };
+export type Answer = { answer: string; lines?: Record<string, Said> };
 export const archiveSchema = `
   CREATE TABLE IF NOT EXISTS archive (
     owner TEXT, day TEXT, signature TEXT, body TEXT, refreshed INTEGER, PRIMARY KEY(owner,day)
@@ -82,13 +88,24 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
       for (const day of changed.slice(0, 10)) {
         if (!active()) return;
         const [lines, talks] = await Promise.all([
-          request<Line[]>("/api/day/" + day), request<Talk[]>("/api/conversations/" + day),
+          request<Said[]>("/api/day/" + day), request<Heard[]>("/api/conversations/" + day),
         ]);
         if (active()) await store(day, current.get(day)!, { lines, talks });
       }
     },
     days: (q: string) => db.getAllAsync<{ day: string }>(
       "SELECT day FROM archive WHERE owner=? AND day!='' AND instr(lower(body),lower(?))>0 ORDER BY day DESC", owner, q),
+    /** Every saved day, with how much was said on it. */
+    async calendar() {
+      const rows = await db.getAllAsync<{ day: string; signature: string }>(
+        "SELECT day,signature FROM archive WHERE owner=? AND day!='' ORDER BY day DESC", owner);
+      return rows.map(({ day, signature }) => {
+        const { lines = 0, talks = 0 }: Partial<Day> = signature ? JSON.parse(signature) : {};
+        return { day, lines, talks };
+      });
+    },
+    /** Reminder changes the computer has not been told about. */
+    unsent: async () => (await actions()).length,
     day: (day: string) => load<Snapshot>(day),
     async reminders() {
       const pending = new Map((await actions()).map(a => [a.id, a.status]));
@@ -100,6 +117,6 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
       await request("/api/conversations/" + id, { title });
       await db.runAsync("UPDATE archive SET signature='' WHERE owner=? AND day=?", owner, day);
     },
-    ask: (question: string) => request<{ answer: string; lines: Record<string, Line> }>("/api/ask", { question }),
+    ask: (question: string) => request<Answer>("/api/ask", { question }),
   };
 }

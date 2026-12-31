@@ -9,17 +9,20 @@ The builds on each pull request run the app on an Android emulator and an
 iPhone simulator, with sample recordings. Neither has Bluetooth to a pendant.
 On one iPhone and one Android phone, with recordings you can afford to lose:
 
-1. Set up with **Keep audio on the pendant too**. Pair, sync, play a
+1. Set up with **Phone and web app**. Pair, sync, play a
    recording, turn on transcription, and find a word from it in airplane mode.
-2. Lock the phone for a day with the pendant worn. In **Settings → Show sync
+2. Lock the phone for a day with the pendant worn. In **Settings → Sync
    history**, check that it synced along the way. Note both batteries.
 3. Walk out of range and back. The next sync should start by itself.
 4. Link the web app with the camera, then again by typing the code. Check the same audio is in its Lifelog, and that the
    phone still plays it.
-5. Switch on **Free space after saving on this phone**, sync, and check the
+5. Under **Settings → When the pendant clears audio** choose **Phone only**, sync, and check the
    new recordings play before trusting it with anything.
-6. Export a month and open the zip on a computer.
-7. Install the next build over this one and check nothing is lost.
+6. Pause and resume from the bar. Pause with **30 min** and leave the phone locked.
+   Ask for a pause with the pendant out of reach, talk, come back, and check that part is gone.
+   Move the light slider.
+7. Export a month and open the zip on a computer.
+8. Install the next build over this one and check nothing is lost.
 
 ## Each version
 
@@ -81,7 +84,7 @@ In App Store Connect:
 
 - App Privacy: Data Not Collected.
 - Review notes: "No account or hardware is needed. On the first screen, tap
-  *Look around with sample recordings*. The app is for the Limitless Pendant,
+  *Try it with sample recordings*. The app is for the Limitless Pendant,
   a Bluetooth recorder. Bluetooth runs in the background to copy recordings
   from it; background audio plays them with the screen locked. Plain HTTP is
   allowed because the optional backup goes to the person's own computer on

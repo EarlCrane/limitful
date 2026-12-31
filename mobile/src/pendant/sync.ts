@@ -85,6 +85,10 @@ export class Pendant {
     await this.link.write(this.encoder.setMode(false, heard !== null));
   }
 
+  async light(percent: number): Promise<void> {
+    await this.link.write(this.encoder.setLedBrightness(percent));
+  }
+
   connected(): boolean {
     return this.link.connected();
   }

@@ -26,7 +26,7 @@ function peaks() {
 const shim = (name) => join(here, "shims", name);
 const stand = {
   "react-native": shim("react-native.ts"), "@expo/vector-icons/Feather": shim("feather.tsx"),
-  "expo-sqlite": shim("sqlite.ts"),
+  "expo-sqlite": shim("sqlite.ts"), "react-native-svg": shim("svg.tsx"),
 };
 for (const name of ["expo-font", "expo-status-bar", "react-native-webview", "react-native-safe-area-context", "expo-secure-store", "expo-file-system",
   "expo-audio", "expo", "expo-constants", "expo-sharing", "@expo-google-fonts/outfit/400Regular", "@expo-google-fonts/outfit/500Medium", "@expo-google-fonts/outfit/600SemiBold"]) stand[name] = shim("native.tsx");

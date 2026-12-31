@@ -106,6 +106,11 @@ export class CommandEncoder {
   stopRecording(): Uint8Array {
     return this.command(18, new Uint8Array(0));
   }
+
+  /** How bright the pendant's light is, 0 (off) to 100. */
+  setLedBrightness(percent: number): Uint8Array {
+    return this.command(26, intField(1, Math.max(0, Math.min(100, Math.round(percent)))));
+  }
 }
 
 export type BlePacket = { index: number; seq: number; numFrags: number; payload: Uint8Array };
