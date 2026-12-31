@@ -23,7 +23,7 @@ Only the latest version is supported.
   it was unlinked. HTTP is the default between devices. The
   [guide](docs/guide.md#linking-your-phone) describes HTTPS and private networks.
 - Data leaving the computer other than by the two choices listed under
-  [What leaves your computer](README.md#what-leaves-your-computer).
+  [What leaves your computer or phone](README.md#what-leaves-your-computer-or-phone).
 - API keys readable by anyone but you. They are kept in
   `~/.config/limitful/config.json` with owner-only permissions.
 - Anything in an imported export, or sent by a pendant, that makes Limitful

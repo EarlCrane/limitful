@@ -2,8 +2,9 @@
 
 import Feather from "@expo/vector-icons/Feather";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Circle, Path } from "react-native-svg";
 import { Button, type Colours, forest, gold, green, IconButton, knob, pale, paper, Solid, Top, ui } from "./brand";
 import { clock, dayKey, dayName, elapsed, midnight, span } from "./dates";
 import { measure } from "./media";
@@ -79,6 +80,7 @@ export function Conversation({ at, library, playback, colours: c, now, close }: 
   const insets = useSafeAreaInsets();
   const [talk, setTalk] = useState<Talk | null | undefined>(undefined);
   const [name, setName] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
   const day = midnight(at);
   const list = useRef<FlatList<Line>>(null);
   useEffect(() => {
@@ -119,7 +121,7 @@ export function Conversation({ at, library, playback, colours: c, now, close }: 
     library.redraw();
   };
   const erase = () => Alert.alert("Delete this audio?",
-    "The audio and this phone’s own transcript are removed and not downloaded again, and the pendant may clear its copy. This may be your only copy. What the web app has stays there.", [
+    "The audio, this phone’s own transcript, and the summary and reminders made from it are removed and not downloaded again, and the pendant may clear its copy. This may be your only copy. What the web app has stays there.", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => {
         if (mine) playback.close();
@@ -157,21 +159,23 @@ export function Conversation({ at, library, playback, colours: c, now, close }: 
               <IconButton icon="check" label="Save name" color={paper} fill={green} onPress={() => { save().catch(failed); }} />
             </View>}
         </View>
-        {(talk.id !== null || !talk.lines.length) && <View style={{ marginHorizontal: 12, padding: 16, gap: 12, borderRadius: 20, backgroundColor: c.wash }}>
-          {(talk.id !== null || !talk.untold) && <Text selectable style={[ui.copy, { fontSize: 16, lineHeight: 24, color: c.ink }]}>{talk.summary}</Text>}
+        {(talk.id !== null || talk.told || !talk.lines.length || library.claude) && <View style={{ marginHorizontal: 12, padding: 16, gap: 12, borderRadius: 20, backgroundColor: c.wash }}>
+          {(talk.id !== null || talk.told || !talk.untold && !talk.lines.length) && <Text selectable style={[ui.copy, { fontSize: 16, lineHeight: 24, color: c.ink }]}>{talk.summary}</Text>}
           {talk.untold > 0 && !talk.lines.length && <Text style={[ui.copy, { fontSize: 16, lineHeight: 24, color: c.ink }]}>
-            {speech.on ? "This phone is turning it into text. It shows up here when it’s done." : linked ? "Your computer turns it into text once it has the audio. This phone can do it too, without a connection."
-              : "This phone can turn it into text, without a connection."}
+            {speech.problem ?? (speech.on ? "It is being turned into text, and shows up here when it’s done." : linked ? "Your computer turns it into text once it has the audio. This phone can do it too, without a connection."
+              : "This phone can turn it into text, without a connection.")}
           </Text>}
-          {talk.untold > 0 && !talk.lines.length && !speech.on && <Button colours={c} icon="type" busy={speech.state === "downloading"} label={speech.state === "downloading" ? "Downloading, 78 MB" : "Turn speech into text"}
-            onPress={() => library.setSpeech(true)} />}
+          {talk.untold > 0 && !talk.lines.length && (!speech.on || !!speech.problem) && <Button colours={c} icon="type" busy={speech.state === "downloading"} label={speech.state === "downloading" ? `Downloading, ${speech.size}` : speech.problem ? "Try again" : speech.offer}
+            onPress={library.startSpeech} />}
+          {library.claude && !talk.told && talk.lines.length > 0 && <Button colours={c} look="quiet" icon="align-left" busy={writing} label={writing ? "Claude is reading it" : "Summarise"}
+            onPress={() => { setWriting(true); library.write(talk).catch(failed).finally(() => setWriting(false)); }} />}
           {talk.reminders.length > 0 && <View style={{ gap: 4, borderTopWidth: 1, borderTopColor: c.washLine, paddingTop: 8 }}>
             {talk.reminders.map((each) => {
               const item = status.get(each.id) ?? { ...each, from: talk.title };
               const done = item.status === "done";
               return <Pressable key={each.id} accessibilityRole="checkbox" accessibilityLabel={each.text} accessibilityState={{ checked: done }} style={[ui.row, { minHeight: 32, paddingVertical: 4 }]}
-                onPress={() => { linked?.toggle(item).then(() => { library.redraw(); library.again(); }).catch(failed); }}>
-                <Tick on={done} size={20} edge={c.accent} />
+                onPress={() => { library.tick(item).then(() => { library.redraw(); library.again(); }).catch(failed); }}>
+                <Tick at={done ? 1 : 0} size={20} edge={c.accent} />
                 <Text style={[ui.label, { flex: 1, fontSize: 16, color: done ? c.muted : c.ink, textDecorationLine: done ? "line-through" : "none" }]}>{each.text}</Text>
               </Pressable>;
             })}
@@ -197,8 +201,16 @@ export function Conversation({ at, library, playback, colours: c, now, close }: 
   </KeyboardAvoidingView>;
 }
 
-export function Tick({ on, size, edge }: { on: boolean; size: number; edge: string }) {
-  return <View style={[ui.center, { width: size, height: size, borderRadius: size / 2, borderWidth: on ? 0 : 2, borderColor: edge, backgroundColor: on ? green : "transparent" }]}>
-    {on && <Feather name="check" size={size * 0.62} color={paper} />}
+/** `at` is how far it is ticked, 0 to 1: the circle fills, then the tick is drawn. */
+export function Tick({ at, size, edge }: { at: number; size: number; edge: string }) {
+  const fill = Math.min(1, at / 0.5), drawn = Math.max(0, (at - 0.3) / 0.7);
+  return <View style={{ width: size, height: size }}>
+    {at < 1 && <View style={[StyleSheet.absoluteFill, { borderRadius: size / 2, borderWidth: 2, borderColor: edge }]} />}
+    {at > 0 && <Svg width={size} height={size} viewBox="0 0 24 24" style={StyleSheet.absoluteFill}>
+      <Circle cx={12} cy={12} r={12 * fill} fill={green} />
+      {drawn > 0 && <Path d="M 7.04 12 L 10.14 15.1 L 16.96 8.28" fill="none" stroke={paper} strokeWidth={1.24} strokeLinecap="round" strokeLinejoin="round"
+        strokeDasharray={[TICK, TICK]} strokeDashoffset={TICK * (1 - drawn)} />}
+    </Svg>}
   </View>;
 }
+const TICK = 14.1; // the length of the path above

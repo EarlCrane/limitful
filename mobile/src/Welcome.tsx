@@ -1,33 +1,51 @@
-/** Setting up: meet the pendant, then choose what counts as a safe copy. */
+/** Setting up: meet the pendant, choose what counts as a safe copy, then who turns speech into text. */
 
 import Feather from "@expo/vector-icons/Feather";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Linking, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Brand, Button, type Colours, forest, gold, IconButton, knob, pale, paper, Ring, Signal, ui } from "./brand";
 import type { FreeWhen } from "./engine";
+import { type Speech, SpeechChoice } from "./Keys";
 import { look, pair } from "./service";
 import { Clears } from "./Preferences";
+import type { Saved } from "./settings";
 
 const FREEING = "https://github.com/andreibondarev/limitful/blob/main/docs/pendant.md#moving-a-pendant-to-your-phone-without-erasing-it";
 
-export function Welcome({ colours: c, begin, samples }: { colours: Colours; begin(freeWhen: FreeWhen): void; samples(): void }) {
+export function Welcome({ colours: c, begin, samples }: {
+  colours: Colours; begin(chosen: Pick<Saved, "freeWhen" | "speech" | "hears" | "deepgramKey">): void; samples(): void;
+}) {
   const insets = useSafeAreaInsets();
   const short = useWindowDimensions().height < 740;
-  const [step, go] = useState<"hello" | "pair" | "copies">("hello");
-  const [freeWhen, choose] = useState<FreeWhen>("computer");
+  const [step, go] = useState<"hello" | "pair" | "copies" | "speech">("hello");
+  const [freeWhen, choose] = useState<FreeWhen | null>(null);
+  const [speech, setSpeech] = useState<Speech>("phone");
+  const [deepgramKey, setKey] = useState<string | null>(null);
   if (step === "pair") return <Pair colours={c} back={() => go("hello")} next={() => go("copies")} />;
   if (step === "copies") return <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: c.bg }}>
     <Step n={2} back={() => go("pair")} colours={c} />
     <ScrollView contentContainerStyle={[ui.page, { gap: 26, padding: 20 }]}>
       <View style={{ gap: 10 }}>
         <Text accessibilityRole="header" style={[ui.title, { fontSize: 29, lineHeight: 36, color: c.ink }]}>Your phone keeps it all.{"\n"}Add a second copy?</Text>
-        <Text style={[ui.copy, { color: c.muted }]}>The pendant clears audio once it is safely saved. Choose what counts as safe.</Text>
+        <Text style={[ui.copy, { color: c.muted }]}>The pendant clears audio once it is safely saved. Choose what counts as safe. The web app is optional.</Text>
       </View>
       <Clears value={freeWhen} choose={choose} colours={c} />
     </ScrollView>
-    <View style={[ui.page, { paddingHorizontal: 20, paddingBottom: 14 }]}><Button label="Start my Lifelog" colours={c} onPress={() => begin(freeWhen)} /></View>
+    <View style={[ui.page, { paddingHorizontal: 20, paddingBottom: 14 }]}><Button label="Next" disabled={!freeWhen} colours={c} onPress={() => go("speech")} /></View>
   </View>;
+  if (step === "speech") return <KeyboardAvoidingView behavior="padding" style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: c.bg }}>
+    <Step n={3} back={() => go("copies")} colours={c} />
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.page, { gap: 26, padding: 20 }]}>
+      <View style={{ gap: 10 }}>
+        <Text accessibilityRole="header" style={[ui.title, { fontSize: 29, lineHeight: 36, color: c.ink }]}>Turn speech into text?</Text>
+        <Text style={[ui.copy, { color: c.muted }]}>So you can read and search what was said. You can change this in Settings.</Text>
+      </View>
+      <SpeechChoice value={speech} choose={setSpeech} deepgramKey={deepgramKey} keep={setKey} off={["Not now", "Recordings stay as sound."]} colours={c} />
+    </ScrollView>
+    <View style={[ui.page, { paddingHorizontal: 20, paddingBottom: 14 }]}><Button label="Start my Lifelog" disabled={speech === "deepgram" && !deepgramKey} colours={c}
+      onPress={() => begin({ freeWhen: freeWhen!, speech: speech !== "off", hears: speech === "deepgram" ? "deepgram" : "phone", deepgramKey })} /></View>
+  </KeyboardAvoidingView>;
   return <ScrollView style={{ backgroundColor: forest }} contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top, paddingBottom: insets.bottom }}>
     <View style={{ paddingHorizontal: 24, paddingTop: 14 }}><Brand width={122} /></View>
     <View style={{ flex: 1, minHeight: short ? 180 : 260, justifyContent: "center" }}><Signal height={short ? 180 : 300} /></View>
@@ -45,7 +63,7 @@ export function Welcome({ colours: c, begin, samples }: { colours: Colours; begi
 function Step({ n, back, colours: c, onForest }: { n: number; back(): void; colours: Colours; onForest?: boolean }) {
   return <View style={[ui.row, ui.page, { gap: 14, paddingHorizontal: 20, paddingVertical: 6 }]}>
     <IconButton icon="arrow-left" label="Back" color={onForest ? paper : c.ink} fill={onForest ? knob : c.wash} onPress={back} />
-    <Text style={[ui.small, { color: onForest ? pale : c.muted }]}>Step {n} of 2</Text>
+    <Text style={[ui.small, { color: onForest ? pale : c.muted }]}>Step {n} of 3</Text>
   </View>;
 }
 

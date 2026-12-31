@@ -1,13 +1,14 @@
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Linking, useColorScheme, View } from "react-native";
+import { ActivityIndicator, Alert, Appearance, AppState, Linking, useColorScheme, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { Brand, dark, fonts, forest, gold, light, ui } from "./src/brand";
 import { addDemo, removeDemo } from "./src/demo";
 import { Home } from "./src/Home";
 import { Mishap } from "./src/Mishap";
+import prompts from "./src/prompts.json";
 import { openQueue } from "./src/queue";
 import { client, type Offer, readOffer } from "./src/server";
 import { booted, eraseEverything, start, stop } from "./src/service";
@@ -15,12 +16,22 @@ import { forget, load, type Saved, save } from "./src/settings";
 import { Welcome } from "./src/Welcome";
 
 const FRESH: Saved = { local: true, address: "", token: null, freeWhen: "computer", alerts: true, live: false, light: null,
-  speech: false, restore: true, background: true, demo: false };
+  speech: false, hears: "phone", deepgramKey: null, claudeKey: null, claudeModel: prompts.model, restore: true, background: true, theme: "system", demo: false };
 
 export default function App() {
-  const colours = useColorScheme() === "dark" ? dark : light;
   const [ready, fontError] = useFonts(fonts);
   const [saved, setSaved] = useState<Saved | null | undefined>(undefined);
+  const system = useColorScheme(), theme = saved?.theme ?? "system";
+  const colours = (theme === "system" ? system : theme) === "dark" ? dark : light;
+
+  // Alerts, menus and the keyboard belong to the phone, so it is told too. Told again on coming
+  // to the front: an iPhone that started the app for a background sync had no window to colour.
+  useEffect(() => {
+    const tell = () => Appearance.setColorScheme(theme === "system" ? "unspecified" : theme);
+    tell();
+    const sub = AppState.addEventListener("change", (state) => { if (state === "active") tell(); });
+    return () => sub.remove();
+  }, [theme]);
 
   useEffect(() => {
     booted.then(load).then((found) => {
@@ -78,7 +89,7 @@ export default function App() {
           <Brand width={160} />
           <ActivityIndicator color={gold} />
         </View> : saved?.local ? <Home saved={saved} change={change} colours={colours} leave={leave} erase={erase} offer={offer} answered={() => setOffer(null)} />
-          : <Welcome colours={colours} begin={(freeWhen) => change({ ...FRESH, freeWhen })}
+          : <Welcome colours={colours} begin={(chosen) => change({ ...FRESH, ...chosen })}
             samples={() => { samples().catch(() => Alert.alert("Could not open the sample recordings.")); }} />}
       </Mishap>
     </View>

@@ -10,7 +10,7 @@ import type { FreeWhen, Status } from "./engine";
 import type { Month } from "./library";
 import type { Note } from "./queue";
 import { recent, syncNow } from "./service";
-import type { Saved } from "./settings";
+import type { Saved, Theme } from "./settings";
 import { exportMonth } from "./share";
 import { failed, type Library } from "./useLibrary";
 import { computerWords, megabytes, monthName, storedWords } from "./words";
@@ -18,34 +18,41 @@ import { computerWords, megabytes, monthName, storedWords } from "./words";
 const REPO = "https://github.com/andreibondarev/limitful";
 const visit = (url: string) => { Linking.openURL(url).catch(failed); };
 
-/** The two answers to when the pendant may clear a recording. */
-export function Clears({ value, choose, colours: c }: { value: FreeWhen; choose(value: FreeWhen): void; colours: Colours }) {
-  const option = (mine: FreeWhen, icon: IconName, title: string, about: string, more?: string) => {
-    const on = value === mine;
-    return <Pressable accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={`${title}. ${about}${more ? " " + more : ""}`} onPress={() => choose(mine)}
-      style={{ flexDirection: "row", alignItems: "flex-start", gap: 14, paddingHorizontal: 16, paddingVertical: 18, borderWidth: 2, borderRadius: 22, borderColor: on ? c.accent : c.line, backgroundColor: c.panel }}>
-      <View style={[ui.center, { width: 44, height: 44, borderRadius: 22, backgroundColor: c.wash }]}><Feather name={icon} size={20} color={c.accent} /></View>
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={[ui.label, { fontFamily: "Semi", color: c.ink }]}>{title}</Text>
-        <Text style={[ui.small, { color: c.muted }]}>{about}</Text>
-        {!!more && <Text style={[ui.tiny, { fontFamily: "Medium", color: c.accent }]}>{more}</Text>}
-      </View>
-      <View style={[ui.center, { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: on ? c.accent : c.box, backgroundColor: on ? c.accent : "transparent" }]}>
-        {on && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.bg }} />}
-      </View>
-    </Pressable>;
-  };
+type Choice<T> = readonly [value: T, icon: IconName, title: string, about: string, more?: string];
+/** One of a few, each with what it means. */
+export function Choices<T extends string>({ value, choose, options, colours: c }: { value: T | null; choose(value: T): void; options: Choice<T>[]; colours: Colours }) {
   return <View accessibilityRole="radiogroup" style={{ gap: 12 }}>
-    {option("computer", "monitor", "Phone and web app", "The pendant holds its copy until your computer has one too.", "Safest. You can link the computer later.")}
-    {option("phone", "smartphone", "Phone only", "The pendant clears its copy once this phone has it. If you lose the phone, you lose the recordings.")}
+    {options.map(([mine, icon, title, about, more]) => {
+      const on = value === mine;
+      return <Pressable key={mine} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={`${title}. ${about}${more ? " " + more : ""}`} onPress={() => choose(mine)}
+        style={{ flexDirection: "row", alignItems: "flex-start", gap: 14, paddingHorizontal: 16, paddingVertical: 18, borderWidth: 2, borderRadius: 22, borderColor: on ? c.accent : c.line, backgroundColor: c.panel }}>
+        <View style={[ui.center, { width: 44, height: 44, borderRadius: 22, backgroundColor: c.wash }]}><Feather name={icon} size={20} color={c.accent} /></View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={[ui.label, { fontFamily: "Semi", color: c.ink }]}>{title}</Text>
+          <Text style={[ui.small, { color: c.muted }]}>{about}</Text>
+          {!!more && <Text style={[ui.tiny, { fontFamily: "Medium", color: c.accent }]}>{more}</Text>}
+        </View>
+        <View style={[ui.center, { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: on ? c.accent : c.box, backgroundColor: on ? c.accent : "transparent" }]}>
+          {on && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.bg }} />}
+        </View>
+      </Pressable>;
+    })}
   </View>;
 }
 
-function Page({ title, about, colours: c, back, children }: { title: string; about?: string; colours: Colours; back(): void; children: ReactNode }) {
+/** The two answers to when the pendant may clear a recording. */
+export function Clears({ value, choose, colours }: { value: FreeWhen | null; choose(value: FreeWhen): void; colours: Colours }) {
+  return <Choices value={value} choose={choose} colours={colours} options={[
+    ["phone", "smartphone", "Phone only", "The pendant clears its copy once this phone has it. If you lose the phone, you lose the recordings.", "All you need is this phone."],
+    ["computer", "monitor", "Phone and web app", "The pendant holds its copy until your computer has one too. Until you link one, nothing is cleared and the pendant can fill up.", "Safest, if you run the web app."],
+  ]} />;
+}
+
+export function Page({ title, about, colours: c, back, children }: { title: string; about?: string; colours: Colours; back(): void; children: ReactNode }) {
   const insets = useSafeAreaInsets();
   return <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: c.bg }}>
     <Top back={back} colours={c} />
-    <ScrollView contentContainerStyle={[ui.page, { gap: 18, paddingHorizontal: 20, paddingTop: 6, paddingBottom: insets.bottom + 20 }]}>
+    <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[ui.page, { gap: 18, paddingHorizontal: 20, paddingTop: 6, paddingBottom: insets.bottom + 20 }]}>
       <Text accessibilityRole="header" style={[ui.title, { fontSize: 29, lineHeight: 36, color: c.ink }]}>{title}</Text>
       {!!about && <Text style={[ui.copy, { color: c.muted }]}>{about}</Text>}
       {children}
@@ -97,16 +104,32 @@ export function HistoryPage({ colours: c, now, back }: { colours: Colours; now: 
   </Page>;
 }
 
+const THEMES = [["system", "smartphone", "System"], ["light", "sun", "Light"], ["dark", "moon", "Dark"]] as const satisfies [Theme, IconName, string][];
+
+/** Light, dark, or whatever the phone is set to. */
+function Themes({ value, choose, colours: c }: { value: Theme; choose(value: Theme): void; colours: Colours }) {
+  return <View accessibilityRole="radiogroup" accessibilityLabel="Theme" style={{ flexDirection: "row", gap: 4, padding: 6 }}>
+    {THEMES.map(([mine, icon, name]) => {
+      const on = mine === value;
+      return <Pressable key={mine} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={name} accessibilityHint={mine === "system" ? "Follows your phone" : undefined} onPress={() => choose(mine)}
+        style={({ pressed }) => [ui.center, { flex: 1, minHeight: 64, gap: 5, paddingHorizontal: 4, paddingVertical: 10, borderRadius: 14, backgroundColor: on ? c.wash : "transparent", opacity: pressed ? 0.6 : 1 }]}>
+        <Feather name={icon} size={20} color={on ? c.accent : c.muted} />
+        <Text style={[ui.section, { fontFamily: on ? "Semi" : "Medium", color: on ? c.accent : c.muted, textAlign: "center" }]}>{name}</Text>
+      </Pressable>;
+    })}
+  </View>;
+}
+
 export function Settings({ saved, change, status, library, colours: c, close, go, erase, leave }: {
   saved: Saved; change(next: Saved): void; status: Status | null; library: Library; colours: Colours;
-  close(): void; go(page: "erase" | "clears" | "export" | "history" | "web"): void; erase(): Promise<void>; leave(): Promise<void>;
+  close(): void; go(page: "erase" | "clears" | "export" | "history" | "web" | "speech" | "claude"): void; erase(): Promise<void>; leave(): Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
   const { speech } = library, stored = storedWords(status);
   // The engine reads these as it goes; a sync makes it notice.
   const set = (next: Partial<Saved>) => { change({ ...saved, ...next }); setTimeout(syncNow, 500); };
   const ask = () => Alert.alert("Erase everything on this phone?",
-    "Recordings, transcripts, reminders and settings will be removed. This may be your only copy, and it cannot be undone. Copies on the pendant or a computer stay there.", [
+    "Recordings, transcripts, summaries, reminders, settings and keys will be removed. This may be your only copy, and it cannot be undone. Copies on the pendant or a computer stay there.", [
       { text: "Cancel", style: "cancel" },
       { text: "Erase everything", style: "destructive", onPress: () => { erase().catch(failed); } },
     ]);
@@ -129,10 +152,15 @@ export function Settings({ saved, change, status, library, colours: c, close, go
       </Card>}
       <Card title="Your recordings" colours={c}>
         {!saved.demo && <Row icon="monitor" title="Web app" detail={computerWords(status, !!saved.token)} onPress={() => go("web")} colours={c} />}
-        <Row icon="type" title="Turn speech into text here" detail={speech.state === "downloading" ? "Downloading, 78 MB" : speech.on ? "Works offline" : "Works offline, after a 78 MB download"}
-          on={speech.on || speech.state === "downloading"} disabled={speech.state === "downloading"} change={(on) => { library.setSpeech(on); }} colours={c} />
+        {!saved.demo && <Row icon="type" title="Speech into text" onPress={() => go("speech")} colours={c}
+          detail={speech.state === "downloading" ? `Downloading, ${speech.size}` : speech.problem ?? (!speech.on ? "Off" : speech.here ? "On this phone" : "By Deepgram")} />}
+        {!saved.demo && <Row icon="align-left" title="Summaries and answers" onPress={() => go("claude")} colours={c}
+          detail={library.claudeProblem ?? (saved.claudeKey ? "By Claude, with your key" : saved.token ? "From your computer" : "Off")} />}
         <Row icon="archive" title="Export" detail="A zip file for each month" onPress={() => go("export")} colours={c} />
         <Row icon="trash-2" title="Erase this phone" onPress={ask} colours={c} last />
+      </Card>
+      <Card title="Theme" colours={c}>
+        <Themes value={saved.theme} colours={c} choose={(theme) => { if (theme !== saved.theme) change({ ...saved, theme }); }} />
       </Card>
       <Card title="Limitful" colours={c}>
         <Row link icon="help-circle" title="Guide" onPress={() => visit(REPO + "/blob/main/docs/guide.md#the-phone-app")} colours={c} />

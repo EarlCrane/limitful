@@ -5,7 +5,7 @@
 
 import type { Heard, Said, Snapshot } from "./archive";
 import { clock, midnight } from "./dates";
-import { type Clip, GAP_MS, type Mark } from "./library";
+import { type Clip, GAP_MS, type Mark, type Written } from "./library";
 
 export type Line = { start: number; end: number; who: string | null; text: string };
 export type Talk = {
@@ -23,7 +23,22 @@ export type Talk = {
   marks: Mark[];
   /** How many of its recordings have not been turned into text. */
   untold: number;
+  /** What this phone had written about it, whether or not anything came of it. */
+  note: Written | null;
+  /** Whether a model wrote the title and summary, here or on the computer. */
+  told: boolean;
 };
+
+/** This phone's own reminders carry a number below zero, so they are never taken for the computer's. */
+export const ours = (id: number) => id < 0;
+
+/** The lines of a recording, at the time of day each was said. */
+function spoken(clip: Clip): { start: number; end: number; text: string }[] {
+  if (!clip.transcript) return [];
+  const lines: [number, number, string][] = clip.said ? JSON.parse(clip.said) : [];
+  return lines.length ? lines.map(([start, end, text]) => ({ start: clip.start + start, end: clip.start + end, text }))
+    : [{ start: clip.start, end: endOf(clip), text: clip.transcript }];
+}
 
 const endOf = (each: Clip | Said) => "duration" in each ? each.start + each.duration : Math.max(each.end ?? 0, each.start + 1000);
 const overlap = (a: number, b: number, from: number, to: number) => Math.min(b, to) - Math.max(a, from);
@@ -37,7 +52,7 @@ export function opening(text: string, most = 52): string {
 }
 
 /** A day's conversations, newest first. */
-export function group(clips: Clip[], snapshot?: Snapshot | null, marks: Mark[] = []): Talk[] {
+export function group(clips: Clip[], snapshot?: Snapshot | null, marks: Mark[] = [], written: Written[] = []): Talk[] {
   const known = [...(snapshot?.talks ?? [])].sort((a, b) => a.start - b.start);
   const sets = known.map((heard) => ({ heard: heard as Heard | null, clips: [] as Clip[], said: [] as Said[], from: heard.start, to: heard.end }));
   const loose: (Clip | Said)[] = [];
@@ -65,21 +80,23 @@ export function group(clips: Clip[], snapshot?: Snapshot | null, marks: Mark[] =
   return sets.filter((set) => set.heard || set.clips.length || set.said.length).map(({ heard, clips, said, from, to }): Talk => {
     const lines: Line[] = said.map((line) => ({ start: line.start, end: endOf(line), who: line.speaker?.name ?? null, text: line.text }));
     for (const clip of clips) {
-      if (clip.transcript && !said.some((line) => overlap(line.start, endOf(line), clip.start, endOf(clip)) > 0)) {
-        lines.push({ start: clip.start, end: endOf(clip), who: null, text: clip.transcript });
-      }
+      if (said.some((line) => overlap(line.start, endOf(line), clip.start, endOf(clip)) > 0)) continue;
+      for (const line of spoken(clip)) lines.push({ ...line, who: null });
     }
     lines.sort((a, b) => a.start - b.start);
     const start = Math.min(from, clips[0]?.start ?? from), end = Math.max(to, ...clips.map(endOf));
-    const named = heard?.title || clips.find((clip) => clip.title)?.title;
+    const note = written.filter((each) => overlap(each.start, each.end, start, end + 1) > 0)
+      .sort((a, b) => overlap(b.start, b.end, start, end) - overlap(a.start, a.end, start, end))[0] ?? null;
+    const named = heard?.title || clips.find((clip) => clip.title)?.title || note?.title;
     const text = lines.map((line) => line.text).join(" ");
     const first = named ? "" : opening(text);
     const untold = clips.filter((clip) => clip.transcript === null).length;
     return {
-      id: heard?.id ?? null, start, end, clips, lines, untold, reminders: (heard?.reminders ?? []).filter((each) => each.status !== "dismissed"),
+      id: heard?.id ?? null, start, end, clips, lines, untold, note, told: !!(heard?.title || note?.title),
+      reminders: (heard?.title ? heard.reminders ?? [] : (note?.reminders ?? []).map((each) => ({ ...each, id: -each.id }))).filter((each) => each.status !== "dismissed"),
       audio: clips.reduce((sum, clip) => sum + clip.duration, 0),
       title: named || first || "Recording at " + clock(start),
-      summary: heard?.summary.length ? heard.summary.join(" ")
+      summary: heard?.summary.length ? heard.summary.join(" ") : note?.summary.length ? note.summary.join(" ")
         : text ? (!first || first.endsWith("…") ? text : text.slice(first.length).replace(/^[.\s]+/, ""))
         : untold ? "Not turned into text yet." : "No speech heard.",
       marks: marks.filter(({ at }) => at >= start && at <= end + 60_000),

@@ -1,12 +1,22 @@
-/** What the app remembers: where the computer is, the session with it, and one choice. Kept in the keychain. */
+/** What the app remembers: where the computer is, the session with it, the person's keys and their choices. Kept in the keychain. */
 
 import * as SecureStore from "expo-secure-store";
 
+import prompts from "./prompts.json";
 import { type Control, type FreeWhen, type Last, NO_CONTROL } from "./engine";
+
+/** The app's colours: as the phone is set, or always one of the two. */
+export type Theme = "system" | "light" | "dark";
 
 export type Saved = {
   local: boolean;
+  /** Turn speech into text, and where: with a model on this phone, or by sending the audio to Deepgram. */
   speech: boolean;
+  hears: "phone" | "deepgram";
+  /** The person's own keys, sent only to the company each belongs to. No Claude key means no summaries and no Ask. */
+  deepgramKey: string | null;
+  claudeKey: string | null;
+  claudeModel: string;
   restore: boolean;
   address: string;
   token: string | null;
@@ -19,6 +29,7 @@ export type Saved = {
   background: boolean;
   /** The light's brightness as last set from this phone: the pendant cannot be asked. */
   light: number | null;
+  theme: Theme;
   /** Looking around with sample recordings. Nothing syncs. */
   demo: boolean;
 };
@@ -36,7 +47,12 @@ export async function load(): Promise<Saved | null> {
     if (!saved || typeof saved.address !== "string") return null;
     return {
       restore: saved.restore === true,
-      speech: saved.speech === true,
+      // Before there was a choice, speech meant a smaller model, which is not used any more. Turning it on again fetches the new one.
+      speech: saved.speech === true && !!saved.hears,
+      hears: saved.hears === "deepgram" ? "deepgram" : "phone",
+      deepgramKey: typeof saved.deepgramKey === "string" ? saved.deepgramKey : null,
+      claudeKey: typeof saved.claudeKey === "string" ? saved.claudeKey : null,
+      claudeModel: typeof saved.claudeModel === "string" ? saved.claudeModel : prompts.model,
       local: saved.local === true || !!saved.token,
       address: saved.address,
       token: typeof saved.token === "string" ? saved.token : null,
@@ -45,6 +61,7 @@ export async function load(): Promise<Saved | null> {
       live: saved.live === true,
       background: saved.background !== false,
       light: typeof saved.light === "number" ? saved.light : null,
+      theme: saved.theme === "light" || saved.theme === "dark" ? saved.theme : "system",
       demo: saved.demo === true,
     };
   } catch {

@@ -25,4 +25,4 @@ appId: ai.limitful.app
 - tapOn: ".* 20.*recordings?, .*"
 - waitForAnimationToEnd:
     timeout: 10000
-- takeScreenshot: 09-export
+- takeScreenshot: 10-export

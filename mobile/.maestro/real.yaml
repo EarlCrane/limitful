@@ -12,6 +12,13 @@ appId: ai.limitful.app
     timeout: 60000
 - takeScreenshot: 08-no-pendant
 - tapOn: "Go on without it for now"
+- tapOn: "Phone only.*"
+- tapOn: "Next"
+# The speech model is a large download, so not here.
+- scrollUntilVisible:
+    element: "Not now.*"
+- takeScreenshot: 08-speech
+- tapOn: "Not now.*"
 - tapOn: "Start my Lifelog"
 - extendedWaitUntil:
     visible: "Your first conversation.*"
