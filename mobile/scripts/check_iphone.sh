@@ -18,15 +18,19 @@ print(sorted(found, key=lambda d: 'Pro Max' not in d['name'])[0]['udid'])")
 date +%T
 xcrun simctl boot "$phone"
 xcrun simctl bootstatus "$phone" | tail -1
+# The app needs neither of these, and they keep the simulator busiest: push messages, and widgets.
+for service in apsd chronod; do
+  xcrun simctl spawn "$phone" launchctl bootout system/com.apple.$service || echo "$service was not stopped"
+done
 xcrun simctl install "$phone" "$app"
 
 # A simulator that has just started for the first time keeps the whole machine busy for a while,
-# and taps time out. Begin once a third of the machine is free, or after four minutes.
-for _ in $(seq 24); do
+# and taps time out. Begin once some of the machine is free, or after two minutes.
+for _ in $(seq 12); do
   now=$(top -l 2 -s 8 -n 6 -o cpu -stats cpu,command | awk '/^Processes/ {n++} n == 2')
   idle=$(echo "$now" | sed -nE 's/.* ([0-9]+)\.[0-9]+% idle.*/\1/p')
   echo "$(date +%T) $(echo "$now" | grep "^CPU usage"), $(echo "$now" | grep -oE "^Processes: [0-9]+"), busiest: $(echo "$now" | tail -6 | tr -s ' \n' ' ')"
-  [ "${idle:-0}" -ge 33 ] && break
+  [ "${idle:-0}" -ge 15 ] && break
 done
 
 cd "$out"
