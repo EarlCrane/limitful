@@ -96,6 +96,16 @@ export class CommandEncoder {
   getStatus(): Uint8Array {
     return this.command(21, new Uint8Array(0));
   }
+
+  /** Wake the pendant from the idle mode stopRecording puts it in. */
+  startRecording(): Uint8Array {
+    return this.command(17, new Uint8Array(0));
+  }
+
+  /** Stop recording until told to start, or until the pendant's button is held. */
+  stopRecording(): Uint8Array {
+    return this.command(18, new Uint8Array(0));
+  }
 }
 
 export type BlePacket = { index: number; seq: number; numFrags: number; payload: Uint8Array };
@@ -281,6 +291,39 @@ export function parseDeviceStatus(data: Uint8Array): StorageState | null {
     return null;
   }
   return null;
+}
+
+/** The value of a length-delimited field, or null if the message does not hold it. */
+function field(data: Uint8Array, wanted: number): Uint8Array | null {
+  let pos = 0;
+  while (pos < data.length) {
+    let tag: number;
+    [tag, pos] = decodeVarint(data, pos);
+    if ((tag & 7) === 0) {
+      [, pos] = decodeVarint(data, pos);
+    } else if ((tag & 7) === 2) {
+      let length: number;
+      [length, pos] = decodeVarint(data, pos);
+      if (length > data.length - pos) return null;
+      if (tag >> 3 === wanted) return data.subarray(pos, pos + length);
+      pos += length;
+    } else {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether the pendant is recording at this moment, or null if this message does not say.
+ * It says so in its status (field 5, then 7), by itself when that changes and when asked.
+ * False means stopped or only hearing silence: it does not say which.
+ */
+export function parseRecording(payload: Uint8Array): boolean | null {
+  const status = field(payload, 5);
+  const state = status && field(status, 7);
+  if (!state) return null;
+  return state.length > 1 && state[0] === 0x08 && state[1] !== 0; // zero is left out on the wire
 }
 
 const STORAGE_FIELDS: Record<number, keyof StorageState> = {

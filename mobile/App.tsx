@@ -27,6 +27,7 @@ import { booted, eraseEverything, recent, start, stop, subscribe, syncNow } from
 import { addDemo, removeDemo } from "./src/demo";
 import { About, YourRecordings } from "./src/Extras";
 import { Mishap } from "./src/Mishap";
+import { Pause } from "./src/Pause";
 import { openQueue } from "./src/queue";
 import { type Saved, forget, load, save } from "./src/settings";
 import { supported as staysOpen } from "./modules/background-sync";
@@ -262,7 +263,8 @@ function Home({ saved, change, colours, leave, erase }: {
                 {status.hoursFree !== null ? <Text style={[ui.copy, { color: "#b5c9bf" }]}>Room for {status.hoursFree} more hours</Text> : null}
               </View>
             ) : null}
-            <Button yellow icon="refresh-cw" label="Sync now" colours={colours} onPress={() => { syncNow(); }}
+            {status ? <Pause status={status} now={now} colours={colours} /> : null}
+            <Button yellow={status?.pausedMs == null} quiet={status?.pausedMs != null} icon="refresh-cw" label="Sync now" colours={colours} onPress={() => { syncNow(); }}
               disabled={!status || status?.pendant === "syncing" || status?.pendant === "connecting" || status?.pendant === "looking"} />
             </View>
             <Text style={[ui.label, { color: colours.ink }]}>Computer backup</Text>

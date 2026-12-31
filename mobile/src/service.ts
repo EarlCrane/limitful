@@ -13,7 +13,7 @@ import { Engine, type FreeWhen, type Status } from "./engine";
 import { uninstall } from "./media";
 import { type Note, openQueue } from "./queue";
 import { computer } from "./server";
-import { type Saved, forget, load, loadPendant, savePendant } from "./settings";
+import { type Saved, forget, load, loadPaused, loadPendant, savePaused, savePendant } from "./settings";
 import { tidy } from "./share";
 import * as alerts from "./alerts";
 
@@ -112,7 +112,10 @@ export function start(saved: Saved): void {
   const token = saved.token;
   const mine = (async (): Promise<Running> => {
     const queue = await openQueue();
-    const engine = new Engine({ radio, queue, stopped: () => runningKey !== key,
+    const engine = new Engine({ pausedMs: await loadPaused(), onPaused: (ms) => {
+        savePaused(ms).catch(() => {});
+        queue.note(ms === null ? "Pendant recording again" : "Pendant paused").catch(() => {});
+      }, radio, queue, stopped: () => runningKey !== key,
       computer: token ? computer(saved.address, token) : undefined, freeWhen: () => freeWhen,
       live: () => live, onHeard: () => woken("audio"),
     });
@@ -190,6 +193,18 @@ export function subscribe(listener: (status: Status | null) => void): () => void
 }
 
 export const syncNow = () => pass("asked").catch(() => {});
+
+/** Stop the pendant recording, or start it again. How it went is in the status. */
+export async function setPaused(paused: boolean): Promise<void> {
+  const now = await running;
+  if (!now) return;
+  background.hold();
+  try {
+    await now.engine.setRecording(!paused);
+  } finally {
+    background.release();
+  }
+}
 
 /** The latest things that happened, newest first. */
 export async function recent(limit = 30): Promise<Note[]> {

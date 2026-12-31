@@ -7,7 +7,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 
 import { toHex } from "./pendant/bytes";
-import { type FlashPage, PAGE_SECONDS, pageCount } from "./pendant/protocol";
+import { type FlashPage, PAGE_SECONDS, pageCount, pageTimestampMs } from "./pendant/protocol";
 import { type Link, Pendant, PendantError, type SyncReason } from "./pendant/sync";
 
 export const pageId = (page: FlashPage) => toHex(sha256(page.data));
@@ -75,8 +75,15 @@ export type Status = {
   /** How the last download ended, and how much audio the pendant still held after it. */
   ended: SyncReason | null;
   left: number;
+  /** When this phone paused the pendant, or null if it is not paused as far as the phone knows. */
+  pausedMs: number | null;
+  changing: "pausing" | "resuming" | null;
+  /** Why the last pause or resume did not happen, in words for the person. */
+  pauseProblem: string | null;
 };
 
+/** Audio stamped this long after a pause was not already on its way to storage: the pendant was turned back on. */
+const PAUSE_SLACK_MS = 10_000;
 const UPLOAD_BYTES = 2 << 20;
 const RETRY_COMPUTER_MS = 60_000;
 
@@ -88,6 +95,10 @@ export type EngineOptions = {
   freeWhen(): FreeWhen;
   /** Between syncs, have the pendant send audio as it hears it, purely as a sign there is more to fetch. */
   live?(): boolean;
+  /** A pause made before the app was last closed. */
+  pausedMs?: number | null;
+  /** Paused at this time, or not any more: keep it for next time. */
+  onPaused?(ms: number | null): void;
   /** The pendant sent something between syncs. */
   onHeard?(): void;
   now?: () => number;
@@ -95,23 +106,29 @@ export type EngineOptions = {
   scanMs?: number;
   pairingMs?: number;
   sync?: { stallTimeoutMs?: number; statusTimeoutMs?: number; checkpointEveryPages?: number };
+  settleMs?: number;
 };
 
 export class Engine {
   status: Status = {
     pendant: "idle", problem: null, received: 0, total: 0, battery: null, hoursFree: null,
     waiting: 0, computer: "unknown", lastSyncMs: null, ended: null, left: 0,
+    pausedMs: null, changing: null, pauseProblem: null,
   };
 
   private listeners = new Set<(status: Status) => void>();
   private running: Promise<void> | null = null;
   private computerFailedAt = -Infinity;
   private sentSinceFinish = false;
+  private current: Pendant | null = null; // the one connected to, during a pass and while held after it
+  private wanted: boolean | null = null; // recording on or off, to be asked for once connected
+  private applying: Promise<void> | null = null;
   private reading: Reading | null = null; // not yet told to the computer
   private now: () => number;
   private sleep: (ms: number) => Promise<void>;
 
   constructor(private options: EngineOptions) {
+    this.status.pausedMs = options.pausedMs ?? null;
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
@@ -131,6 +148,52 @@ export class Engine {
   cycle(): Promise<void> {
     this.running ??= this.pass().finally(() => (this.running = null));
     return this.running;
+  }
+
+  /**
+   * Have the pendant itself stop or start recording. "Paused" is only ever shown once the
+   * pendant has said so; if it cannot be reached, nothing changes and the status says why.
+   */
+  async setRecording(on: boolean): Promise<void> {
+    if (this.status.changing) return;
+    this.set({ changing: on ? "resuming" : "pausing", pauseProblem: null });
+    this.wanted = on;
+    try {
+      if (this.current?.connected()) await this.apply(this.current);
+      else {
+        await this.cycle();
+        if (this.wanted !== null) await this.cycle(); // the first was already past the pendant
+      }
+      if (this.wanted === null) return;
+      this.set({ pauseProblem: this.status.pendant === "away"
+        ? `The pendant is out of reach, so it was not ${on ? "resumed" : "paused"}.`
+        : this.status.problem ?? "The pendant could not be reached." });
+    } finally {
+      this.wanted = null;
+      this.set({ changing: null });
+    }
+  }
+
+  private apply(pendant: Pendant): Promise<void> {
+    const on = this.wanted!;
+    this.wanted = null;
+    this.applying = (async () => {
+      let agreed = false;
+      try {
+        agreed = await pendant.setRecording(on, { settleMs: this.options.settleMs, ...this.options.sync });
+      } catch { /* said below: not confirmed, whatever the reason */ }
+      if (agreed) this.setPaused(on ? null : this.now());
+      this.set({ changing: null, pauseProblem: agreed ? null : on
+        ? "The pendant has not said it is recording. Check its light."
+        : "The pendant did not confirm, so it may still be recording." });
+    })().finally(() => (this.applying = null));
+    return this.applying;
+  }
+
+  private setPaused(ms: number | null): void {
+    if (this.status.pausedMs === ms) return;
+    this.set({ pausedMs: ms, pauseProblem: null });
+    this.options.onPaused?.(ms);
   }
 
   private async pass(): Promise<void> {
@@ -166,6 +229,8 @@ export class Engine {
 
   private async pendantStep(): Promise<void> {
     const { radio, queue } = this.options;
+    this.current = null; // a pause asked for from here on waits for the new connection
+    await this.applying;
     this.set({ pendant: "looking", problem: null });
     const found = await radio.find(this.options.scanMs ?? 8000);
     if (!found) return this.set({ pendant: "away" });
@@ -173,12 +238,20 @@ export class Engine {
     this.set({ pendant: "connecting", received: 0, total: 0, ended: null });
     const { connection, pendant } = await this.connect(found);
     let well = false;
+    // Someone held the pendant's button: it is recording, whatever was asked for here.
+    pendant.onRecording = (recording) => { if (recording && !this.applying) this.setPaused(null); };
+    this.current = pendant;
     try {
+      if (this.wanted !== null) await this.apply(pendant);
       this.set({ battery: await connection.battery() });
       const result = await pendant.sync({
         ...this.options.sync,
         stopped: this.options.stopped,
-        keep: (pages) => queue.save(pages),
+        keep: (pages) => {
+          const since = this.status.pausedMs;
+          if (since !== null && pages.some((page) => pageTimestampMs(page.data) > since + PAUSE_SLACK_MS)) this.setPaused(null);
+          return queue.save(pages);
+        },
         canFree: async (pages) => {
           if (this.options.stopped?.()) return [];
           if (this.options.freeWhen() === "phone") return pages.map(() => true);
@@ -202,6 +275,8 @@ export class Engine {
       });
       well = result.reason !== "dropped";
     } finally {
+      await this.applying; // a pause asked for mid-download still needs this connection
+      if (!well || !connection.rest) this.current = null; // about to be closed
       await this.settle(connection, pendant, well);
     }
   }
