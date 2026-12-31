@@ -48,6 +48,7 @@ walk() { maestro test --debug-output "$out/debug" "$flows/walk.yaml"; }
 # nothing about the app, so start over, once. Any other failure stands.
 if ! walk; then
   grep -rqs --include=maestro.log "device offline" "$out/debug"
+  echo "::warning::The emulator dropped its connection, so the walk-through starts over."
   timeout 60 adb wait-for-device
   walk
 fi
