@@ -78,7 +78,7 @@ test("base64 both ways, at every length", () => {
 });
 
 test("whether it is recording is read from what a real pendant said around a stop and a start", () => {
-  // Firmware 1.1.20, copied from a run of scripts/pendant_stop_test.py.
+  // Firmware 1.1.20, copied from a test run over Bluetooth.
   const said = {
     before: "08051801223b2a3512001a0308882720642a14088bb60710de950a18c1c80120ad88032880e80530003a02080140014a0c10de1e184e2025283a30e60132020805",
     stopped: "08051801221a2a182a14088bb60710df950a18c2c80120ac88032880e8053a00",

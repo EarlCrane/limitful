@@ -63,8 +63,7 @@ Observed on one pendant; treat as provisional.
   again. In one run with speech playing it stored 39 pages in the minute
   before the stop, none in the minute after it, and 40 in the minute after the
   start. It was plugged in at the time. Hours of idling, and going out of
-  reach while idle, have not been tried. `scripts/pendant_stop_test.py`
-  repeats the test.
+  reach while idle, have not been tried.
 - It says over Bluetooth whether it is recording, when that changes and in its
   status. Silence and idle mode look the same there.
 - The pendant stops recording during silence, so audio arrives as short bursts.

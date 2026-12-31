@@ -337,7 +337,7 @@ class Store:
         self.db.close()
 
     # --- pausing -------------------------------------------------------------------
-    # The computer's pause does not stop the pendant, which the phone app's can. It is kept here:
+    # The pendant cannot be told to stop recording. A pause is kept here instead:
     # audio from a paused period is thrown away when it arrives, never stored.
 
     def pause(self, now_ms: int | None = None) -> int:
