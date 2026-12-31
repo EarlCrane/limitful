@@ -30,7 +30,10 @@ for _ in $(seq 60); do [ "$(adb shell id -u | tr -d '\r')" = 0 ] && break; sleep
 adb install -r "$apk"
 timeout 120 adb shell am wait-for-broadcast-idle # just started, it is still busy, and with the new app too
 cd "$out"
-maestro test --debug-output "$out/debug" "$flows/walk.yaml"
+walk() { maestro test --debug-output "$out/debug" "$flows/walk.yaml"; }
+# The emulator now and then drops its connection for a second, soon after starting. That says
+# nothing about the app, so start over, once. Any other failure stands.
+walk || { grep -rqs --include=maestro.log "device offline" "$out/debug" && timeout 60 adb wait-for-device && walk; }
 adb pull /data/data/$app/cache/share "$out/share"
 python3 "$flows/../scripts/check_export.py" "$out"/share/*.zip
 rm -r "$out/share"
