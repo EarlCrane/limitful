@@ -38,14 +38,17 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
   const sameYear = new Date(shown).getFullYear() === new Date(today).getFullYear();
 
   const [pad] = useState(() => opened++ % 2 ? 900 : 12);
-  const scrolled = useRef(0), began = useRef(0), latest = useRef(close);
+  const scrolled = useRef(0), latest = useRef(close), list = useRef<FlatList<Day>>(null);
+  // Android's list takes a drag for itself before the sheet can. So a touch at the top of the list first
+  // holds the list still, and lets go of it once the finger turns out to go up.
+  const hold = (still: boolean) => { list.current?.setNativeProps({ scrollEnabled: !still }); };
   latest.current = close;
   const [down] = useState(() => new Animated.Value(0));
   const [pan] = useState(() => {
     const back = () => Animated.spring(down, { toValue: 0, bounciness: 0, useNativeDriver: true }).start();
     return PanResponder.create({
       // Pulling down moves the sheet only from the top of the list. Further down, it scrolls the list.
-      onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => { console.log("SWIPE move", scrolled.current, dx, dy); return scrolled.current <= 0 && dy > 4 && dy > Math.abs(dx); },
+      onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => { if (dy < 0) hold(false); console.log("SWIPE move", scrolled.current, dx, dy); return scrolled.current <= 0 && dy > 4 && dy > Math.abs(dx); },
       onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_, { dy }) => down.setValue(Math.max(0, dy)),
       onPanResponderRelease: (_, { dy, vy }) => { console.log("SWIPE release", dy, vy); if (dy > 120 || (dy > 0 && vy > 0.5)) latest.current(); else back(); },
@@ -56,19 +59,15 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
 
   return <View style={{ flex: 1, paddingTop: ios ? 0 : insets.top + 6, backgroundColor: ios ? c.bg : "#0c1511aa" }}>
     {!ios && <Pressable accessibilityLabel="Close the calendar" onPress={close} style={{ height: 24 }} />}
-    <Animated.View onTouchStart={(e) => console.log("SWIPE touch", e.nativeEvent.pageX, e.nativeEvent.pageY)} onTouchMove={(e) => console.log("SWIPE touch moves", e.nativeEvent.pageY)}
-      onTouchEnd={() => console.log("SWIPE touch ends")} onTouchCancel={() => console.log("SWIPE touch cancelled")} accessibilityViewIsModal {...(ios ? {} : pan.panHandlers)}
+    <Animated.View onTouchStart={(e) => { hold(!ios && scrolled.current <= 0); console.log("SWIPE touch", e.nativeEvent.pageX, e.nativeEvent.pageY); }} onTouchMove={(e) => console.log("SWIPE touch moves", e.nativeEvent.pageY)}
+      onTouchEnd={() => { hold(false); console.log("SWIPE touch ends"); }} onTouchCancel={() => { hold(false); console.log("SWIPE touch cancelled"); }} accessibilityViewIsModal {...(ios ? {} : pan.panHandlers)}
       style={{ flex: 1, backgroundColor: c.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, transform: [{ translateY: down }] }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={12} style={[ui.center, { paddingTop: 10, paddingBottom: 8 }]}>
         <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.off }} />
       </Pressable>
-      <FlatList onScroll={(event) => { scrolled.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={16}
-        // Android gives the list a quick swipe before the sheet can claim it, so the list passes it on.
-        onScrollBeginDrag={(event) => { began.current = event.nativeEvent.contentOffset.y; console.log("SWIPE list begins", began.current); }}
-        onScrollEndDrag={({ nativeEvent: { contentOffset, velocity } }) => { console.log("SWIPE list ends", contentOffset.y, velocity?.y);
-          if (!ios && began.current <= 0 && contentOffset.y <= 0 && (velocity?.y ?? 0) > 0.5) close();
-        }}
-        onContentSizeChange={(_, h) => console.log("SWIPE content", h)} onLayout={(e) => console.log("SWIPE list", e.nativeEvent.layout.height)} data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: pad, flexGrow: 1 }]}
+      <FlatList ref={list} onScroll={(event) => { scrolled.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={16}
+        onScrollBeginDrag={() => console.log("SWIPE list begins", scrolled.current)} onScrollEndDrag={(e) => console.log("SWIPE list ends", e.nativeEvent.contentOffset.y)}
+                onContentSizeChange={(_, h) => console.log("SWIPE content", h)} onLayout={(e) => console.log("SWIPE list", e.nativeEvent.layout.height)} data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: pad, flexGrow: 1 }]}
         ListFooterComponent={<View {...claim} style={{ flex: 1 }} />} ListFooterComponentStyle={{ flexGrow: 1 }}
         ListHeaderComponent={<View {...claim} style={{ borderBottomWidth: 1, borderBottomColor: c.line, paddingBottom: 14 }}>
           <View style={[ui.between, { paddingHorizontal: 20, paddingVertical: 4, marginBottom: 12 }]}>
