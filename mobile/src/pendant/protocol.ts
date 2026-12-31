@@ -268,6 +268,12 @@ export type StorageState = {
 
 export const pageCount = (state: StorageState) => Math.max(0, state.newestFlashPage - state.oldestFlashPage + 1);
 
+/**
+ * Finished pages the pendant holds. The newest it counts is the one it is still writing: its
+ * free space (total less free) comes to this and not to pageCount, recording or stopped.
+ */
+export const storedPages = (state: StorageState) => Math.max(0, state.newestFlashPage - state.oldestFlashPage);
+
 /** Find a DeviceStatus (0x22 -> 0x2a -> 0x2a storage struct) in a notification. */
 export function parseDeviceStatus(data: Uint8Array): StorageState | null {
   const n = data.length;

@@ -27,6 +27,17 @@ export class FakePendant implements Link {
   /** Before these page indexes, say something that is not a page, as a recording pendant does. */
   chatter = new Set<number>();
   free = 100_000;
+  /** As on the real one, the newest page counted is still being written: not sent, and not in the space used. */
+  writing: number | null = null;
+  /** Answer to being told to delete pages by keeping them. */
+  stubborn = false;
+  /** Go out of reach once told to delete pages. */
+  leavesOnErase = false;
+
+  /** Record this many more pages. */
+  record(count: number): void {
+    for (let i = 0; i < count; i++) this.pages.push(page(this.writing!++));
+  }
   /** Sending audio as it hears it, as asked. */
   live = false;
 
@@ -67,15 +78,17 @@ export class FakePendant implements Link {
     if ((field === 17 || field === 18) && !this.deaf && (this.toggles || this.idle === (field === 17))) this.hold();
     if (field === 6) this.clockMs = first;
     if (field === 21) queueMicrotask(() => this.notify(this.statusBytes(), 1));
-    if (field === 7) this.pages = this.pages.filter((p) => p.index > first);
+    if (field === 7 && !this.stubborn) this.pages = this.pages.filter((p) => p.index > first);
+    if (field === 7 && this.leavesOnErase) this.up = false;
     if (field === 8) this.live = first === 0 && decodeVarint(body, 3)[0] === 1;
     if (field === 8 && first === 1) setTimeout(() => this.pour(), 0);
   }
 
   private statusBytes(): Uint8Array {
-    const oldest = this.pages[0]?.index ?? 1;
-    const newest = this.pages.at(-1)?.index ?? 0;
-    const storage = concat(vi(0x08, oldest), vi(0x10, newest), vi(0x18, 7), vi(0x20, this.free), vi(0x28, 200_000));
+    const oldest = this.pages[0]?.index ?? this.writing ?? 1;
+    const newest = this.writing ?? this.pages.at(-1)?.index ?? 0;
+    const free = this.writing === null ? this.free : 200_000 - this.pages.length;
+    const storage = concat(vi(0x08, oldest), vi(0x10, newest), vi(0x18, 7), vi(0x20, free), vi(0x28, 200_000));
     return ld(0x2a, concat(ld(0x2a, storage), this.recordingBytes()));
   }
 

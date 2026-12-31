@@ -13,7 +13,7 @@ import { recent, syncNow } from "./service";
 import type { Saved } from "./settings";
 import { exportMonth } from "./share";
 import { failed, type Library } from "./useLibrary";
-import { computerWords, megabytes, monthName } from "./words";
+import { computerWords, megabytes, monthName, storedWords } from "./words";
 
 const REPO = "https://github.com/andreibondarev/limitful";
 const visit = (url: string) => { Linking.openURL(url).catch(failed); };
@@ -99,10 +99,10 @@ export function HistoryPage({ colours: c, now, back }: { colours: Colours; now: 
 
 export function Settings({ saved, change, status, library, colours: c, close, go, erase, leave }: {
   saved: Saved; change(next: Saved): void; status: Status | null; library: Library; colours: Colours;
-  close(): void; go(page: "clears" | "export" | "history" | "web"): void; erase(): Promise<void>; leave(): Promise<void>;
+  close(): void; go(page: "erase" | "clears" | "export" | "history" | "web"): void; erase(): Promise<void>; leave(): Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
-  const { speech } = library;
+  const { speech } = library, stored = storedWords(status);
   // The engine reads these as it goes; a sync makes it notice.
   const set = (next: Partial<Saved>) => { change({ ...saved, ...next }); setTimeout(syncNow, 500); };
   const ask = () => Alert.alert("Erase everything on this phone?",
@@ -124,7 +124,8 @@ export function Settings({ saved, change, status, library, colours: c, close, go
         <Row icon="bell" title="Tell me when syncing stops" on={saved.alerts} change={(alerts) => change({ ...saved, alerts })} colours={c} />
         {staysOpen && <Row icon="refresh-cw" title="Sync in the background" detail="Shows a notification while it’s on" on={saved.background} change={(background) => set({ background })} colours={c} />}
         <Row icon="hard-drive" title="When the pendant clears audio" detail={saved.freeWhen === "phone" ? "After this phone has it" : "After the web app has it"} onPress={() => go("clears")} colours={c} />
-        <Row icon="list" title="Sync history" onPress={() => go("history")} colours={c} last />
+        <Row icon="list" title="Sync history" onPress={() => go("history")} colours={c} />
+        <Row icon="trash-2" title="Erase the pendant" detail={stored === "Empty" ? "Nothing on it" : stored ? `${stored} on it` : undefined} onPress={() => go("erase")} colours={c} bad last />
       </Card>}
       <Card title="Your recordings" colours={c}>
         {!saved.demo && <Row icon="monitor" title="Web app" detail={computerWords(status, !!saved.token)} onPress={() => go("web")} colours={c} />}

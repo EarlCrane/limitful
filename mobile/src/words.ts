@@ -11,6 +11,30 @@ export function audioLength(pages: number): string {
   return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${Math.floor(minutes / 60)} h`;
 }
 
+/** Less than this, in pages, is the last couple of minutes: the app copies that by itself, and again before erasing. */
+const RECENT = 85;
+/** Only what it has just heard. */
+const NOTHING = 3;
+
+/** How much audio is on the pendant, or null if it has never said. */
+export function storedWords(status: Pick<Status, "stored"> | null): string | null {
+  if (status?.stored == null) return null;
+  return status.stored < NOTHING ? "Empty" : `${audioLength(status.stored)} of audio`;
+}
+
+/** What the page for erasing the pendant is to offer. */
+export type EraseStep = "erasing" | "away" | "checking" | "empty" | "copying" | "copy first" | "hold";
+export function eraseStep(status: Status | null, copying: boolean, without: boolean): EraseStep {
+  if (status?.erasing) return "erasing";
+  if (!status?.connected) return status && !status.tried ? "checking" : "away";
+  if (status.stored === null || status.uncopied === null && !without) return copying || status.pendant === "syncing" ? "copying" : "checking";
+  if (status.stored < NOTHING) return "empty";
+  if (keepsAll(status)) return "hold";
+  return copying ? "copying" : without ? "hold" : "copy first";
+}
+/** Whether all but the last moments are on this phone, so that erasing copies the rest and loses nothing. */
+export const keepsAll = (status: Status | null) => status?.uncopied != null && status.uncopied < RECENT && !status.missing;
+
 export function ago(thenMs: number, nowMs: number): string {
   const minutes = Math.floor((nowMs - thenMs) / 60_000);
   if (minutes < 1) return "just now";
