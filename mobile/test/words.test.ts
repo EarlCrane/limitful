@@ -2,12 +2,12 @@ import { expect, test } from "vitest";
 
 import type { Status } from "../src/engine";
 import { tidyAddress } from "../src/server";
-import { ago, alertAt, audioLength, computerWords, dock, plain, thisEvening } from "../src/words";
+import { ago, alertAt, audioLength, computerWords, dock, eraseStep, keepsAll, plain, storedWords, thisEvening } from "../src/words";
 
 const now = new Date(2026, 11, 30, 16, 38).getTime(), MIN = 60_000;
 const base: Status = {
   connected: true, tried: true, pendant: "idle", problem: null, received: 0, total: 0, startedMs: null, battery: 82, hoursFree: 38,
-  waiting: 0, computer: "ok", computerMs: null, lastSyncMs: now - 2 * MIN, ended: null, left: 0,
+  waiting: 0, computer: "ok", computerMs: null, lastSyncMs: now - 2 * MIN, ended: null, left: 0, stored: 0, uncopied: 0, missing: 0, erasing: false,
   pausedMs: null, resumeAtMs: null, wish: null, changing: null, pauseProblem: null,
 };
 const says = (change: Partial<Status>, clears = true) => {
@@ -73,4 +73,20 @@ test("the warning that syncing stopped comes four hours on, or in the morning if
 
 test("an answer is read as plain text, without its marks and sources", () => {
   expect(plain("Elena asked for **two things** [L2759]:\n\n- a pilot [L12, L14]\n- a form\n\nShe said [so].")).toBe("Elena asked for two things:\n\n• a pilot\n• a form\n\nShe said [so].");
+});
+
+test("erasing offers to copy first unless all but the last moments are on the phone", () => {
+  const step = (change: Partial<Status>, copying = false, without = false) => eraseStep({ ...base, stored: 15_000, uncopied: 1, ...change }, copying, without);
+  expect(step({})).toBe("hold");
+  expect(step({ uncopied: 124 })).toBe("copy first");
+  expect(step({ uncopied: 124 }, false, true)).toBe("hold");
+  expect(keepsAll({ ...base, uncopied: 124 })).toBe(false);
+  expect(step({ uncopied: 124 }, true)).toBe("copying");
+  expect(step({ uncopied: null })).toBe("checking"); // never taken for copied
+  expect(keepsAll({ ...base, uncopied: null })).toBe(false);
+  expect(step({ missing: 1 })).toBe("copy first"); // a page that never arrives must not leave only a button that fails
+  expect(step({ stored: 1 })).toBe("empty");
+  expect(step({ connected: false })).toBe("away");
+  expect(step({ erasing: true, connected: false })).toBe("erasing");
+  expect([storedWords({ stored: 14_897 }), storedWords({ stored: 1 }), storedWords({ stored: null })]).toEqual(["6 h of audio", "Empty", null]);
 });

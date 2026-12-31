@@ -142,8 +142,8 @@ export function start(saved: Saved): void {
     const unsubscribe = engine.subscribe((next) => {
       if (runningKey !== key) return;
       status = next;
-      if (next.lastSyncMs !== last?.lastSyncMs || next.computerMs !== last?.computerMs) {
-        last = { lastSyncMs: next.lastSyncMs, computerMs: next.computerMs, battery: next.battery, hoursFree: next.hoursFree };
+      if (next.lastSyncMs !== last?.lastSyncMs || next.computerMs !== last?.computerMs || (last && next.hoursFree !== last.hoursFree)) {
+        last = { lastSyncMs: next.lastSyncMs, computerMs: next.computerMs, battery: next.battery, hoursFree: next.hoursFree, stored: next.stored };
         saveLast(last).catch(() => {});
       }
       for (const each of listeners) each(next);
@@ -247,6 +247,25 @@ export async function setResumeAt(ms: number | null): Promise<void> {
 
 /** Throws with words for the person if the pendant cannot be reached. */
 export const setLight = (percent: number) => ask((engine) => engine.light(percent));
+
+/** See how much is on the pendant now, without copying it. */
+export const checkPendant = () => ask((engine) => engine.check()).catch(() => {});
+
+/** Delete the audio on the pendant. Throws with words for the person unless the pendant has said it is gone. */
+export async function erasePendant(copyFirst: boolean): Promise<void> {
+  const now = await running;
+  if (!now) throw new Error("The pendant is not connected.");
+  const how = copyFirst ? "everything copied first" : "without copying the rest";
+  try {
+    await ask((engine) => engine.erase(copyFirst));
+    await now.note(`Pendant erased, ${how}`).catch(() => {});
+  } catch (err) {
+    await now.note(`Erasing the pendant (${how}) failed: ${err instanceof Error ? err.message : err}`).catch(() => {});
+    throw err;
+  } finally {
+    pass("erased").catch(() => {});
+  }
+}
 
 /** Before the app is set up: whether there is a pendant nearby. */
 export const look = async () => (await radio.find(15_000)) !== null;

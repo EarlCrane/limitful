@@ -7,8 +7,8 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 
 import { toHex } from "./pendant/bytes";
-import { type FlashPage, PAGE_SECONDS, pageCount, pageTimestampMs } from "./pendant/protocol";
-import { type Link, Pendant, PendantError, type SyncReason } from "./pendant/sync";
+import { type FlashPage, PAGE_SECONDS, pageCount, pageTimestampMs, type StorageState, storedPages } from "./pendant/protocol";
+import { type Link, Pendant, PendantError, type SyncReason, type SyncResult } from "./pendant/sync";
 
 export const pageId = (page: FlashPage) => toHex(sha256(page.data));
 
@@ -75,7 +75,7 @@ export type Control = {
 export const NO_CONTROL: Control = { pausedMs: null, resumeAtMs: null, wish: null, skips: [] };
 
 /** What was last heard from the pendant and the computer, to show before the first sync after opening. */
-export type Last = Pick<Status, "lastSyncMs" | "battery" | "hoursFree" | "computerMs">;
+export type Last = Pick<Status, "lastSyncMs" | "battery" | "hoursFree" | "computerMs" | "stored">;
 
 export type Status = {
   /** Whether the pendant is connected at this moment. */
@@ -101,6 +101,13 @@ export type Status = {
   /** How the last download ended, and how much audio the pendant still held after it. */
   ended: SyncReason | null;
   left: number;
+  /** Pages on the pendant when last asked, and how many of those are not on this phone. */
+  stored: number | null;
+  uncopied: number | null;
+  /** Pages the last sync should have brought and did not. Until they come, an erase cannot copy everything first. */
+  missing: number;
+  /** The pendant is being erased. Nothing syncs meanwhile. */
+  erasing: boolean;
   pausedMs: number | null;
   resumeAtMs: number | null;
   /** Waiting for the pendant to come back, to be paused or started again. */
@@ -147,6 +154,7 @@ export class Engine {
     connected: false, tried: false, computerMs: null, startedMs: null, resumeAtMs: null, wish: null,
     pendant: "idle", problem: null, received: 0, total: 0, battery: null, hoursFree: null,
     waiting: 0, computer: "unknown", lastSyncMs: null, ended: null, left: 0,
+    stored: null, uncopied: null, missing: 0, erasing: false,
     pausedMs: null, changing: null, pauseProblem: null,
   };
 
@@ -158,6 +166,9 @@ export class Engine {
   private control: Control;
   private turn = 0; // which pause or resume is being shown as under way
   private applying: Promise<void> | null = null;
+  /** What a sync brought over: every page up to `seenTo` but for `missing`. True only on the connection it came by. */
+  private copied: { link: Link; seenTo: number; missing: number } | null = null;
+  private halt = false; // end the pass under way: the pendant is to be erased
   private reading: Reading | null = null; // not yet told to the computer
   private now: () => number;
   private sleep: (ms: number) => Promise<void>;
@@ -182,9 +193,16 @@ export class Engine {
 
   /** One pass. A second call while one is running waits for that one instead. */
   cycle(): Promise<void> {
-    this.running ??= this.pass().finally(() => (this.running = null));
-    return this.running;
+    return this.running ?? this.run(this.pass());
   }
+
+  private run(work: Promise<void>): Promise<void> {
+    const mine = work.finally(() => { if (this.running === mine) this.running = null; });
+    this.running = mine;
+    return mine;
+  }
+
+  private stopped = () => this.halt || !!this.options.stopped?.();
 
   private shown() {
     const { pausedMs, resumeAtMs, wish } = this.control;
@@ -255,6 +273,105 @@ export class Engine {
     await connection.rest?.();
   }
 
+  /** Ask the pendant how much it holds, if it is connected and not already busy. */
+  async check(): Promise<void> {
+    const pendant = this.current;
+    if (this.running || !pendant?.connected()) return;
+    const state = await pendant.status(this.options.sync?.statusTimeoutMs);
+    if (!this.running && this.current === pendant) this.set(this.tally(state, pendant));
+  }
+
+  private tally(state: StorageState, pendant: Pendant): Pick<Status, "stored" | "uncopied" | "missing" | "hoursFree"> {
+    const stored = storedPages(state), had = this.had(state, pendant);
+    return { stored, missing: had?.missing ?? 0, uncopied: had ? Math.min(stored, had.missing + Math.max(0, state.newestFlashPage - 1 - had.seenTo)) : stored,
+      hoursFree: Math.round((state.freeCapturePages * PAGE_SECONDS) / 360) / 10 };
+  }
+
+  /** What is known to be on this phone, unless it was learned from another connection or the pendant has started counting again. */
+  private had(state: StorageState, pendant: Pendant) {
+    return this.copied?.link === pendant.link && state.newestFlashPage >= this.copied.seenTo ? this.copied : null;
+  }
+
+  private remember({ link }: Pendant, { reason, seenTo, missing }: SyncResult): void {
+    if (reason === "dropped") return;
+    // One cut short says less than the whole one before it on the same connection.
+    if (this.copied?.link === link && !this.copied.missing && this.copied.seenTo >= seenTo) return;
+    this.copied = { link, seenTo, missing };
+  }
+
+  /**
+   * Delete the audio on the pendant. It returns only once the pendant has said that it is gone, and throws
+   * otherwise, in words for the person. With `copyFirst` nothing goes that is not on this phone: what a
+   * sync brought over is deleted, then the little recorded since is copied and deleted too.
+   */
+  async erase(copyFirst: boolean): Promise<void> {
+    if (this.status.erasing) throw new PendantError("The pendant is already being erased.");
+    const before = this.running;
+    this.halt = true;
+    this.set({ erasing: true });
+    const work = (async () => {
+      try {
+        await before?.catch(() => {});
+        this.halt = false;
+        await this.wipe(copyFirst);
+      } finally {
+        this.halt = false;
+        this.set({ erasing: false });
+      }
+    })();
+    this.run(work.catch(() => {})); // a sync asked for meanwhile waits for this
+    return work;
+  }
+
+  private async wipe(copyFirst: boolean): Promise<void> {
+    const wait = { settleMs: this.options.settleMs, ...this.options.sync };
+    await this.applying;
+    const found = await this.options.radio.find(this.options.scanMs ?? 8000);
+    if (!found) {
+      this.set({ connected: false, pendant: "away" });
+      throw new PendantError("The pendant is out of reach, so nothing was erased.");
+    }
+    const { connection, pendant } = await this.connect(found);
+    pendant.onRecording = (recording) => { if (recording && !this.applying) this.startedAgain(); };
+    this.current = pendant;
+    this.set({ connected: true, tried: true });
+    const confirmed = (state: StorageState | null) => {
+      if (!state) throw new PendantError("The pendant did not confirm, so it may not be erased. Try again.");
+      return state;
+    };
+    try {
+      let state = await pendant.status(wait.statusTimeoutMs);
+      if (copyFirst) {
+        const had = this.had(state, pendant);
+        if (had && !had.missing && had.seenTo >= state.oldestFlashPage) state = confirmed(await pendant.erase(had.seenTo, wait));
+        if (storedPages(state)) {
+          const result = await pendant.sync({
+            ...this.options.sync, stopped: this.options.stopped,
+            keep: (pages) => this.keep(pages), canFree: async (pages) => pages.map(() => true),
+          });
+          this.remember(pendant, result);
+          if (result.reason !== "caught_up" || result.missing) {
+            this.set(this.tally(result.state, pendant));
+            throw new PendantError("Not everything could be copied, so some audio is still on the pendant. Try again.");
+          }
+          if (result.ackedUpTo !== null) state = confirmed(await pendant.gone(result.ackedUpTo, wait));
+        }
+        this.set({ lastSyncMs: this.now() });
+      } else if (storedPages(state)) {
+        const upTo = state.newestFlashPage - 1;
+        state = confirmed(await pendant.erase(upTo, wait));
+        this.copied = { link: pendant.link, seenTo: upTo, missing: 0 }; // nothing up to there is left to copy
+      }
+      this.set({ ...this.tally(state, pendant), pendant: "idle", problem: null, left: 0 });
+      this.reading = { battery: this.status.battery, pages: pageCount(state), freePages: state.freeCapturePages, totalPages: state.totalCapturePages };
+    } catch (err) {
+      if (pendant.connected()) throw err;
+      throw new PendantError("The pendant disconnected before it confirmed, so it may not be erased.");
+    } finally {
+      await this.leave(connection, pendant, pendant.connected());
+    }
+  }
+
   private apply(pendant: Pendant): Promise<void> {
     const { on, sinceMs } = this.control.wish!;
     this.setControl({ wish: null });
@@ -319,11 +436,11 @@ export class Engine {
       this.set({ pendant: "error", tried: true, connected: this.current?.connected() ?? false,
         problem: err instanceof Error ? err.message : String(err) });
     }
-    if (!this.options.computer || this.options.stopped?.()) return;
+    if (!this.options.computer || this.stopped()) return;
     try {
       this.computerFailedAt = -Infinity; // the end of a pass always tries the computer
       await this.passOn();
-      if (this.options.stopped?.()) return;
+      if (this.stopped()) return;
       if (this.sentSinceFinish || await this.options.queue.needsFinish?.()) {
         await this.options.computer.finish();
         await this.options.queue.finished?.();
@@ -358,16 +475,16 @@ export class Engine {
     // Someone held the pendant's button: it is recording, whatever was asked for here.
     pendant.onRecording = (recording) => { if (recording && !this.applying) this.startedAgain(); };
     this.current = pendant;
-    this.set({ connected: true, tried: true });
+    this.set({ connected: true, tried: true, ...(this.copied?.link === pendant.link ? {} : { uncopied: null }) });
     try {
       await this.catchUp(pendant);
       this.set({ battery: await connection.battery() });
       const result = await pendant.sync({
         ...this.options.sync,
-        stopped: this.options.stopped,
+        stopped: this.stopped,
         keep: (pages) => this.keep(pages),
         canFree: async (pages) => {
-          if (this.options.stopped?.()) return [];
+          if (this.stopped()) return [];
           if (this.options.freeWhen() === "phone") return pages.map(() => true);
           if (!this.options.computer) return pages.map(() => false);
           await this.passOn().catch((err) => this.computerDown(err));
@@ -378,12 +495,14 @@ export class Engine {
       });
       // Pages just freed are space again, though the pendant has not said so yet.
       const { state, ackedUpTo } = result;
+      this.remember(pendant, result);
       const freed = ackedUpTo === null ? 0 : Math.max(0, Math.min(pageCount(state), ackedUpTo - state.oldestFlashPage + 1));
       this.reading = {
         battery: this.status.battery, pages: pageCount(state) - freed,
         freePages: Math.min(state.totalCapturePages, state.freeCapturePages + freed), totalPages: state.totalCapturePages,
       };
       this.set({
+        ...this.tally({ ...state, oldestFlashPage: Math.max(state.oldestFlashPage, (ackedUpTo ?? -1) + 1) }, pendant),
         pendant: "idle", lastSyncMs: this.now(), ended: result.reason,
         left: result.reason === "caught_up" ? 0 : Math.max(0, pageCount(state) - result.pagesReceived),
         hoursFree: Math.round((this.reading.freePages * PAGE_SECONDS) / 360) / 10,
@@ -391,11 +510,15 @@ export class Engine {
       well = result.reason !== "dropped";
       if (result.reason === "caught_up" && this.control.skips.length) this.setControl({ skips: [] });
     } finally {
-      await this.applying; // a pause asked for mid-download still needs this connection
-      if (!well || !connection.rest) this.current = null; // about to be closed
-      await this.settle(connection, pendant, well);
-      this.set({ connected: this.current?.connected() ?? false, startedMs: null });
+      await this.leave(connection, pendant, well);
     }
+  }
+
+  private async leave(connection: Connection, pendant: Pendant, well: boolean): Promise<void> {
+    await this.applying; // a pause asked for mid-download still needs this connection
+    if (!well || !connection.rest) this.current = null; // about to be closed
+    await this.settle(connection, pendant, well);
+    this.set({ connected: this.current?.connected() ?? false, startedMs: null });
   }
 
   /** Leave the connection as it should be between syncs: held and listening, held, or closed. */
@@ -447,7 +570,7 @@ export class Engine {
     if (!this.options.computer || this.now() - this.computerFailedAt < RETRY_COMPUTER_MS) return;
     while (true) {
       const pages = await this.options.queue.pending(UPLOAD_BYTES);
-      if (this.options.stopped?.()) return;
+      if (this.stopped()) return;
       if (!pages.length) break;
       await this.options.computer.upload(pages);
       await this.options.queue.markUploaded(pages.map(pageId));

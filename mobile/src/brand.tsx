@@ -102,9 +102,9 @@ export function IconButton({ icon, label, onPress, color, fill, size = 20, acros
 }
 
 export function Button({ label, onPress, disabled, colours: c, icon, look = "green", busy }: {
-  label: string; onPress(): void; disabled?: boolean; colours: Colours; icon?: IconName; look?: "green" | "gold" | "quiet" | "bare"; busy?: boolean;
+  label: string; onPress(): void; disabled?: boolean; colours: Colours; icon?: IconName; look?: "green" | "gold" | "ink" | "quiet" | "bare"; busy?: boolean;
 }) {
-  const [fill, color] = look === "gold" ? [gold, forest] : look === "quiet" ? [c.wash, c.accent] : look === "bare" ? ["transparent", paper] : [green, paper];
+  const [fill, color] = look === "gold" ? [gold, forest] : look === "ink" ? [c.ink, c.bg] : look === "quiet" ? [c.wash, c.accent] : look === "bare" ? ["transparent", paper] : [green, paper];
   return <Pressable onPress={onPress} disabled={disabled || busy} accessibilityRole="button" accessibilityLabel={label}
     accessibilityState={{ disabled: !!disabled || !!busy, busy: !!busy }}
     style={({ pressed }) => [ui.row, ui.center, { minHeight: look === "bare" ? 48 : 54, paddingHorizontal: 18, paddingVertical: 8, borderRadius: 27,
