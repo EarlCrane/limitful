@@ -3,7 +3,9 @@
 appId: ai.limitful.app
 ---
 - launchApp
-- runFlow: opened.yaml
+- extendedWaitUntil:
+    visible: "Connect my pendant"
+    timeout: 60000
 - tapOn: "Connect my pendant"
 - extendedWaitUntil:
     visible: "Go on without it for now"
