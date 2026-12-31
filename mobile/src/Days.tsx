@@ -1,8 +1,8 @@
 /** The calendar, over the Lifelog: which days have something on them, and how much. */
 
 import Feather from "@expo/vector-icons/Feather";
-import { useMemo, useState } from "react";
-import { FlatList, Modal, Pressable, Text, View } from "react-native";
+import { useMemo, useRef, useState } from "react";
+import { Animated, FlatList, Modal, PanResponder, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, type Colours, gold, green, IconButton, paper, ui } from "./brand";
 import { dayName, displayDay, monthGrid, span } from "./dates";
@@ -12,10 +12,14 @@ const month = (ms: number, by: number) => new Date(new Date(ms).getFullYear(), n
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) => new Date(2026, 1, 1 + i).toLocaleDateString([], { weekday: "short" }));
 export const conversations = (n: number) => `${n} conversation${n === 1 ? "" : "s"}`;
 
+const ios = Platform.OS === "ios";
+
 export function Days({ colours: c, days, current, today, choose, close, visible }: {
   colours: Colours; days: Day[]; current: number; today: number; visible: boolean; choose(day: number): void; close(): void;
 }) {
-  return <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+  // An iPhone has a sheet of its own, which can be swiped away. Android's is drawn and moved here.
+  return <Modal visible={visible} animationType="slide" onRequestClose={close} backdropColor={c.bg}
+    {...(ios ? { presentationStyle: "pageSheet", allowSwipeDismissal: true } : { transparent: true })}>
     <Sheet {...{ c, days, current, today, choose, close }} />
   </Modal>;
 }
@@ -29,13 +33,29 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
   const listed = days.filter((day) => day.day >= shown && day.day < next);
   const sameYear = new Date(shown).getFullYear() === new Date(today).getFullYear();
 
-  return <View style={{ flex: 1, paddingTop: insets.top + 6, backgroundColor: "#0c1511aa" }}>
-    <Pressable accessibilityLabel="Close the calendar" onPress={close} style={{ height: 24 }} />
-    <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: c.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28 }}>
+  const scrolled = useRef(0), latest = useRef(close);
+  latest.current = close;
+  const [down] = useState(() => new Animated.Value(0));
+  const [pan] = useState(() => {
+    const back = () => Animated.spring(down, { toValue: 0, bounciness: 0, useNativeDriver: true }).start();
+    return PanResponder.create({
+      // Pulling down moves the sheet only from the top of the list. Further down, it scrolls the list.
+      onMoveShouldSetPanResponderCapture: (_, { dx, dy }) => scrolled.current <= 0 && dy > 4 && dy > Math.abs(dx),
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, { dy }) => down.setValue(Math.max(0, dy)),
+      onPanResponderRelease: (_, { dy, vy }) => { if (dy > 120 || (dy > 0 && vy > 0.5)) latest.current(); else back(); },
+      onPanResponderTerminate: back,
+    });
+  });
+
+  return <View style={{ flex: 1, paddingTop: ios ? 0 : insets.top + 6, backgroundColor: ios ? c.bg : "#0c1511aa" }}>
+    {!ios && <Pressable accessibilityLabel="Close the calendar" onPress={close} style={{ height: 24 }} />}
+    <Animated.View accessibilityViewIsModal {...(ios ? {} : pan.panHandlers)}
+      style={{ flex: 1, backgroundColor: c.bg, borderTopLeftRadius: 28, borderTopRightRadius: 28, transform: [{ translateY: down }] }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={close} hitSlop={12} style={[ui.center, { paddingTop: 10, paddingBottom: 8 }]}>
         <View style={{ width: 40, height: 5, borderRadius: 3, backgroundColor: c.off }} />
       </Pressable>
-      <FlatList data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: 12 }]}
+      <FlatList onScroll={(event) => { scrolled.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={16} data={listed} keyExtractor={(day) => String(day.day)} contentContainerStyle={[ui.page, { paddingBottom: 12 }]}
         ListHeaderComponent={<View style={{ borderBottomWidth: 1, borderBottomColor: c.line, paddingBottom: 14 }}>
           <View style={[ui.between, { paddingHorizontal: 20, paddingVertical: 4, marginBottom: 12 }]}>
             <Text accessibilityRole="header" style={[ui.title, { fontSize: 32, color: c.ink, flexShrink: 1 }]}>
@@ -81,6 +101,6 @@ function Sheet({ c, days, current, today, choose, close }: { c: Colours; days: D
       <View style={[ui.page, { paddingHorizontal: 20, paddingTop: 8, paddingBottom: insets.bottom + 12 }]}>
         <Button look="quiet" label="Back to today" colours={c} onPress={() => choose(today)} />
       </View>
-    </View>
+    </Animated.View>
   </View>;
 }

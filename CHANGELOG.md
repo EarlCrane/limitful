@@ -7,6 +7,8 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-31
 
+- Swipe the phone app's calendar down to close it. The app needs rebuilding.
+  ([@andreibondarev])
 - **The phone app is redesigned around the pendant.** A bar above the tabs says
   Connected, with a green light, or turns gold and says Not connected, with a
   button to connect. It opens a page for the pendant with its battery, what is
