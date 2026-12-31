@@ -7,6 +7,8 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## 2026-12-31
 
+- Swipe the phone app's calendar down to close it. The app needs rebuilding.
+  ([@andreibondarev])
 - **The phone app works on its own; the web app is optional.** With your own
   Claude key it writes titles, summaries, day recaps and suggested reminders,
   and answers questions in Search, without a computer. Nothing is sent until
