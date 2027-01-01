@@ -125,12 +125,12 @@ export function useLibrary(saved: Saved, change: (next: Saved) => void, status: 
       await local!.library.settle(-item.id, "dismissed");
       redraw();
     },
-    /** Every conversation with these words in it on this phone. The desktop is searched separately. */
+    /** Every conversation with these words in it, from this phone's own recordings and the computer's text. */
     async search(query: string): Promise<Hit[]> {
       const words = keywords(query);
       if (!local || !words.length) return [];
       const hits: Hit[] = [];
-      for (const day of (await daysWith(local, null, words)).slice(0, 120)) hits.push(...find(await talksOn(local, null, day), words));
+      for (const day of (await daysWith(local, linked, words)).slice(0, 120)) hits.push(...find(await talksOn(local, linked, day), words));
       return hits.sort((a, b) => b.found - a.found || b.talk.start - a.talk.start).slice(0, 60);
     },
     /** Remember this moment. */
