@@ -711,21 +711,6 @@ uv run limitful tasks export --system jira --format csv --out tasks.csv
 `--format` is `json` (the outbox answer), `csv` or `ics` (iCalendar to-dos).
 Exporting marks nothing as sent.
 
-**Webhook (optional).** In Settings, Integrations, give an address, a secret of
-at least 16 characters, and choose "a reminder is kept" or "a starred moment
-becomes a reminder". Both send the task's words and the lines around it to that
-address, and nowhere else: redirects are not followed and no proxy is used.
-Nothing from before you turned it on is sent. Each POST carries
-`{"event", "event_id", "idempotency_key", "created_ms", "task"}` and the headers
-`X-Limitful-Timestamp` and `X-Limitful-Signature`, which is `sha256=` followed
-by the HMAC-SHA256, with your secret, of the timestamp, a full stop and the body
-exactly as sent. Failed sends are retried, waiting longer each time, and given
-up after twelve tries. With both events on, a starred moment is sent twice,
-once as each, with the same `idempotency_key`: dedupe on that, as for the
-outbox. Sending happens only while `limitful serve` or
-`limitful watch` is running. It can be set up only on the computer itself, not
-from a phone.
-
 A possible next step, not built: reading a task's status back through its link,
 to mark the reminder done.
 

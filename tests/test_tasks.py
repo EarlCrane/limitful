@@ -1,26 +1,19 @@
-"""Reminders as tasks for another system: making them, the outbox, the export and the webhook."""
+"""Reminders as tasks for another system: making them, the outbox, the export and upgrades."""
 
 import csv
-import hashlib
-import hmac
 import io
 import json
 import sqlite3
-import threading
-import urllib.error
 from datetime import datetime
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from limitful import config, tasks, webhook
+from limitful import tasks
 from limitful.cli import main
 from limitful.forget import forget
 from limitful.store import Store
 
 T0 = int(datetime(2026, 11, 13, 9, 0, 0).timestamp() * 1000)
-SECRET = "a-long-enough-secret"
-HOOK = "https://hooks.invalid/limitful"
 
 
 @pytest.fixture
@@ -178,10 +171,8 @@ def test_forgetting_a_stretch_takes_its_starred_task_with_it(store):
     store.add_star_reminders()
     (rid,) = store.db.execute("SELECT id FROM reminders").fetchone()
     store.link_reminder(rid, "jira", "A-1")
-    store.db.execute("INSERT INTO webhook_queue (event, key, reminder_id, created_ms) VALUES ('star.created', 'k', ?, 0)",
-                     (rid,))
     forget(store, T0, T0 + 30_000)
-    for table in ("reminders", "reminder_links", "webhook_queue"):
+    for table in ("reminders", "reminder_links"):
         assert store.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 
@@ -224,51 +215,6 @@ def test_the_export_in_each_format_has_the_same_keys_every_time(store, tmp_path,
     assert "=HYPERLINK(1)\\, buy\\; paint\\\\" in ics.replace("\r\n ", "")
 
 
-def hook(store, *events):
-    webhook.save(store, HOOK, SECRET, list(events))
-
-
-def test_the_webhook_is_off_until_set_and_signs_what_it_sends(store):
-    store.add_reminder("Before")
-    calls = []
-    assert webhook.deliver(store, lambda *a: calls.append(a)) == 0 and calls == []
-    hook(store, "reminder.accepted")
-    rid = store.add_reminder("After")
-    assert webhook.deliver(store, lambda *a: calls.append(a), now_ms=5_000_000_000_000) == 1
-    ((url, body, headers),) = calls  # nothing from before it was turned on
-    sent = json.loads(body)
-    assert url == HOOK and sent["idempotency_key"] == sent["task"]["idempotency_key"] == f"limitful:reminder:{rid}"
-    stamp = headers["X-Limitful-Timestamp"]
-    assert headers["X-Limitful-Signature"] == "sha256=" + hmac.new(
-        SECRET.encode(), stamp.encode() + b"." + body, hashlib.sha256).hexdigest()
-    assert webhook.deliver(store, lambda *a: calls.append(a), now_ms=6_000_000_000_000) == 0  # once
-    assert SECRET not in json.dumps(webhook.status(store))
-
-
-def test_a_star_tells_the_webhook_once(store):
-    hook(store, "star.created")
-    say(store, 10, "buy paint")
-    press(store, 10, seen=9_000_000_000_000)
-    press(store, 40)  # from before the webhook was on
-    store.add_star_reminders()
-    calls = []
-    webhook.deliver(store, lambda *a: calls.append(a), now_ms=9_100_000_000_000)
-    assert [json.loads(c[1])["event"] for c in calls] == ["star.created"]
-
-
-def test_both_events_for_one_star_carry_the_same_key_and_person(store):
-    hook(store, "reminder.accepted", "star.created")
-    say(store, 10, "Karen wants the paint", 1)
-    press(store, 10, seen=9_000_000_000_000)
-    store.add_star_reminders()
-    calls = []
-    webhook.deliver(store, lambda *a: calls.append(a), now_ms=9_100_000_000_000)
-    sent = [json.loads(c[1]) for c in calls]
-    assert sorted(s["event"] for s in sent) == ["reminder.accepted", "star.created"]
-    assert {s["idempotency_key"] for s in sent} == {"limitful:reminder:1"}
-    assert len({s["event_id"] for s in sent}) == 2 and sent[0]["task"]["person"] == "Karen"
-
-
 def test_two_marks_over_the_same_words_make_one_task(store):
     say(store, 10, "buy paint")
     press(store, 9)
@@ -280,57 +226,50 @@ def test_two_marks_over_the_same_words_make_one_task(store):
     assert store.add_star_reminders() == 0 and keys(store) == []
 
 
-def test_a_failed_send_is_tried_again_later_and_then_given_up(store):
-    hook(store, "reminder.accepted")
-    store.add_reminder("Task")
-
-    def down(*_a):
-        raise OSError("connection refused")
-
-    now = 5_000_000_000_000
-    assert webhook.deliver(store, down, now_ms=now) == 0
-    assert webhook.deliver(store, down, now_ms=now + 29_000) == 0
-    assert store.db.execute("SELECT attempts, next_try_ms FROM webhook_queue").fetchone() == (1, now + 30_000)
-    webhook.deliver(store, down, now_ms=now + 30_000)
-    assert store.db.execute("SELECT next_try_ms FROM webhook_queue").fetchone()[0] == now + 90_000
-    for n in range(20):
-        webhook.deliver(store, down, now_ms=now + (n + 1) * 10**8)
-    assert webhook.status(store)["failed"] == 1 and "refused" in webhook.status(store)["error"]
-
-
-def test_only_the_typed_address_is_called(store):
-    asked = []
-
-    class Redirects(BaseHTTPRequestHandler):
-        def do_POST(self):
-            asked.append(self.path)
-            self.send_response(302)
-            self.send_header("Location", "/elsewhere")
-            self.end_headers()
-
-        do_GET = do_POST
-
-        def log_message(self, *a):
-            pass
-
-    server = HTTPServer(("127.0.0.1", 0), Redirects)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        with pytest.raises(urllib.error.HTTPError):
-            webhook.post(f"http://127.0.0.1:{server.server_port}/hook", b"{}", {})
-    finally:
-        server.shutdown()
-        server.server_close()
-    assert asked == ["/hook"]
+# The schema the webhook added to a database, as it was created.
+WEBHOOK_SCHEMA = """
+CREATE TABLE webhook_queue (id INTEGER PRIMARY KEY, event TEXT NOT NULL, key TEXT NOT NULL, reminder_id INTEGER,
+    star_ts_ms INTEGER, created_ms INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+    next_try_ms INTEGER NOT NULL DEFAULT 0, sent_ms INTEGER, error TEXT, UNIQUE (event, key));
+INSERT INTO counters VALUES ('webhook_accepted', 1), ('webhook_star_since', 1);
+CREATE TRIGGER reminders_hook_new AFTER INSERT ON reminders
+WHEN NEW.status = 'accepted' AND (SELECT value FROM counters WHERE name = 'webhook_accepted') = 1
+BEGIN
+    INSERT OR IGNORE INTO webhook_queue (event, key, reminder_id, created_ms)
+    VALUES ('reminder.accepted', 'limitful:reminder:' || NEW.id, NEW.id, 0);
+END;
+CREATE TRIGGER reminders_hook_kept AFTER UPDATE OF status ON reminders
+WHEN NEW.status = 'accepted' AND OLD.status != 'accepted'
+     AND (SELECT value FROM counters WHERE name = 'webhook_accepted') = 1
+BEGIN
+    INSERT OR IGNORE INTO webhook_queue (event, key, reminder_id, created_ms)
+    VALUES ('reminder.accepted', 'limitful:reminder:' || NEW.id, NEW.id, 0);
+END;
+DROP TRIGGER reminders_gone;
+CREATE TRIGGER reminders_gone AFTER DELETE ON reminders
+BEGIN
+    DELETE FROM reminder_links WHERE reminder_id = OLD.id;
+    DELETE FROM webhook_queue WHERE reminder_id = OLD.id;
+END;
+"""
 
 
-def test_webhook_settings_are_checked_and_turning_it_off_drops_what_waited(store):
-    for url, secret, events in (("ftp://x.invalid", SECRET, ["star.created"]), (HOOK, "short", ["star.created"]),
-                                (HOOK, SECRET, []), (HOOK, SECRET, ["other"]),
-                                ("https://u:p@x.invalid", SECRET, ["star.created"])):
-        with pytest.raises(ValueError):
-            webhook.save(store, url, secret, events)
-    hook(store, "reminder.accepted")
-    store.add_reminder("Waiting")
-    webhook.save(store, "", None, [])
-    assert "webhook" not in config.load() and webhook.status(store)["waiting"] == 0
+def test_upgrading_drops_what_the_webhook_left_in_a_database(tmp_path):
+    old = Store(tmp_path)
+    old.db.executescript(WEBHOOK_SCHEMA)
+    first = old.add_reminder("Queued")
+    old.link_reminder(first, "jira", "A-1")
+    assert old.db.execute("SELECT COUNT(*) FROM webhook_queue").fetchone() == (1,)
+    old.close()
+
+    Store(tmp_path).close()
+    store = Store(tmp_path)  # upgrading twice is harmless
+    assert store.db.execute("SELECT name FROM sqlite_master WHERE sql LIKE '%webhook%'").fetchall() == []
+    assert [n for (n,) in store.db.execute("SELECT name FROM counters")] == ["task_seq"]
+    assert keys(store, "google-tasks") == [f"limitful:reminder:{first}"] and keys(store) == []
+    second = store.add_reminder("After", status="suggested")  # every trigger still runs
+    store.set_reminder_status(second, "accepted")
+    assert keys(store) == [f"limitful:reminder:{second}"]
+    store.db.execute("DELETE FROM reminders WHERE id = ?", (first,))
+    assert store.reminder_links() == {}
+    store.close()

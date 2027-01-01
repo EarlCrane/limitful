@@ -15,7 +15,6 @@ from pathlib import Path
 from bleak.exc import BleakError
 
 from . import __version__, config
-from . import webhook
 from .client import Pendant, PendantError, pair, scan
 from .protocol import PAGE_SECONDS
 from .turns import turn_options
@@ -953,7 +952,6 @@ async def _cmd_watch(args) -> int:
     if args.provider or config.provider():
         summarizer = _summarizer(args)
 
-    webhook.start(args.data_dir)  # does nothing until one is set up in Settings
     print(f"Watching for the pendant every {args.interval:.0f} s. Data: {args.data_dir}")
     print("Synced audio is " + ("kept on" if args.keep else "freed from") + " the pendant. "
           "Press Ctrl-C to stop.")
@@ -1012,7 +1010,6 @@ async def _cmd_serve(args) -> int:
     if args.sync_every:
         print(f"Syncing the pendant by itself every {int(args.sync_every)} seconds.")
     print("Press Ctrl-C to stop.")
-    webhook.start(args.data_dir)
     try:
         await asyncio.to_thread(server.serve_forever)
     finally:
