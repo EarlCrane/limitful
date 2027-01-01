@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lifelog, sign in</title>
+<title>Lifelog, link this browser</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="/icon-192.png">
@@ -33,11 +33,11 @@
 <main>
   <img src="/icon-192.png" alt="">
   <h1>Lifelog</h1>
-  <p>Enter the passcode you chose in Settings, under Phone, on the computer that runs Limitful.</p>
+  <p>On the computer that runs Limitful, open Phone, choose Link another device, and type the code it shows.</p>
   <form id="form">
-    <label for="passcode">Passcode</label>
-    <input id="passcode" type="password" autocomplete="current-password" required autofocus>
-    <button id="go">Sign in</button>
+    <label for="code">Code</label>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" required autofocus>
+    <button id="go">Link this browser</button>
     <p id="oops" role="alert"></p>
   </form>
 </main>
@@ -49,7 +49,7 @@
     oops.textContent = "";
     try {
       const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ passcode: document.getElementById("passcode").value }) });
+        body: JSON.stringify({ code: document.getElementById("code").value }) });
       if (res.ok) { location.reload(); return; }
       oops.textContent = await res.text();
     } catch { oops.textContent = "Could not reach the computer. Is Limitful still running?"; }

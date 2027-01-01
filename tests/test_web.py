@@ -399,109 +399,6 @@ def test_summarise_from_the_page(site, monkeypatch):
     assert "A new title" in titles and "Shopping and a call" in titles
 
 
-def test_pendant_status_and_light(site, monkeypatch):
-    from limitful import client, config
-
-    reads = {"n": 0}
-
-    async def read_state(timeout=8.0):
-        reads["n"] += 1
-        if reads["n"] == 2:
-            raise client.PendantError("the pendant is not in range")
-        return {"battery": 80, "pages": 100, "free_pages": 9000, "total_pages": 9100,
-                "minutes_waiting": 2.4, "hours_free": 3.6}
-
-    sent = []
-
-    async def set_brightness(percent, timeout=8.0):
-        sent.append(percent)
-
-    monkeypatch.setattr(client, "read_state", read_state)
-    monkeypatch.setattr(client, "set_brightness", set_brightness)
-
-    before = json.loads(site("/api/pendant")[2])
-    assert (before["checked"], before["brightness"]) == (None, None)  # reading the page touches no radio
-    assert reads["n"] == 0
-
-    got = json.loads(site("/api/pendant", JSON, b'{"action": "check"}')[2])
-    assert (got["battery"], got["minutes_waiting"], got["error"]) == (80, 2.4, None) and got["checked"]
-    failed = json.loads(site("/api/pendant", JSON, b'{"action": "check"}')[2])
-    assert failed["error"] == "the pendant is not in range" and "battery" not in failed
-
-    after = json.loads(site("/api/pendant", JSON, b'{"action": "brightness", "value": 35}')[2])
-    assert sent == [35] and after["brightness"] == 35 and config.load()["led_brightness"] == 35
-    for bad in (b'{"action": "brightness", "value": 101}', b'{"action": "brightness", "value": "bright"}',
-                b'{"action": "brightness"}', b'{"action": "explode"}', b'[]'):
-        assert site("/api/pendant", JSON, bad)[0] == 400
-    assert sent == [35]
-    assert site("/api/pendant", {"Content-Type": "text/plain"}, b'{"action": "check"}')[0] == 415
-    assert site("/api/pendant", dict(JSON, Host="evil.example"), b'{"action": "check"}')[0] == 403
-
-
-def test_sync_from_the_page_reports_when_the_pendant_is_away(site, monkeypatch):
-    import time
-
-    from limitful import client
-
-    async def nobody(timeout=12.0):
-        return None
-
-    monkeypatch.setattr(client, "find", nobody)
-    assert site("/api/pendant", JSON, b'{"action": "sync"}')[0] == 200
-    for _ in range(100):
-        job = json.loads(site("/api/status")[2])
-        if not job["running"]:
-            break
-        time.sleep(0.05)
-    assert job["error"].startswith("Sync stopped: didn't hear the pendant")
-
-
-def test_pause_pair_and_unpair_from_the_page(site, monkeypatch):
-    import time
-
-    from limitful import client
-
-    before = json.loads(site("/api/pendant")[2])
-    assert before["paused_since"] is None
-    paused = json.loads(site("/api/pendant", JSON, b'{"action": "pause"}')[2])
-    assert paused["paused_since"] and json.loads(site("/api/pendant")[2])["paused_since"] == paused["paused_since"]
-    assert json.loads(site("/api/pendant", JSON, b'{"action": "pause"}')[2])["paused_since"] == paused["paused_since"]
-    assert json.loads(site("/api/pendant", JSON, b'{"action": "resume"}')[2])["paused_since"] is None
-
-    calls = []
-
-    async def unpair(timeout=8.0):
-        calls.append("unpair")
-
-    async def pair(timeout=180.0, log=print):
-        calls.append(("pair", timeout))
-        return None if len(calls) == 2 else object()
-
-    monkeypatch.setattr(client, "unpair", unpair)
-    monkeypatch.setattr(client, "pair", pair)
-    assert site("/api/pendant", JSON, b'{"action": "unpair"}')[0] == 200 and calls == ["unpair"]
-
-    def finished():
-        for _ in range(100):
-            job = json.loads(site("/api/status")[2])
-            if not job["running"]:
-                return job
-            time.sleep(0.05)
-
-    assert site("/api/pendant", JSON, b'{"action": "pair"}')[0] == 200
-    assert finished()["error"].startswith("Pairing stopped: the pendant never accepted")
-    assert site("/api/pendant", JSON, b'{"action": "pair"}')[0] == 200
-    job = finished()
-    assert (job["error"], job["note"]) == (None, "Paired. The pendant accepted this computer.")
-
-    async def gone(timeout=8.0):
-        raise client.PendantError("the pendant is not in range")
-
-    monkeypatch.setattr(client, "unpair", gone)
-    status, _h, body = site("/api/pendant", JSON, b'{"action": "unpair"}')
-    assert status == 400 and b"Could not unpair: the pendant is not in range" in body
-
-
 def test_transcription_settings_keep_the_deepgram_key_private(site, monkeypatch):
     import os
     import stat
@@ -566,39 +463,27 @@ def test_an_impossible_date_is_a_bad_request_not_a_failure(site):
     assert status == 400 and b"cannot be answered" in body
 
 
-def test_forget_over_usb(site, monkeypatch):
+def test_a_plugged_in_pendant_can_be_freed_for_the_phone(site, monkeypatch):
     from limitful import usb
 
+    free = lambda: site("/api/phone", JSON, b'{"free_pendant": true}')  # noqa: E731
     monkeypatch.setattr(usb, "forget", lambda: True)
-    assert json.loads(site("/api/pendant", JSON, b'{"action": "forget"}')[2])["forgotten"] is True
+    assert json.loads(free()[2])["forgotten"] is True
 
     monkeypatch.setattr(usb, "forget", lambda: False)
-    status, _, body = site("/api/pendant", JSON, b'{"action": "forget"}')
+    status, _, body = free()
     assert status == 400 and b"No pendant is plugged in" in body
 
     def silent():
-        raise usb.UsbError("the pendant did not confirm that it has forgotten its old computer")
+        raise usb.UsbError("the pendant did not confirm that it has forgotten what it was paired with")
     monkeypatch.setattr(usb, "forget", silent)
-    status, _, body = site("/api/pendant", JSON, b'{"action": "forget"}')
+    status, _, body = free()
     assert status == 400 and b"did not confirm" in body
 
 
-def test_usb_readings_reach_the_page_and_correct_the_light(site, monkeypatch):
-    from limitful import config, usb
-
-    monkeypatch.setattr(usb, "read", lambda: None)
-    assert json.loads(site("/api/pendant", JSON, b'{"action": "usb"}')[2])["usb"] is None
-
-    monkeypatch.setattr(usb, "read", lambda: {"firmware": "1.1.20", "brightness": 40, "celsius": 31})
-    got = json.loads(site("/api/pendant", JSON, b'{"action": "usb"}')[2])
-    assert got["usb"]["firmware"] == "1.1.20" and got["brightness"] == 40
-    assert config.load()["led_brightness"] == 40
-
-    def broken():
-        raise usb.UsbError("could not open /dev/x: Resource busy")
-    monkeypatch.setattr(usb, "read", broken)
-    assert json.loads(site("/api/pendant", JSON, b'{"action": "usb"}')[2])["usb"] == {
-        "error": "could not open /dev/x: Resource busy"}
+def test_the_computer_offers_no_way_to_run_the_pendant(site):
+    for action in ("sync", "pair", "unpair", "pause", "resume", "check", "brightness", "usb", "forget"):
+        assert site("/api/pendant", JSON, json.dumps({"action": action, "value": 1}).encode())[0] == 400, action
 
 
 def test_day_recap_is_offered_written_and_served(site, tmp_path, monkeypatch):
@@ -668,27 +553,6 @@ def test_first_run_state_demo_load_and_remove(site, tmp_path, monkeypatch):
     db.close()
 
 
-def test_pendant_failures_come_with_plain_advice(site, monkeypatch):
-    from limitful import client
-    from limitful.web import pendant_advice
-
-    assert "Privacy & Security" in pendant_advice("Bluetooth is not authorized for an unknown reason. Check macOS privacy settings.")
-    assert "Switch it on" in pendant_advice("Bluetooth device is turned off")
-    assert "Bluetooth on your phone" in pendant_advice(
-        "Sync stopped: the pendant is not in range, is switched off, or is connected to another device")
-    assert "not been paired" in pendant_advice("the pendant refused the connection because this computer is not paired with it")
-    assert "USB power" in pendant_advice("heard the pendant, but the connection kept dropping")
-    assert "Bluetooth on your phone" in pendant_advice("Sync stopped: didn't hear the pendant")
-    assert pendant_advice("") is None and pendant_advice(None) is None and pendant_advice("disk full") is None
-
-    async def away(*args, **kwargs):
-        raise client.PendantError("the pendant is not in range, is switched off, or is connected to another device")
-    monkeypatch.setattr(client, "read_state", away)
-    checked = json.loads(site("/api/pendant", JSON, b'{"action": "check"}')[2])
-    assert "Bluetooth on your phone" in checked["advice"]
-    assert json.loads(site("/api/status")[2])["advice"] is None
-
-
 def test_speech_model_download_is_reported_while_it_loads(tmp_path, monkeypatch):
     import time as clock
 
@@ -713,34 +577,9 @@ def test_speech_model_download_is_reported_while_it_loads(tmp_path, monkeypatch)
 
     # Already on this computer: nothing is announced.
     monkeypatch.setattr(speech_model, "ready", lambda: True)
-    library.job.update(what="Syncing the pendant")
+    library.job.update(what="Summarising conversations")
     library._transcriber()
-    assert library.job["what"] == "Syncing the pendant"
-
-
-def test_pairing_clears_an_earlier_not_paired_failure(site, monkeypatch):
-    import time
-
-    from limitful import client
-
-    async def refused(timeout=8.0):
-        raise client.PendantError(client._NOT_PAIRED)
-
-    async def pair(timeout=180.0, log=print):
-        return object()
-
-    monkeypatch.setattr(client, "read_state", refused)
-    monkeypatch.setattr(client, "pair", pair)
-    assert "not paired" in json.loads(site("/api/pendant", JSON, b'{"action": "check"}')[2])["error"]
-    assert site("/api/pendant", JSON, b'{"action": "pair"}')[0] == 200
-    for _ in range(100):
-        job = json.loads(site("/api/status")[2])
-        if not job["running"]:
-            break
-        time.sleep(0.05)
-    assert job["note"].startswith("Paired")
-    after = json.loads(site("/api/pendant")[2])
-    assert (after["error"], after["checked"], after["advice"]) == (None, None, None)
+    assert library.job["what"] == "Summarising conversations"
 
 
 def test_days_carry_what_the_calendar_shows(site, tmp_path):
@@ -1129,3 +968,61 @@ def test_tasks_over_http(site):
     body = json.dumps({"url": "https://x.invalid/h", "secret": "0123456789abcdef", "events": ["star.created"]}).encode()
     reply = site("/api/webhook", JSON, body)
     assert reply[0] == 200 and b"0123456789abcdef" not in reply[2]
+def _quiet_library(tmp_path, monkeypatch):
+    """A library whose rounds have no Voice Memos or calendar to read."""
+    from limitful import config
+    from limitful.web import Library
+
+    library = Library(tmp_path)
+    library._voice_memos_step = lambda: None
+    library.refresh_calendar = lambda every_s=0: {}
+    monkeypatch.setattr(config, "transcriber", lambda: "local")
+    monkeypatch.setattr(config, "provider", lambda: None)
+    return library
+
+
+def _add_recording(tmp_path):
+    store = Store(tmp_path)
+    store.add_page(FlashPage(index=0, session=1, seq=0, data=flash_page(T0, [opus_frame(i) for i in range(50)])))
+    store.commit()
+    store.export_audio()
+    store.close()
+
+
+def test_a_round_transcribes_what_the_phone_left_waiting(tmp_path, monkeypatch):
+    library = _quiet_library(tmp_path, monkeypatch)
+    _add_recording(tmp_path)
+    library._transcriber = Words
+    library.round()
+    assert library.job["note"] == "Transcribed 1 recording: 2 lines of speech."
+    assert (library.job["running"], library.job["error"]) == (False, None)
+
+
+def test_a_round_that_finds_nothing_is_not_shown(tmp_path, monkeypatch):
+    library = _quiet_library(tmp_path, monkeypatch)
+    Store(tmp_path).close()
+    during = []
+    library._voice_memos_step = lambda: during.append((library.job["running"], library.status()["running"]))
+    library.round()
+    assert during == [(True, False)]  # it holds the job slot, and the page is not told
+    assert (library.job["note"], library.job["error"]) == (None, None)
+    library.job["running"] = True
+    library.round()
+    assert len(during) == 1  # something else is running: left for the next round
+
+
+def test_one_step_of_a_round_failing_does_not_stop_the_next(tmp_path, monkeypatch):
+    library = _quiet_library(tmp_path, monkeypatch)
+    _add_recording(tmp_path)
+
+    def broken():
+        raise RuntimeError("no such folder")
+    library._voice_memos_step = library.refresh_calendar = broken
+    library._transcriber = Words
+    library.round()
+    assert library.job["error"] == "Voice Memos stopped: no such folder"
+    store = Store(tmp_path)
+    try:
+        assert not store.pending_transcription()
+    finally:
+        store.close()

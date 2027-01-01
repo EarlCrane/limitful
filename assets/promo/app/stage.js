@@ -36,7 +36,7 @@ const texts = [
   { a: 50.9, z: 56.1, x: 130, y: 380, s: 92, c: GOLD, t: ["“The northern one.", "It’s our worst for fuel.”"], pace: .4 },
   { a: 56.7, z: 61.7, x: 900, y: 370, s: 128, c: INK, t: ["Search every", "word of it."], sub: "Offline, on the phone." , sc: INK },
   { a: 62.4, z: 69.6, x: 0, w: 1920, y: 64, s: 82, c: INK, t: ["Near your computer, it syncs."], mid: 1 },
-  { a: 70.2, z: 75.7, x: 0, w: 1920, y: 64, s: 82, c: INK, t: ["Recaps and notes, in the web client."], mid: 1 },
+  { a: 70.2, z: 75.7, x: 0, w: 1920, y: 64, s: 82, c: INK, t: ["Recaps and notes, in the web app."], mid: 1 },
   { a: 76.3, z: 84, x: 0, w: 1920, y: 64, s: 82, c: INK, t: ["Ask it anything."], mid: 1 },
   { a: 84.4, z: 89.7, x: 0, w: 1920, y: 64, s: 82, c: INK, t: ["Reminders, on both."], mid: 1 },
   { a: 90.4, z: 96.6, x: 0, w: 1920, y: 372, s: 118, c: PAPER, t: ["Your conversations,", "on your own devices."], sub: "Nothing leaves them unless you choose.", sc: GOLD, sa: 92.5, mid: 1 },

@@ -1,18 +1,26 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import type { SQLiteDatabase } from "expo-sqlite";
-import type { Line, Listed as Day, Star, Talk } from "./day";
+import type { Line, Listed as Day, Star } from "./day";
 import { pageId, SignedOut, Unreachable } from "./engine";
 import type { FlashPage } from "./pendant/protocol";
 import { fromBase64, toHex } from "./pendant/bytes";
-import { client } from "./server";
+import { askComputer, client } from "./server";
 
 type Batch = { after: number; pages: { index: number; session: number; data: string; hash: string }[] };
+/** A conversation as the computer has it. */
+export type Heard = {
+  id: number; title: string; start: number; end: number; summary: string[];
+  reminders?: { id: number; text: string; status: string }[];
+};
+export type Said = { start: number; end?: number; text: string; speaker?: { name: string } | null };
 export type Hit = Line & { day: string };
 export type Recap = { headline: string; points: string[];
   starred?: { time: string; line_id: number | null; gist: string; kind: string }[] };
-export type Snapshot = { talks: Talk[]; lines: Line[]; recap?: Recap | null; stars?: Star[] };
+export type Snapshot = { talks: Heard[]; lines: Said[]; recap?: Recap | null; stars?: Star[] };
 export const STARS_SHOWN = 200;
-export type Reminder = { id: number; text: string; status: string; from: string };
+export type Reminder = { id: number; text: string; status: string; from: string;
+  start?: number; line?: { start: number | null } | null };
+export type Answer = { answer: string; lines?: Record<string, Said> };
 export const archiveSchema = `
   CREATE TABLE IF NOT EXISTS archive (
     owner TEXT, day TEXT, signature TEXT, body TEXT, refreshed INTEGER, PRIMARY KEY(owner,day)
@@ -45,7 +53,7 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
   }
   async function download(day: string): Promise<Snapshot> {
     const [lines, talks, recap, stars] = await Promise.all([
-      request<Line[]>("/api/day/" + day), request<Talk[]>("/api/conversations/" + day),
+      request<Line[]>("/api/day/" + day), request<Heard[]>("/api/conversations/" + day),
       // A computer without recaps still has the day.
       request<{ recap: Recap | null }>("/api/recap/" + day).then(r => r.recap, () => null),
       // Nor has one without stars.
@@ -120,6 +128,24 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
       }
       return [...found].sort().reverse().map(day => ({ day, saved: saved.has(day) }));
     },
+    /** Every listed day, including ones whose transcripts have not been downloaded. */
+    async calendar() {
+      const days = await listing();
+      if (days) return days;
+      const rows = await db.getAllAsync<{ day: string; signature: string }>(
+        "SELECT day,signature FROM archive WHERE owner=? AND day!='' ORDER BY day DESC", owner);
+      return rows.map(({ day, signature }) => {
+        const { lines = 0, talks = 0 }: Partial<Day> = signature ? JSON.parse(signature) : {};
+        return { day, lines, talks };
+      });
+    },
+    /** The computer's one line on a day, if it has written one. */
+    async headline(day: string): Promise<string | null> {
+      const row = await db.getFirstAsync<{ signature: string }>("SELECT signature FROM archive WHERE owner=? AND day=?", owner, day);
+      return row?.signature ? (JSON.parse(row.signature) as Day).headline ?? null : null;
+    },
+    /** Reminder changes the computer has not been told about. */
+    unsent: async () => (await actions()).length,
     day: (day: string) => load<Snapshot>(day),
     /** Lines holding these words, newest first: from the computer, or out of reach from the saved days. */
     async search(q: string): Promise<{ hits: Hit[]; saved: boolean }> {
@@ -130,7 +156,8 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
           "SELECT day,body FROM archive WHERE owner=? AND day!='' AND instr(lower(body),lower(?))>0 ORDER BY day DESC", owner, q);
         const needle = q.toLowerCase();
         return { saved: true, hits: rows.flatMap(row => (JSON.parse(row.body) as Snapshot).lines
-          .filter(line => line.text.toLowerCase().includes(needle)).reverse().map(line => ({ ...line, day: row.day }))) };
+          .filter(line => line.text.toLowerCase().includes(needle)).reverse()
+          .map(line => ({ ...line, end: line.end ?? line.start, day: row.day }))) };
       }
     },
     /** Every starred moment, newest first: from the computer, or out of reach from the saved days. */
@@ -178,6 +205,8 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
       await request("/api/conversations/" + id, { title });
       await db.runAsync("UPDATE archive SET signature='' WHERE owner=? AND day=?", owner, day);
     },
-    ask: (question: string) => request<{ answer: string; lines: Record<string, Line> }>("/api/ask", { question }),
+    /** Whose chats the computer's numbers for them belong to. */
+    owner,
+    ask: (question: string, how?: Parameters<typeof askComputer>[3]): Promise<Answer & { chat: number | null }> => askComputer(address, token, question, how),
   };
 }

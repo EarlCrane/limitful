@@ -12,16 +12,19 @@ import zipfile
 import time
 from pathlib import Path
 
-from bleak.exc import BleakError
-
 from . import __version__, config
 from . import webhook
-from .client import Pendant, PendantError, pair, scan
-from .protocol import PAGE_SECONDS
 from .turns import turn_options
 from .store import Store, starred
 from .transcribe import DEFAULT_MODEL
-from .watch import watch
+
+
+class LimitfulError(Exception):
+    """Something the person can act on, said in words."""
+
+
+# Kept for callers of the fork's CLI helpers; desktop Bluetooth is no longer imported.
+PendantError = LimitfulError
 
 
 def default_data_dir() -> Path:
@@ -30,69 +33,6 @@ def default_data_dir() -> Path:
     legacy = Path.home() / "PendantSync"  # the folder used before the project was named
     current = Path.home() / "Limitful"
     return legacy if legacy.exists() and not current.exists() else current
-
-
-async def _resolve(address: str | None, timeout: float):
-    if address:
-        return address
-    pendants = await scan(timeout)
-    if not pendants:
-        raise PendantError(
-            "no pendant found. It only advertises when it is not connected to "
-            "another device, so turn off Bluetooth on your phone (or quit the "
-            "Limitless app) and try again."
-        )
-    if len(pendants) > 1:
-        print(f"{len(pendants)} pendants found; using the strongest signal.", file=sys.stderr)
-    return pendants[0][0]
-
-
-async def _cmd_scan(args) -> int:
-    pendants = await scan(args.timeout)
-    if not pendants:
-        print("No pendant found.")
-        return 1
-    for device, rssi in pendants:
-        print(f"{device.address}  {device.name or '(unnamed)'}  rssi {rssi} dBm")
-    return 0
-
-
-def _print_state(state) -> None:
-    print(f"stored pages:  {state.page_count} ({state.oldest_flash_page}..{state.newest_flash_page})")
-    print(f"free pages:    {state.free_capture_pages} of {state.total_capture_pages}")
-    print(f"session:       {state.current_storage_session}")
-
-
-async def _cmd_status(args) -> int:
-    device = await _resolve(args.address, args.timeout)
-    async with Pendant(device) as pendant:
-        state = await pendant.status()
-        battery = await pendant.battery()
-        if args.brightness is not None:
-            await pendant.set_led_brightness(args.brightness)
-    print(f"battery:       {battery}%" if battery is not None else "battery:       not reported")
-    _print_state(state)
-    hours = state.free_capture_pages * PAGE_SECONDS / 3600
-    print(f"room for:      about {hours:.0f} more hours of audio")
-    if args.brightness is not None:
-        config.update(led_brightness=max(0, min(100, args.brightness)))
-        print(f"light:         set to {max(0, min(100, args.brightness))}%")
-    return 0
-
-
-async def _cmd_pair(args) -> int:
-    print("Put the pendant in pairing mode now: press and release the button, then")
-    print("immediately press and hold until the purple light goes out. Blue means ready.")
-    print("This is a factory reset: it erases any audio still stored on the pendant.")
-    print("(To keep that audio, pair from the Lifelog instead: Settings, Pendant, Pair without erasing.)")
-    print(f"Accept the pairing request if your computer shows one. Waiting {args.timeout:.0f} s...")
-    state = await pair(args.timeout)
-    if state is None:
-        print("Gave up: the pendant never accepted this computer.")
-        return 1
-    print("Paired. The pendant accepted this computer.")
-    _print_state(state)
-    return 0
 
 
 async def _cmd_retime(args) -> int:
@@ -144,14 +84,14 @@ async def _cmd_score_speakers(args) -> int:
     try:
         service = make_transcriber("deepgram", language=args.language)
     except HostedError as err:
-        raise PendantError(str(err)) from None
+        raise LimitfulError(str(err)) from None
     Store(args.data_dir).close()  # make sure the database is up to date
     print(f"Sending up to {args.limit} imported conversation(s) to {service.name} and comparing its "
           "speakers with Limitless's.")
     try:
         rows = await asyncio.to_thread(score_service, args.data_dir, service, load_audio, args.limit)
     except HostedError as err:
-        raise PendantError(str(err)) from None
+        raise LimitfulError(str(err)) from None
     if not rows:
         print("No imported conversations fit the test (two to four speakers, 50 to 220 lines, with audio).")
         return 1
@@ -177,7 +117,7 @@ async def _cmd_index(args) -> int:
     try:
         if args.find:
             if not index.exists():
-                raise PendantError("there is no index yet: run `uv run limitful index` first")
+                raise LimitfulError("there is no index yet: run `uv run limitful index` first")
             start_of = dict(store.db.execute("SELECT id, start_ms FROM utterances"))
             hits = search.spread(index.search(search.make_embedder(), args.find, limit=200), start_of, 10)
             for uid, score in hits:
@@ -206,21 +146,19 @@ async def _cmd_index(args) -> int:
         store.close()
 
 
-async def _cmd_pause(args) -> int:
-    store = Store(args.data_dir)
+async def _cmd_free_pendant(args) -> int:
+    from . import usb
+
     try:
-        if args.command == "pause":
-            since = store.pause()
-            print(f"Paused since {datetime.fromtimestamp(since / 1000).strftime('%H:%M')}. The pendant keeps "
-                  "recording; audio from now until you resume is deleted when it syncs.")
-        elif store.paused_since() is None:
-            print("Not paused.")
-        else:
-            store.resume()
-            print("Resumed. Audio from now on is kept.")
-        return 0
-    finally:
-        store.close()
+        freed = await asyncio.to_thread(usb.forget)
+    except usb.UsbError as err:
+        raise LimitfulError(str(err)) from None
+    if not freed:
+        raise LimitfulError("no pendant is plugged in. Connect it with its USB cable, and use a cable "
+                            "that carries data, not only power.")
+    print("Done. The pendant has forgotten what it was paired with, and keeps its recordings.")
+    print("Open Limitful on your phone near it, and accept the pairing request.")
+    return 0
 
 
 async def _cmd_stars(args) -> int:
@@ -258,54 +196,11 @@ async def _cmd_stars(args) -> int:
     return 0
 
 
-async def _cmd_unpair(args) -> int:
-    from .client import unpair
-
-    await unpair(args.timeout)
-    print("Unpaired. The pendant has forgotten this computer and keeps its recordings.")
-    print("To use it here again, run `uv run limitful pair`.")
-    return 0
-
-
 def _print_segments(segments) -> None:
     total_s = sum(s.duration_ms for s in segments) / 1000
     print(f"Exported {len(segments)} audio file(s), {total_s / 60:.1f} min.")
     for seg in segments:
         print(f"  {seg.path}  ({seg.duration_ms / 1000:.0f} s)")
-
-
-async def _cmd_sync(args) -> int:
-    store = Store(args.data_dir)
-    try:
-        device = await _resolve(args.address, args.timeout)
-
-        def progress(transfer) -> None:
-            # Clear to the end of the line: the text can get shorter as the estimate settles.
-            print(f"\r  {transfer.describe()}\033[K", end="", file=sys.stderr, flush=True)
-
-        async with Pendant(device) as pendant:
-            result = await pendant.sync(store, ack=args.ack, on_transfer=progress)
-        if result.pages_received:
-            print(file=sys.stderr)
-
-        if result.reason == "empty":
-            print("Nothing stored on the pendant.")
-        else:
-            print(f"Received {result.pages_received} pages ({result.pages_new} new), "
-                  f"finished: {result.reason}.")
-            if result.pages_discarded:
-                print(f"Deleted {result.pages_discarded} page(s) recorded while paused.")
-            if result.acked_up_to is not None:
-                print(f"Pendant freed pages up to {result.acked_up_to}.")
-            elif not args.ack:
-                print("Pendant storage untouched (run with --ack to free synced pages).")
-        if not args.no_export:
-            _print_segments(store.export_audio())
-        if result.reason == "dropped":
-            print("The pendant disconnected partway; the rest will come in the next sync.")
-        return 0 if result.reason not in ("stalled", "dropped") else 2
-    finally:
-        store.close()
 
 
 async def _cmd_export(args) -> int:
@@ -326,7 +221,7 @@ def _export_day(text: str, flag: str, through: bool = False) -> int:
     try:
         day = datetime.strptime(text, "%Y-%m-%d")
     except ValueError:
-        raise PendantError(f"{flag} takes a date such as 2026-11-01") from None
+        raise LimitfulError(f"{flag} takes a date such as 2026-11-01") from None
     if through:
         day += timedelta(days=1)
     return int(day.timestamp() * 1000)
@@ -424,7 +319,7 @@ async def _cmd_speakers(args) -> int:
     store = Store(args.data_dir)
     try:
         if args.older and args.turns != "on":
-            raise PendantError("--older goes with --turns on")
+            raise LimitfulError("--older goes with --turns on")
         if args.turns:
             config.set_speaker_turns(args.turns == "on", args.older)
             print(f"Speaker turns are {args.turns}.")
@@ -434,7 +329,7 @@ async def _cmd_speakers(args) -> int:
             try:
                 store.rename_speaker(int(args.rename[0]), args.rename[1])
             except ValueError as err:
-                raise PendantError(str(err)) from None
+                raise LimitfulError(str(err)) from None
         elif args.reset:
             print(f"Regrouped {store.reset_speakers()} line(s).")
         elif args.unlink_imported:
@@ -467,7 +362,7 @@ def parse_when(text: str, now: datetime | None = None) -> int:
         except ValueError:
             continue
         return int(now.replace(hour=t.hour, minute=t.minute, second=t.second, microsecond=0).timestamp() * 1000)
-    raise PendantError(f'could not read the time "{text}"; use HH:MM or "YYYY-MM-DD HH:MM"')
+    raise LimitfulError(f'could not read the time "{text}"; use HH:MM or "YYYY-MM-DD HH:MM"')
 
 
 async def _cmd_enroll(args) -> int:
@@ -478,20 +373,20 @@ async def _cmd_enroll(args) -> int:
         if args.forget:
             match = [v for v in store.voiceprints() if v["name"].casefold() == args.name.casefold()]
             if not match:
-                raise PendantError(f'no voice called "{args.name}" is enrolled')
+                raise LimitfulError(f'no voice called "{args.name}" is enrolled')
             store.forget_voice(match[0]["id"])
             print(f"Forgot {match[0]['name']}'s voice; lines it labelled are unlabelled again.")
             return 0
         if not (args.start and args.end):
-            raise PendantError("give --from and --to: the stretch of pendant recording where only you speak")
+            raise LimitfulError("give --from and --to: the stretch of pendant recording where only you speak")
         start, end = parse_when(args.start), parse_when(args.end)
         if end <= start:
-            raise PendantError("--to must be after --from")
+            raise LimitfulError("--to must be after --from")
         embedder = TitanetEmbedder()
         try:
             pieces = store.enrol_voice(args.name, start, end, embedder, load_audio)
         except ValueError as err:
-            raise PendantError(str(err)) from None
+            raise LimitfulError(str(err)) from None
         print(f"Enrolled {args.name} from {pieces} piece(s) of speech.")
 
         def progress(done: int, total: int) -> None:
@@ -576,7 +471,7 @@ async def _cmd_demo(args) -> int:
     try:
         made = demo.build(args.data_dir)
     except ValueError as err:
-        raise PendantError(str(err)) from None
+        raise LimitfulError(str(err)) from None
     print(f"Wrote {made['conversations']} made-up conversations ({made['lines']} lines over "
           f"{made['days']} days) to {args.data_dir}.")
     print(f"Open them with: uv run limitful serve --data-dir {args.data_dir}")
@@ -612,12 +507,12 @@ async def _cmd_add(args) -> int:
     try:
         for file in args.files:
             if not file.is_file():
-                raise PendantError(f"no such file: {file}")
+                raise LimitfulError(f"no such file: {file}")
             try:
                 result = await asyncio.to_thread(
                     add_recording, store, file, file.name, int(file.stat().st_mtime * 1000))
             except NotAudio as err:
-                raise PendantError(f"{file}: {err}") from None
+                raise LimitfulError(f"{file}: {err}") from None
             if not result.new:
                 print(f"{file.name}: already added.")
                 continue
@@ -635,23 +530,23 @@ async def _cmd_voice_memos(args) -> int:
     from . import voicememos
 
     if not voicememos.supported():
-        raise PendantError("Voice Memos are only read on macOS")
+        raise LimitfulError("Voice Memos are only read on macOS")
     since = 0
     if args.since:
         try:
             since = int(datetime.strptime(args.since, "%Y-%m-%d").timestamp() * 1000)
         except ValueError:
-            raise PendantError("--since takes a date such as 2026-11-01") from None
+            raise LimitfulError("--since takes a date such as 2026-11-01") from None
     store = Store(args.data_dir)
     try:
         try:
             found = await asyncio.to_thread(voicememos.sync, store, since)
         except voicememos.NoAccess:
-            raise PendantError(
+            raise LimitfulError(
                 "macOS is not letting this program read your Voice Memos. In System Settings, Privacy & "
                 f"Security, Full Disk Access, add and switch on:\n  {voicememos.program()}") from None
         except voicememos.NoLibrary:
-            raise PendantError("no Voice Memos library was found on this Mac") from None
+            raise LimitfulError("no Voice Memos library was found on this Mac") from None
     finally:
         store.close()
     print(f"Added {found.added} Voice Memo(s)." + (f" {found.failed} could not be read." if found.failed else ""))
@@ -664,13 +559,13 @@ async def _cmd_import(args) -> int:
     from .importer import import_limitless
 
     if not args.file.is_file():
-        raise PendantError(f"no such file: {args.file}")
+        raise LimitfulError(f"no such file: {args.file}")
     store = Store(args.data_dir)
     try:
         try:
             result = await asyncio.to_thread(import_limitless, store, args.file)
         except zipfile.BadZipFile:
-            raise PendantError(f"{args.file} is not a zip file") from None
+            raise LimitfulError(f"{args.file} is not a zip file") from None
         print(f"Imported {result.conversations} conversation(s), {result.lines} line(s) "
               f"({result.lines_with_audio} with audio), {result.audio_files} recording(s) "
               f"({result.audio_hours:.1f} h) and {result.reminders} reminder(s).")
@@ -700,12 +595,12 @@ def _summarizer(args):
 
     provider = args.provider or config.provider()
     if not provider:
-        raise PendantError(_CHOOSE_PROVIDER)
+        raise LimitfulError(_CHOOSE_PROVIDER)
     try:
         model = args.llm_model or config.llm_model(provider)
         return make_summarizer(provider, model, config.api_key(), config.ollama_host())
     except ValueError as err:
-        raise PendantError(str(err)) from None
+        raise LimitfulError(str(err)) from None
 
 
 async def _cmd_mcp(args) -> int:
@@ -717,7 +612,7 @@ async def _cmd_mcp(args) -> int:
         print(mcp_server.describe(data_dir, [sys.executable, "-m", "limitful"], args.allow_changes))
         return 0
     if not (data_dir / "pendant.db").is_file():
-        raise PendantError(f"there is no Lifelog in {data_dir} yet")
+        raise LimitfulError(f"there is no Lifelog in {data_dir} yet")
     await mcp_server.build(data_dir, args.allow_changes).run_stdio_async()
     return 0
 
@@ -735,7 +630,7 @@ async def _cmd_notes(args) -> int:
             try:
                 start = datetime.strptime(day, "%Y-%m-%d")
             except ValueError:
-                raise PendantError(f"{day} is not a day; write it as YYYY-MM-DD") from None
+                raise LimitfulError(f"{day} is not a day; write it as YYYY-MM-DD") from None
             lo, hi = int(start.timestamp() * 1000), int((start + timedelta(days=1)).timestamp() * 1000)
 
             def progress(done: int, of: int, day: str = day) -> None:
@@ -745,7 +640,7 @@ async def _cmd_notes(args) -> int:
                 total += await asyncio.to_thread(store.write_notes, summarizer, lo, hi, args.redo, progress)
             except DigestError as err:
                 print(file=sys.stderr)
-                raise PendantError(f"{err}. Notes already written were kept.") from None
+                raise LimitfulError(f"{err}. Notes already written were kept.") from None
             print(file=sys.stderr)
         print(f"Wrote notes for {total} conversation(s) with {summarizer.name}.")
         return 0
@@ -771,7 +666,7 @@ async def _cmd_digest(args) -> int:
             done = await asyncio.to_thread(store.digest_pending, summarizer, progress)
         except DigestError as err:
             print(file=sys.stderr)
-            raise PendantError(f"{err}. Conversations already summarised were kept.") from None
+            raise LimitfulError(f"{err}. Conversations already summarised were kept.") from None
         print(file=sys.stderr)
         print(f"Summarised {done} conversation(s) with {summarizer.name}.")
         if args.days:
@@ -782,7 +677,7 @@ async def _cmd_digest(args) -> int:
                 await asyncio.to_thread(store.recap_pending, summarizer, True, day_progress)
             except DigestError as err:
                 print(file=sys.stderr)
-                raise PendantError(f"{err}. Recaps already written were kept.") from None
+                raise LimitfulError(f"{err}. Recaps already written were kept.") from None
             print(file=sys.stderr)
         written = len(set(store.db.execute(recaps)) - before)
         if written or args.days:
@@ -817,7 +712,7 @@ async def _cmd_ask(args) -> int:
 
     provider = args.provider or config.provider()
     if provider is None:
-        raise PendantError("ask needs a model: pass --provider claude or --provider ollama, "
+        raise LimitfulError("ask needs a model: pass --provider claude or --provider ollama, "
                            "or choose one in Settings.")
     Store(args.data_dir).close()  # make sure the database is up to date
     written = []
@@ -839,7 +734,7 @@ async def _cmd_ask(args) -> int:
             provider=provider, ollama_model=(args.llm_model if provider == "ollama" else None)
             or config.ollama_model(), ollama_host=config.ollama_host())
     except DigestError as err:
-        raise PendantError(str(err)) from None
+        raise LimitfulError(str(err)) from None
     print()
     return 0
 
@@ -867,7 +762,7 @@ async def _cmd_transcribe(args) -> int:
         try:
             transcriber = make_transcriber(engine, args.model, args.language, args.device)
         except HostedError as err:
-            raise PendantError(str(err)) from None
+            raise LimitfulError(str(err)) from None
 
         def progress(done: int, total: int) -> None:
             what = "conversations" if engine == "deepgram" else "files"
@@ -878,7 +773,7 @@ async def _cmd_transcribe(args) -> int:
             added, files = store.transcribe_pending(transcriber, progress)
         except HostedError as err:
             print(file=sys.stderr)
-            raise PendantError(f"{err}. Conversations already transcribed were kept.") from None
+            raise LimitfulError(f"{err}. Conversations already transcribed were kept.") from None
         print(file=sys.stderr)
         waiting = store.pending_transcription()  # a hosted service leaves the newest conversation
         audio_s = (sum(duration for _, _, duration in pending) - sum(duration for _, _, duration in waiting)) / 1000
@@ -913,7 +808,7 @@ async def _cmd_tasks(args) -> int:
         created = dict(store.db.execute("SELECT id, created_ms FROM reminders"))
         text = tasks.export(found, created, args.format)
     except ValueError as err:
-        raise PendantError(str(err)) from None
+        raise LimitfulError(str(err)) from None
     finally:
         store.close()
     if args.out:
@@ -921,49 +816,6 @@ async def _cmd_tasks(args) -> int:
         print(f"Wrote {len(found['items'])} task(s) to {args.out}.", file=sys.stderr)
     else:
         sys.stdout.buffer.write(text.encode())
-    return 0
-
-
-async def _cmd_watch(args) -> int:
-    store = Store(args.data_dir)
-    cached: list = []
-
-    def get_transcriber():
-        if not cached:
-            from .transcribe import make_transcriber
-
-            engine = config.transcriber()
-            if engine == "local":
-                print(f"Loading {args.model} (downloads on first use)...", flush=True)
-            elif engine == "external":
-                print("Transcribing on your Whisper server, with local Whisper if it cannot be reached.", flush=True)
-            cached.append(make_transcriber(engine, args.model, args.language, args.device))
-        return cached[0]
-
-    embedders: list = []
-
-    def get_embedder():
-        if not embedders:
-            from .speakers import TitanetEmbedder
-
-            embedders.append(TitanetEmbedder())
-        return embedders[0]
-
-    summarizer = None
-    if args.provider or config.provider():
-        summarizer = _summarizer(args)
-
-    webhook.start(args.data_dir)  # does nothing until one is set up in Settings
-    print(f"Watching for the pendant every {args.interval:.0f} s. Data: {args.data_dir}")
-    print("Synced audio is " + ("kept on" if args.keep else "freed from") + " the pendant. "
-          "Press Ctrl-C to stop.")
-    try:
-        await watch(store, interval=args.interval, ack=not args.keep,
-                    get_transcriber=None if args.no_transcribe else get_transcriber,
-                    get_embedder=get_embedder if args.speakers and not args.no_transcribe else None,
-                    summarizer=summarizer)
-    finally:
-        store.close()
     return 0
 
 
@@ -978,8 +830,8 @@ async def _cmd_autostart(args) -> int:
             with socket.socket() as probe:
                 free = probe.connect_ex(("127.0.0.1", args.port)) != 0
             autostart.enable(args.data_dir, args.port, start_now=free)
-            print(f"Limitful will start when you log in and sync the pendant every "
-                  f"{autostart.SYNC_EVERY_S // 60} minutes. Lifelog: http://localhost:{args.port}")
+            print("Limitful will start when you log in, so your phone always has it to sync to. "
+                  f"Web app: http://localhost:{args.port}")
             print("It is running now." if free else
                   f"Port {args.port} is in use (is `uv run limitful serve` open?), so it starts at your next login.")
         elif args.action == "off":
@@ -993,25 +845,25 @@ async def _cmd_autostart(args) -> int:
                 print("Starts at login: " + ("yes" if state["enabled"] else "no")
                       + (", and it is running now." if state["running"] else "."))
     except autostart.AutostartError as err:
-        raise PendantError(str(err)) from None
+        raise LimitfulError(str(err)) from None
     return 0
 
 
 async def _cmd_serve(args) -> int:
     from .web import make_server
 
+    if args.sync_every is not None:
+        print("--sync-every is retired; the phone now syncs the pendant.", file=sys.stderr)
     try:
-        server = make_server(args.data_dir, args.port, sync_every=args.sync_every,
-                             host=args.host, allow_names=args.allow_name)
+        server = make_server(args.data_dir, args.port, host=args.host, allow_names=args.allow_name)
     except OSError as err:
-        raise PendantError(f"could not use port {args.port}: {err.strerror or err}") from None
+        raise LimitfulError(f"could not use port {args.port}: {err.strerror or err}") from None
     print(f"Lifelog is at http://localhost:{server.server_port}  (data: {args.data_dir})")
     if args.host and args.host not in ("127.0.0.1", "localhost", "::1"):
         for name in [args.host, *args.allow_name]:
             print(f"  and at http://{name}:{server.server_port}")
-    if args.sync_every:
-        print(f"Syncing the pendant by itself every {int(args.sync_every)} seconds.")
-    print("Press Ctrl-C to stop.")
+    print("Leave this running so your phone can sync to it. Press Ctrl-C to stop.")
+    server.library.start_rounds()
     webhook.start(args.data_dir)
     try:
         await asyncio.to_thread(server.serve_forever)
@@ -1024,27 +876,15 @@ async def _cmd_serve(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="limitful",
-        description="Limitful: sync a Limitless Pendant over Bluetooth, transcribe it, and browse, search, summarise and ask about your days.",
+        description="The Limitful web app: what your phone records with a Limitless Pendant, transcribed, summarised and searchable on your computer.",
     )
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
-
-    def device_args(p) -> None:
-        p.add_argument("--address", help="pendant address from `scan` (default: auto-detect)")
-        p.add_argument("--timeout", type=float, default=8.0, help="scan time in seconds")
 
     def data_args(p) -> None:
         p.add_argument("--data-dir", type=Path, default=default_data_dir(),
                        help="where recordings are stored (default: $LIMITFUL_DATA, else ~/Limitful, "
                             "else an existing ~/PendantSync from before the rename)")
-
-    p = sub.add_parser("scan", help="list pendants advertising nearby")
-    p.add_argument("--timeout", type=float, default=8.0)
-    p.set_defaults(func=_cmd_scan)
-
-    p = sub.add_parser("pair", help="pair this computer with the pendant (first use)")
-    p.add_argument("--timeout", type=float, default=180.0, help="how long to wait, in seconds")
-    p.set_defaults(func=_cmd_pair)
 
     p = sub.add_parser("retime", help="fix the timing of imported lines against their audio")
     data_args(p)
@@ -1069,11 +909,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--remove", action="store_true", help="delete the index (transcripts are untouched)")
     p.set_defaults(func=_cmd_index)
 
-    for name, text in (("pause", "stop keeping audio: what the pendant records from now is deleted at sync"),
-                       ("resume", "keep audio again after a pause")):
-        p = sub.add_parser(name, help=text)
-        data_args(p)
-        p.set_defaults(func=_cmd_pause)
+    p = sub.add_parser("free-pendant", help="over USB: make the pendant forget what it is paired with, so your phone "
+                                            "can pair with it (keeps its recordings)")
+    p.set_defaults(func=_cmd_free_pendant)
 
     p = sub.add_parser("stars", help="list the moments marked with the pendant's button")
     data_args(p)
@@ -1090,24 +928,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--since", type=int, default=0, metavar="CURSOR", help="only what became a task after this cursor")
     p.add_argument("--out", metavar="FILE", help="write here instead of to the terminal")
     p.set_defaults(func=_cmd_tasks)
-
-    p = sub.add_parser("unpair", help="make the pendant forget this computer (keeps its recordings)")
-    p.add_argument("--timeout", type=float, default=8.0, help="scan time in seconds")
-    p.set_defaults(func=_cmd_unpair)
-
-    p = sub.add_parser("status", help="show the pendant's battery and storage; set its light")
-    device_args(p)
-    p.add_argument("--brightness", type=int, metavar="PERCENT",
-                   help="set the brightness of the pendant's light, 0 to 100")
-    p.set_defaults(func=_cmd_status)
-
-    p = sub.add_parser("sync", help="download stored audio from the pendant")
-    device_args(p)
-    data_args(p)
-    p.add_argument("--ack", action="store_true",
-                   help="free synced pages on the pendant (deletes its copy)")
-    p.add_argument("--no-export", action="store_true", help="skip writing audio files")
-    p.set_defaults(func=_cmd_sync)
 
     p = sub.add_parser("export",
                        help="write downloaded pages as Ogg Opus files, copies for another transcript system, "
@@ -1231,23 +1051,7 @@ def main(argv: list[str] | None = None) -> int:
     llm_args(p, "what answers")
     p.set_defaults(func=_cmd_ask)
 
-    p = sub.add_parser("watch", help="keep syncing and transcribing in the background")
-    data_args(p)
-    p.add_argument("--interval", type=float, default=120.0,
-                   help="seconds between sync attempts (default: 120)")
-    p.add_argument("--keep", action="store_true",
-                   help="do not free synced audio on the pendant")
-    p.add_argument("--no-transcribe", action="store_true", help="download audio only")
-    p.add_argument("--speakers", action="store_true",
-                   help="experimental: guess speakers by voice (unreliable on real recordings)")
-    llm_args(p)
-    p.add_argument("--model", default=DEFAULT_MODEL, help=f"Whisper model (default: {DEFAULT_MODEL})")
-    p.add_argument("--language", help="language code such as en (default: detect per file)")
-    p.add_argument("--device", default="auto",
-                   help="auto, cpu, cuda, or mps (experimental Apple GPU support)")
-    p.set_defaults(func=_cmd_watch)
-
-    p = sub.add_parser("serve", help="open the Lifelog: browse transcripts and play audio")
+    p = sub.add_parser("serve", help="run the web app, and let your linked phone sync to it")
     data_args(p)
     p.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 4747),
                    help="port to listen on (default: $PORT or 4747)")
@@ -1257,12 +1061,11 @@ def main(argv: list[str] | None = None) -> int:
                         "and change everything (default: this computer only)")
     p.add_argument("--allow-name", action="append", default=[], metavar="NAME",
                    help="a name that leads to --host, such as mymac.tailnet.ts.net (repeatable)")
-    p.add_argument("--sync-every", type=float, default=0, metavar="SECONDS",
-                   help="also sync the pendant by itself this often, freeing synced audio on it "
-                        "(default: 0, only when asked)")
+    # The previous macOS login item included this flag. Let it start until it is replaced.
+    p.add_argument("--sync-every", type=float, help=argparse.SUPPRESS)
     p.set_defaults(func=_cmd_serve)
 
-    p = sub.add_parser("autostart", help="start Limitful at login and keep the pendant synced (macOS)")
+    p = sub.add_parser("autostart", help="start the web app at login (macOS)")
     p.add_argument("action", choices=["on", "off", "status"])
     data_args(p)
     p.add_argument("--port", type=int, default=int(os.environ.get("PORT") or 4747),
@@ -1272,18 +1075,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return asyncio.run(args.func(args))
-    except PendantError as err:
+    except LimitfulError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130
-    except (BleakError, asyncio.TimeoutError, OSError) as err:
-        # Bluetooth switched off or not allowed, a port in use, a file that cannot be written.
-        from .web import pendant_advice
-
-        message = str(err) or type(err).__name__
-        advice = pendant_advice(message)
-        print(f"error: {message}" + (f"\n{advice}" if advice else ""), file=sys.stderr)
+    except OSError as err:  # a port in use, a file that cannot be written
+        print(f"error: {err}", file=sys.stderr)
         return 1
 
 

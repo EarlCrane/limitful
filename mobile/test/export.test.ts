@@ -31,7 +31,7 @@ test("a month exports as audio, a transcript per day and the reminders", async (
   const queue = await prepare(database());
   await queue.save([sample(1), sample(2), sample(9, time + 86_400_000)]);
   const [first] = await queue.library.inMonth(names(time).day.slice(0, 7));
-  await queue.library.transcribed(first, "Fresh bread");
+  await queue.library.transcribed(first, [{ start: 0, end: 30, text: "Fresh bread" }]);
   await queue.library.rename(first.id, "Bakery");
   await queue.library.add("Buy flour");
   const months = await queue.library.months();
@@ -61,22 +61,22 @@ test("sample recordings play, are never uploaded, and leave real ones alone when
   await queue.save([sample(1)]);
   await addDemo(queue);
   await addDemo(queue); // asked twice, still one set
-  const clips = await queue.library.clips("", 10);
+  const clips = await queue.library.withWords([""], 10);
   expect(clips).toHaveLength(4);
   expect(clips.filter((clip) => clip.title && clip.transcript && clip.duration > 10_000)).toHaveLength(3);
   expect(await queue.waiting()).toBe(1);
   await removeDemo(queue);
-  expect(await queue.library.clips("", 10)).toHaveLength(1);
+  expect(await queue.library.withWords([""], 10)).toHaveLength(1);
   expect(await queue.library.tasks()).toEqual([]);
 });
 
 test("transcription can pass over a recording", async () => {
   const { library, save } = await prepare(database());
   await save([sample(1), sample(5, time + 60_000)]);
-  const newest = await library.next();
-  const other = await library.next([newest!.id]);
+  const newest = await library.next([], Infinity);
+  const other = await library.next([newest!.id], Infinity);
   expect(other!.id).not.toBe(newest!.id);
-  expect(await library.next([newest!.id, other!.id])).toBeNull();
+  expect(await library.next([newest!.id, other!.id], Infinity)).toBeNull();
 });
 
 test("erasing everything leaves nothing, and the app then starts as if new", async () => {
@@ -93,7 +93,7 @@ test("erasing everything leaves nothing, and the app then starts as if new", asy
   expect(await again.library.months()).toEqual([]);
   expect(await again.library.tasks()).toEqual([]);
   await again.save([sample(1)]); // no memory of what was deleted before
-  expect(await again.library.clips("", 10)).toHaveLength(1);
+  expect(await again.library.withWords([""], 10)).toHaveLength(1);
 });
 
 test("sizes and months in words", () => {

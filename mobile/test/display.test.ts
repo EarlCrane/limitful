@@ -1,20 +1,23 @@
 import { expect, test } from "vitest";
 import { envelope } from "../src/audio";
-import { elapsed, week } from "../src/dates";
+import { dayKey, dayName, elapsed, fromKey, monthGrid, span } from "../src/dates";
 
-test("a calendar week crosses months and years at local midnight", () => {
-  const days = week(+new Date(2026, 0, 1, 13), +new Date(2026, 0, 15)).map(ms => new Date(ms));
-  expect(days.map(day => day.getDate())).toEqual([29, 30, 31, 1, 2, 3, 4]);
-  expect(days.every(day => day.getHours() === 0)).toBe(true);
-  expect(elapsed(68.4)).toBe("1:08");
+test("a month is laid out in weeks from Sunday", () => {
+  const grid = monthGrid(+new Date(2026, 11, 30, 13));
+  expect(grid).toHaveLength(5);
+  expect(grid.map((row) => row.map((ms) => ms && new Date(ms).getDate()))[0]).toEqual([null, null, 1, 2, 3, 4, 5]);
+  expect(grid[4][6]).toBeNull();
+  expect(monthGrid(+new Date(2026, 2, 9)).flat().every((ms) => ms === null || new Date(ms).getHours() === 0)).toBe(true);
 });
 
-test("the last seven days stay in place when browsing recent recordings", () => {
-  const now = +new Date(2026, 2, 9, 13);
-  const days = week(now, now);
-  expect(days.map(ms => new Date(ms).getDate())).toEqual([3, 4, 5, 6, 7, 8, 9]);
-  expect(days.every(ms => new Date(ms).getHours() === 0)).toBe(true);
-  expect(week(days[0], now)).toEqual(days);
+test("days and lengths in words", () => {
+  const now = +new Date(2027, 0, 1, 9);
+  expect(dayName(now, now)).toBe("Today");
+  expect(dayName(+new Date(2026, 11, 31, 23), now)).toBe("Yesterday");
+  expect(dayKey(now)).toBe("2027-01-01");
+  expect(fromKey("2027-01-01")).toBe(+new Date(2027, 0, 1));
+  expect([span(20_000), span(95 * 60_000), span(120 * 60_000)]).toEqual(["1 min", "1 h 35 min", "2 h"]);
+  expect([elapsed(68.4), elapsed(3725)]).toEqual(["1:08", "1:02:05"]);
 });
 
 test("waveform uses signed peaks across arbitrary packet boundaries and handles silence", () => {

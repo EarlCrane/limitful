@@ -1,14 +1,29 @@
 # Sets the app up without samples and leaves it running, for the background check in scripts/check_android.sh.
+# There is no pendant here, so it also sees what the app says when it finds none.
 appId: ai.limitful.app
 ---
 - launchApp
 - extendedWaitUntil:
-    visible: "Connect your pendant"
+    visible: "Connect my pendant"
     timeout: 60000
-- scrollUntilVisible:
-    element: "Keep audio on the pendant too"
-- tapOn: "Keep audio on the pendant too"
+- tapOn: "Connect my pendant"
 - extendedWaitUntil:
-    visible: "Your first recording"
+    visible: "Go on without it for now"
+    timeout: 60000
+- takeScreenshot: 08-no-pendant
+- tapOn: "Go on without it for now"
+- tapOn: "Phone only.*"
+- tapOn: "Next"
+# The speech model is a large download, so not here.
+- scrollUntilVisible:
+    element: "Not now.*"
+- takeScreenshot: 08-speech
+- tapOn: "Not now.*"
+- tapOn: "Start my Lifelog"
+- extendedWaitUntil:
+    visible: "Your first conversation.*"
     timeout: 30000
+- extendedWaitUntil:
+    visible: ".*Not connected.*"
+    timeout: 60000
 - takeScreenshot: 08-first-run

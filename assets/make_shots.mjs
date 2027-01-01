@@ -32,9 +32,14 @@ process.on("SIGINT", () => process.exit(1));
 // Claude is chosen in the scratch settings so Ask reads as it does in use; nothing is asked of it.
 const env = { ...process.env, LIMITFUL_CONFIG: join(work, "config.json") };
 delete env.LIMITFUL_LLM;
-writeFileSync(env.LIMITFUL_CONFIG, JSON.stringify({ provider: "claude" }));
+// A phone is linked, by a session nobody holds the key to.
+writeFileSync(env.LIMITFUL_CONFIG, JSON.stringify({ provider: "claude",
+  phone: { sessions: [{ hash: "0".repeat(64), at: Date.now() / 1000, kind: "phone" }] } }));
 const data = join(work, "data");
 if (spawnSync("uv", ["run", "limitful", "demo", "--data-dir", data], { cwd: repo, env, stdio: "ignore" }).status !== 0) throw new Error("limitful demo failed");
+const synced = Date.now() - 100000;
+writeFileSync(join(data, "phone.json"), JSON.stringify({ at: synced, through: synced,
+  reading: { battery: 81, minutes_waiting: 0, hours_free: 38.2, free_pages: 94820, total_pages: 95232, at: synced } }));
 children.push(spawn("uv", ["run", "limitful", "serve", "--data-dir", data, "--port", String(port)], { cwd: repo, env, stdio: "ignore" }));
 children.push(spawn(chrome, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio",
   `--remote-debugging-port=${chromePort}`, `--user-data-dir=${join(work, "chrome")}`, `--window-size=${WIDTH},${HEIGHT}`, "about:blank"], { stdio: "ignore" }));

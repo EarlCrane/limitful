@@ -109,10 +109,10 @@ CREATE TABLE IF NOT EXISTS sections (
     title           TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sections_conversation ON sections (conversation_id);
-CREATE TABLE IF NOT EXISTS pauses (
+CREATE TABLE IF NOT EXISTS pauses (  -- stretches that are not kept: see _not_wanted
     id       INTEGER PRIMARY KEY,
     start_ms INTEGER NOT NULL,
-    end_ms   INTEGER                   -- NULL while still paused
+    end_ms   INTEGER
 );
 CREATE TABLE IF NOT EXISTS chats (
     id         INTEGER PRIMARY KEY,
@@ -578,7 +578,11 @@ class Store:
                 added.add((table, column))
         self.db.commit()
         self._upgrade_reminders()
-        self.discarded_pages = 0  # pages dropped this session because they fell in a pause
+        self.discarded_pages = 0  # pages refused this session because that stretch was deleted
+        # An older version could be left paused, and nothing here can resume it any more.
+        if self.db.execute("SELECT 1 FROM pauses WHERE end_ms IS NULL").fetchone():
+            self.db.execute("UPDATE pauses SET end_ms = ? WHERE end_ms IS NULL", (int(time.time() * 1000),))
+            self.db.commit()
         if ("utterances", "speaker_group") in added:
             # Imported lines were grouped by their import before this column existed.
             self.db.execute("UPDATE utterances SET speaker_group = source WHERE source IS NOT NULL")
@@ -619,38 +623,35 @@ class Store:
     def close(self) -> None:
         self.db.close()
 
-    # --- pausing -------------------------------------------------------------------
-    # The pendant cannot be told to stop recording. A pause is kept here instead:
-    # audio from a paused period is thrown away when it arrives, never stored.
+    # --- stretches not to keep --------------------------------------------------------
+    # What was deleted on purpose stays deleted: the same audio, handed over again, is refused.
+    # (`pauses` is named for the pause this computer once had. Opening the store closes one left open.)
 
     def pause(self, now_ms: int | None = None) -> int:
-        """Start a pause (or return the start of the one already running)."""
-        since = self.paused_since()
-        if since is not None:
-            return since
+        """Legacy in-process API; phone recording controls do not use this."""
+        row = self.db.execute("SELECT start_ms FROM pauses WHERE end_ms IS NULL ORDER BY id LIMIT 1").fetchone()
+        if row:
+            return row[0]
         now_ms = int(time.time() * 1000) if now_ms is None else now_ms
         self.db.execute("INSERT INTO pauses (start_ms) VALUES (?)", (now_ms,))
         self.db.commit()
         return now_ms
 
     def resume(self, now_ms: int | None = None) -> None:
+        """Close a stretch opened by the legacy in-process API."""
         now_ms = int(time.time() * 1000) if now_ms is None else now_ms
         self.db.execute("UPDATE pauses SET end_ms = ? WHERE end_ms IS NULL", (now_ms,))
         self.db.commit()
 
-    def paused_since(self) -> int | None:
-        row = self.db.execute("SELECT start_ms FROM pauses WHERE end_ms IS NULL ORDER BY id LIMIT 1").fetchone()
-        return row[0] if row else None
-
-    def _was_paused(self, ms: int) -> bool:
+    def _not_wanted(self, ms: int) -> bool:
         return self.db.execute(
             "SELECT 1 FROM pauses WHERE start_ms <= ? AND (end_ms IS NULL OR end_ms >= ?) LIMIT 1",
             (ms, ms)).fetchone() is not None
 
     def add_page(self, page: FlashPage) -> bool:
         """Queue a page for the next commit. Returns False if already stored,
-        or if it was recorded during a pause and so is not kept."""
-        if page.timestamp_ms >= MIN_VALID_TIMESTAMP_MS and self._was_paused(page.timestamp_ms):
+        or if that stretch was deleted."""
+        if page.timestamp_ms >= MIN_VALID_TIMESTAMP_MS and self._not_wanted(page.timestamp_ms):
             self.discarded_pages += 1
             return False
         digest = hashlib.sha256(page.data).digest()
@@ -684,7 +685,7 @@ class Store:
         if mark.kind not in STAR_KINDS:
             return None
         ts = mark.ts_ms if mark.has_own_time else page_ms
-        if ts is None or self._was_paused(ts) or (page_ms is not None and self._was_paused(page_ms)):
+        if ts is None or self._not_wanted(ts) or (page_ms is not None and self._not_wanted(page_ms)):
             return None
         return ts
 
@@ -802,9 +803,9 @@ class Store:
             segments.append(Segment(path, seg["start_ms"], duration_ms))
 
         for (page_id, idx, _ts, _uptime, _received, raw), ts in zip(rows, times):
-            if _ts < MIN_VALID_TIMESTAMP_MS and self._was_paused(ts):
-                # Recorded before the pendant's clock was set, so the pause could only
-                # be checked now that its time is worked out. Not kept, like the rest.
+            if _ts < MIN_VALID_TIMESTAMP_MS and self._not_wanted(ts):
+                # Recorded before the pendant's clock was set, so this could only be
+                # checked now that its time is worked out. Not kept, like the rest.
                 finish()
                 self.db.execute("DELETE FROM stars WHERE page_hash = (SELECT hash FROM pages WHERE id = ?)",
                                 (page_id,))

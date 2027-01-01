@@ -2,6 +2,7 @@ package ai.limitful.background
 
 import android.content.Context
 import android.content.Intent
+import android.os.BatteryManager
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -54,6 +55,10 @@ class BackgroundSyncModule : Module() {
     }
 
     Function("release") { letGo() }
+
+    Function("charging") {
+      (context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).isCharging
+    }
 
     OnDestroy { letGo() }
   }

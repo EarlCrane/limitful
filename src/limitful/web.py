@@ -31,11 +31,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse, urlsplit
 
-import asyncio
-
 from . import __version__
 from . import ask as ask_mod
-from . import client as client_mod
 from . import config
 from . import digest as digest_mod
 from . import hosted as hosted_mod
@@ -64,10 +61,12 @@ _MEANING_LIMIT = 8  # moments offered as "close in meaning" under the exact matc
 _CONTEXT_MS = 60_000  # a neighbouring line this close counts as context for a search hit
 _MAX_UPLOAD = 50 * 1024**3
 _MAX_PAGES_UPLOAD = 8 << 20  # one batch of flash pages from the phone app
-_CALENDAR_EVERY_S = 30 * 60  # syncing by itself re-reads the calendar at most this often
+_CALENDAR_EVERY_S = 30 * 60  # the calendar is read again by itself at most this often
+_ROUND_EVERY_S = 120  # how often the background round looks for something to do
 # Imported lines can sit a second or two after their audio; start playback early.
 _IMPORT_LEAD_MS = 1500
 _STARS_DEFAULT, _STARS_MOST = 500, 2000  # how many starred moments one request returns
+_SENSIBLE_MS = 1_577_836_800_000  # 2020: earlier than this, the pendant's clock had not been set
 
 
 def _day_of(ms: int) -> str:
@@ -104,31 +103,6 @@ _SELECT = (
 )
 
 
-def pendant_advice(message: str | None) -> str | None:
-    """What to try, in plain words, for the ways reaching the pendant usually fails."""
-    text = (message or "").lower()
-    if not text:
-        return None
-    if "not authorized" in text or "privacy settings" in text:
-        return ("This program is not allowed to use Bluetooth. On a Mac, open System Settings, "
-                "Privacy & Security, Bluetooth, and switch on the app you started Limitful from "
-                "(Terminal, iTerm or similar), then quit and reopen that app.")
-    if "turned off" in text:
-        return "Bluetooth is off on this computer. Switch it on and try again."
-    if "unsupported" in text:
-        return "This computer has no Bluetooth that Limitful can use."
-    if "not paired" in text:
-        return "This computer has not been paired with the pendant yet, or the pendant was reset since."
-    if "connection kept dropping" in text or "dropping the connection" in text:
-        return ("On battery the pendant can be hard to keep connected; on USB power it connects easily. "
-                "The next sync tries again.")
-    if "not in range" in text or "is busy" in text or "didn't hear the pendant" in text:
-        return ("The pendant only answers when nothing else is connected to it. Turn off Bluetooth on "
-                "your phone (or quit the Limitless app), check the pendant is switched on and within a "
-                "few metres, and try again. Holding its button for two seconds switches it on or off.")
-    return None
-
-
 class Library:
     """Everything the Lifelog page can ask for: the stored days, and the jobs and settings it can change."""
 
@@ -137,72 +111,68 @@ class Library:
         self._link_speakers = link_speakers
         self._lock = threading.Lock()
         # What the server is busy with, shown in the Lifelog.
+        # `quiet` is set while a background round has found nothing to do yet: the page is not told.
         # `percent` is set while a step can say how far through it is; otherwise done of total, or neither.
-        # `detail`, when set, is a fuller line for done of total (the pendant download's rate and time left).
         self.job = {"running": False, "what": "", "done": 0, "total": 0, "error": None, "note": None,
-                    "percent": None, "detail": None}
-        # One Bluetooth conversation with the pendant at a time.
-        self._radio = threading.Lock()
-        self._radio_use: str | None = None  # what holds the pendant just now, shown in the Lifelog
-        self._pendant: dict = {"checked": None, "error": None}
-        self._seen: int | None = None  # when a check or a sync last reached the pendant
-        self._signal: dict | None = None  # the pendant's last heard Bluetooth signal: {"dbm", "at"}
-        self._last_found: bool | None = None  # what the last sync's listen found, to log only changes
+                    "percent": None, "quiet": False}
         self.port = 0
         # One more address to answer on besides 127.0.0.1, and the names it may be reached by.
         self.host: str | None = None
         self.allow_names: list[str] = []
-        # Syncing by itself: how often (0 is off), and how the last attempt went.
-        self.auto: dict = {"every": 0, "last": None, "found": None}
-        self._auto_thread: threading.Thread | None = None
         # The calendar: when it was last read (ms) and what went wrong, if anything.
         self._calendar: dict = {"checked": None, "error": None}
         self._google: dict = {"checked": None, "error": None}
         self._google_pending: tuple[str, str] | None = None  # a sign-in under way: (state, verifier)
-        # Phone access: the second listener while it is on, and why it could not start.
+        # The second listener, which linked devices reach, and why it could not start.
         self.handler = None
         self.phone_port: int | None = None  # None: one above the local port
         self._phone_server: ThreadingHTTPServer | None = None
+        self._phone_lock = threading.Lock()  # around the file of what the phone last said
         self._phone_error: str | None = None
 
     def phone(self) -> dict:
-        """Where phone access stands, for Settings."""
-        host, server = phone_mod.address(), self._phone_server
+        """The linked devices, and the code waiting to link another, for the Phone page."""
+        self.apply_phone()
+        host, server, code = phone_mod.address(), self._phone_server, phone_mod.waiting_code()
         secure = bool(server and isinstance(server.socket, ssl.SSLSocket))
         if secure:
             host = os.getenv("LIMITFUL_PHONE_HOST") or host
         scheme = "https" if secure else "http"
         address = f"{scheme}://{host}:{server.server_port}" if host and server else None
+        # Over Tailscale the same computer is in reach from anywhere, so that address goes first.
         far = phone_mod.tailscale_address() if server and not secure else None
         away = f"http://{far}:{server.server_port}" if far and far != host else None
+        addresses = [each for each in (away, address) if each]
         return {
-            "on": phone_mod.enabled(), "has_passcode": phone_mod.has_passcode(),
-            "signed_in": phone_mod.signed_in(), "min_passcode": phone_mod.MIN_PASSCODE,
-            "address": address, "secure": secure,
-            "qr": phone_mod.qr(address) if address else None,  # the address, for the phone's camera
-            # The same, over Tailscale, for when the phone is somewhere else.
-            "away": away, "away_qr": phone_mod.qr(away) if away else None,
+            "devices": phone_mod.devices(),
+            "code": code["code"] if code else None,
+            "code_until": int(code["until"] * 1000) if code else None,
+            "address": address, "away": away, "secure": secure,
+            # For the phone's camera: opens the app with the addresses and the code filled in.
+            "qr": phone_mod.qr(phone_mod.app_link(addresses, code["code"])) if code and addresses else None,
             "port": server.server_port if server else None,
             "error": self._phone_error,
         }
 
     def set_phone(self, body: dict) -> dict:
-        """{"passcode": ...} sets one, {"on": bool} opens or closes it, {"sign_out": true} ends every session."""
-        if "passcode" in body:
-            phone_mod.set_passcode(body["passcode"])
-        if "on" in body:
-            if not isinstance(body["on"], bool):
-                raise ValueError("on must be true or false")
-            phone_mod.set_enabled(body["on"])
-        if body.get("sign_out") is True:
-            phone_mod.sign_out_all()
-        self.apply_phone()
+        """{"link": true} makes a code for one device, {"link": false} withdraws it,
+        {"unlink": id} forgets a device and {"unlink": "all"} every one of them."""
+        if body.get("link") is True:
+            phone_mod.new_code()
+        elif body.get("link") is False:
+            phone_mod.cancel_code()
+        elif body.get("unlink") == "all":
+            phone_mod.unlink_all()
+        elif isinstance(body.get("unlink"), str):
+            phone_mod.unlink(body["unlink"])
+        else:
+            raise ValueError("unknown action")
         return self.phone()
 
     def apply_phone(self) -> None:
-        """Start or stop the listener other devices reach, to match the setting."""
+        """Open the listener while a device is linked or a code is waiting, and close it otherwise."""
         with self._lock:
-            wanted, server = phone_mod.enabled(), self._phone_server
+            wanted, server = phone_mod.reachable(), self._phone_server
             if wanted and server is None and self.handler is not None:
                 port = self.port + 1 if self.phone_port is None else self.phone_port
                 try:
@@ -302,7 +272,7 @@ class Library:
     def archived_pages(self, after: int) -> dict:
         """A bounded batch of previously exported pendant audio for a phone.
 
-        Leave a margin around paused or forgotten intervals. A silenced file
+        Leave a margin around deleted stretches. A silenced file
         may still have a partially overlapping raw page in the database.
         """
         if not 0 <= after < 2**53:
@@ -313,7 +283,7 @@ class Library:
                 "SELECT id, session, idx, hash, raw FROM pages WHERE id > ? AND exported = 1 "
                 "AND timestamp_ms >= 1577836800000 AND NOT EXISTS ("
                 " SELECT 1 FROM pauses WHERE start_ms <= pages.timestamp_ms + 3000 "
-                " AND (end_ms IS NULL OR end_ms >= pages.timestamp_ms - 3000)) "
+                " AND end_ms >= pages.timestamp_ms - 3000) "
                 "ORDER BY id LIMIT 128", (after,)).fetchall()
             return {"after": rows[-1][0] if rows else after,
                     "pages": [{"session": session, "index": idx, "hash": digest.hex(),
@@ -335,31 +305,49 @@ class Library:
             store.commit()
             return {"received": len(pages), "new": new, "discarded": store.discarded_pages}
         kept = self._with_store(keep)
-        self._phone_took_pendant()
         stamps = [page.timestamp_ms for page in pages]
+        self._heard_from_phone(through=max(stamps))
         when = lambda ms: f"{datetime.fromtimestamp(ms / 1000):%m-%d %H:%M:%S}"  # noqa: E731
         print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  from the phone: {kept['received']} pages, {kept['new']} new, "
-              f"{kept['discarded']} recorded while paused; recorded {when(min(stamps))} to {when(max(stamps))}", flush=True)
+              f"{kept['discarded']} deleted here before; recorded {when(min(stamps))} to {when(max(stamps))}", flush=True)
         return kept
 
-    # The pendant answers to one device. Once the phone app hands over pages it is the phone,
-    # so syncing by itself here stops reaching for it (and failing) until this computer
-    # gets through to the pendant again.
+    # What the phone last told this computer. The pendant is the phone's: this is all that is known of it here.
 
-    def _phone_mark(self) -> Path:
-        return self.data_dir / "pendant-on-phone"
+    def _phone_file(self) -> Path:
+        return self.data_dir / "phone.json"
 
-    def _phone_took_pendant(self) -> None:
+    def _heard_from_phone(self, through: int | None = None, reading: dict | None = None) -> None:
+        with self._phone_lock:
+            known = self._phone_said()
+            known["at"] = int(time.time() * 1000)
+            # A pendant whose clock was never set stamps its pages near 1970; those say nothing about how far along it is.
+            if through and _SENSIBLE_MS <= through <= known["at"] + 86_400_000:
+                known["through"] = max(through, known.get("through") or 0)
+            if reading:
+                known["reading"] = reading
+            fresh = self._phone_file().with_suffix(".tmp")
+            try:
+                fresh.write_text(json.dumps(known))
+                fresh.replace(self._phone_file())  # whole or not at all, for whoever is reading it
+            except OSError:
+                pass  # only what the Phone page shows; the recordings are safe in the database
+
+    def _phone_said(self) -> dict:
         try:
-            self._phone_mark().write_text(str(int(time.time() * 1000)))
-        except OSError:
-            pass  # only a courtesy; the sync here goes on trying
+            said = json.loads(self._phone_file().read_text())
+        except (OSError, ValueError):
+            return {}
+        return said if isinstance(said, dict) else {}
 
-    def _phone_reading_file(self) -> Path:
-        return self.data_dir / "pendant-reading.json"
+    def pendant(self) -> dict:
+        """When the phone last called, how far its recordings reach, and how it found the pendant."""
+        said = self._phone_said()
+        return {"at": said.get("at"), "through": said.get("through"), "reading": said.get("reading"),
+                "linked": any(d["kind"] == "phone" for d in phone_mod.devices())}
 
     def phone_reading(self, body: dict) -> dict:
-        """The phone app says how the pendant was when it last synced it: this computer cannot ask."""
+        """The phone app says how the pendant was when it last synced it."""
         from .protocol import PAGE_SECONDS
 
         def whole(name: str, most: int) -> int:
@@ -370,46 +358,11 @@ class Library:
 
         battery = None if body.get("battery") is None else whole("battery", 100)
         pages, free, total = whole("pages", 10**9), whole("free_pages", 10**9), whole("total_pages", 10**9)
-        reading = {
-            "battery": battery, "pages": pages, "free_pages": free, "total_pages": total,
-            "minutes_waiting": round(pages * PAGE_SECONDS / 60, 1),
-            "hours_free": round(free * PAGE_SECONDS / 3600, 1),
-            "at": int(time.time() * 1000),
-        }
-        self._phone_took_pendant()
-        try:
-            self._phone_reading_file().write_text(json.dumps(reading))
-        except OSError:
-            pass  # shown until the next one, if it cannot be kept
+        self._heard_from_phone(reading={
+            "battery": battery, "minutes_waiting": round(pages * PAGE_SECONDS / 60, 1),
+            "hours_free": round(free * PAGE_SECONDS / 3600, 1), "free_pages": free, "total_pages": total,
+            "at": int(time.time() * 1000)})
         return self.pendant()
-
-    def _phone_reading(self) -> dict | None:
-        try:
-            reading = json.loads(self._phone_reading_file().read_text())
-        except (OSError, ValueError):
-            return None
-        return reading if isinstance(reading, dict) else None
-
-    def _pendant_is_ours(self) -> None:
-        self._phone_mark().unlink(missing_ok=True)
-        self._phone_reading_file().unlink(missing_ok=True)
-        self._refused_mark().unlink(missing_ok=True)
-
-    # The same for a pendant that refuses this computer: it was unpaired, or paired elsewhere.
-    # Each further try by itself would only fail again, and can make the computer ask to pair.
-
-    def _refused_mark(self) -> Path:
-        return self.data_dir / "pendant-refused"
-
-    def pendant_refused(self) -> bool:
-        return self._refused_mark().exists()
-
-    def pendant_on_phone(self) -> int | None:
-        """When the phone app last handed over pages (ms), if it is the one syncing the pendant."""
-        try:
-            return int(self._phone_mark().read_text())
-        except (OSError, ValueError):
-            return None
 
     def finish_pages(self) -> dict:
         """The phone app has sent what it had: cut the audio into recordings and transcribe them."""
@@ -421,11 +374,11 @@ class Library:
             if not waiting and config.provider() and self._with_store(lambda store: store.days_to_recap()):
                 self.start_digest()
         except RuntimeError:
-            waiting = None  # a sync or a transcription is running; it picks these up, or the next one does
+            waiting = None  # something else is running; the next background round picks these up
         return {"recordings": recordings, "waiting": waiting}
 
     def start_transcribing(self) -> dict:
-        """Transcribe and summarise whatever is waiting, in the background. No pendant is needed."""
+        """Transcribe and summarise whatever is waiting, in the background."""
         waiting = self._with_store(lambda store: len(store.pending_transcription()))
         if not waiting:
             return {"waiting": 0}
@@ -439,7 +392,7 @@ class Library:
     def _transcribe_waiting(self, store) -> tuple[int, int]:
         """Transcribe what is waiting, then summarise if a model is chosen. Returns (recordings, lines)."""
         waiting = len(store.pending_transcription())
-        self.job.update(what="Transcribing", done=0, total=0, percent=None)
+        self.job.update(what="Transcribing", done=0, total=0, percent=None, quiet=False)
         transcriber = self._transcriber()
         self.job.update(done=0, total=waiting)
         try:
@@ -449,14 +402,14 @@ class Library:
                 on_audio=lambda ms, of: self.job.update(percent=min(99, ms * 100 // of)),
                 on_indexing=lambda done, total: self.job.update(
                     what="Adding the new lines to search", done=done, total=total, percent=None))
-            provider = config.provider()
-            if provider:
+            if lines and store.has_voiceprint():
+                from .speakers import load_audio
+
+                self.job.update(what="Labelling lines by voice", percent=None)
+                store.label_speakers(self._embedder(), load_audio, **turn_options())
+            if config.provider():
                 self.job.update(what="Summarising conversations", done=0, total=0, percent=None)
-                store.digest_pending(
-                    digest_mod.make_summarizer(
-                        provider, config.llm_model(provider),
-                        config.api_key(), config.ollama_host()),
-                    lambda done, total: self.job.update(done=done, total=total))
+                self._summarise(store)
         finally:
             self.job.update(percent=None)
         return waiting, lines
@@ -472,8 +425,7 @@ class Library:
                 except digest_mod.DigestError as err:
                     self.job["note"] = f"Transcribed, but summaries are waiting: {err}."
                 else:
-                    self.job["note"] = (f"Transcribed {waiting} recording{'' if waiting == 1 else 's'}: "
-                                        f"{lines} line{'' if lines == 1 else 's'} of speech.")
+                    self.job["note"] = self._transcribed(waiting, lines)
             finally:
                 store.close()
         except Exception as err:  # shown in the page; the audio is kept and can be tried again
@@ -541,7 +493,7 @@ class Library:
         try:
             try:
                 found = voicememos.sync(store, since, on_progress=lambda done, total: self.job.update(
-                    what="Bringing in Voice Memos", done=done, total=total))
+                    what="Bringing in Voice Memos", done=done, total=total, quiet=False))
             except (voicememos.NoAccess, voicememos.NoLibrary):
                 return None  # Settings says why; a sync should not fail over it
             if not found.added:
@@ -785,35 +737,10 @@ class Library:
             finished.set()
             self.job.update(what="Transcribing", done=0, total=0)
 
-    # --- the pendant -----------------------------------------------------------------
-
-    def pendant(self) -> dict:
-        """What was last learned about the pendant, without touching the radio."""
-        if self._seen is None:  # not reached since the app started: when the last audio came off it
-            self._seen = self._with_store(
-                lambda store: (store.db.execute("SELECT received_ms FROM pages ORDER BY id DESC LIMIT 1")
-                               .fetchone() or [None])[0])
-        return dict(self._pendant, seen=self._seen, sync_every=self.auto["every"], signal=self._signal,
-                    brightness=config.load().get("led_brightness"),
-                    advice=pendant_advice(self._pendant.get("error")),
-                    on_phone=self.pendant_on_phone(), phone_reading=self._phone_reading(),
-                    refused=self.pendant_refused(),
-                    paused_since=self._with_store(lambda store: store.paused_since()))
-
-    def read_usb(self) -> dict:
-        """Read the pendant over its USB cable, if it is plugged in. Read-only and quick."""
-        from . import usb
-
-        try:
-            wired = usb.read()
-        except usb.UsbError as err:
-            return dict(self.pendant(), usb={"error": str(err)})
-        if wired and "brightness" in wired:
-            config.update(led_brightness=wired["brightness"])  # the true value, not our last guess
-        return dict(self.pendant(), usb=wired)
+    # --- the pendant, over a cable ---------------------------------------------------
 
     def forget_over_usb(self) -> dict:
-        """Tell a plugged-in pendant to forget its old computers, so it can pair here unreset."""
+        """Tell a plugged-in pendant to forget what it was paired with, so a phone can pair with it unreset."""
         from . import usb
 
         try:
@@ -822,159 +749,101 @@ class Library:
                                  "USB cable, and use a cable that carries data, not only power.")
         except usb.UsbError as err:
             raise ValueError(f"Could not reach the pendant over USB: {err}") from None
-        self._pendant = {"checked": None, "error": None}
-        return dict(self.pendant(), forgotten=True)
+        return {"forgotten": True}
 
-    def set_paused(self, paused: bool) -> dict:
-        self._with_store(lambda store: store.pause() if paused else store.resume())
-        return self.pendant()
+    # --- what this computer does by itself ---------------------------------------------
 
-    def unpair_pendant(self) -> dict:
-        def unpair():
-            try:
-                asyncio.run(client_mod.unpair())
-            except (client_mod.PendantError, client_mod.BleakError, asyncio.TimeoutError, OSError) as err:
-                raise ValueError(f"Could not unpair: {err}") from None
-            self._pendant = {"checked": None, "error": None}
-            return self.pendant()
+    def start_rounds(self, every: float = _ROUND_EVERY_S) -> None:
+        """Look every so often for something to do, for as long as Limitful is running."""
+        def loop():
+            while True:
+                try:
+                    self.round()
+                except Exception as err:  # nothing here may end the loop
+                    print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  background round failed: {err!r}", flush=True)
+                time.sleep(every)
 
-        return self._with_radio(unpair, "Unpairing")
+        threading.Thread(target=loop, daemon=True).start()
 
-    def start_pairing(self) -> None:
-        """Wait, in the background, for the pendant to be put in pairing mode."""
-        with self._lock:
-            if self.job["running"]:
-                raise RuntimeError("Something is already running. Wait for it to finish.")
-            self.job.update(running=True, what="Waiting for the pendant in pairing mode",
-                            done=0, total=0, error=None, note=None)
-        threading.Thread(target=self._pair_job, daemon=True).start()
+    def round(self) -> None:
+        """Bring in Voice Memos, then finish whatever is not yet transcribed or summarised.
 
-    def _pair_job(self) -> None:
-        try:
-            if not self._radio.acquire(timeout=20):
-                raise RuntimeError("the pendant is busy")
-            self._radio_use = "Pairing"
-            try:
-                state = asyncio.run(client_mod.pair(timeout=180, log=lambda message: None))
-            finally:
-                self._radio_use = None
-                self._radio.release()
-            if state is None:
-                raise RuntimeError("the pendant never accepted this computer. Check it showed "
-                                   "a blue light, and that you accepted the connection request")
-            # A check made before pairing will have failed with "not paired"; that is over now.
-            self._pendant = {"checked": None, "error": None}
-            self._pendant_is_ours()
-            self.job["note"] = "Paired. The pendant accepted this computer."
-        except Exception as err:  # shown in the page
-            self.job["error"] = f"Pairing stopped: {err}"
-        finally:
-            self.job.update(running=False, what="")
-
-    def _with_radio(self, action, what: str):
-        if not self._radio.acquire(blocking=False):
-            raise RuntimeError("Already talking to the pendant. Try again in a moment.")
-        self._radio_use = what
-        try:
-            return action()
-        finally:
-            self._radio_use = None
-            self._radio.release()
-
-    def _note_signal(self) -> None:
-        """Remember how strongly the pendant was last heard; a weak signal is the usual reason it is missed."""
-        dbm = client_mod.last_listen.get("rssi")
-        if dbm is not None:
-            self._signal = {"dbm": dbm, "at": int(time.time() * 1000)}
-
-    def _log_listen(self, why: str, reached: bool) -> None:
-        """One log line per listen, to tell apart why a nearby pendant was not heard."""
-        heard = client_mod.last_listen
-        since = (f"{(time.time() * 1000 - self._seen) / 1000:.0f} s ago" if self._seen else "not yet")
-        pendant = f"heard at {heard.get('rssi')} dBm after {heard.get('seconds')} s" if heard.get("rssi") is not None \
-            else f"not heard in {heard.get('seconds')} s"
-        drops = f"; drops: {' | '.join(client_mod.last_drops)}" if client_mod.last_drops else ""
-        print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  listen ({why}): {heard.get('heard', '?')} Bluetooth devices heard; "
-              f"pendant {pendant}; {'reached' if reached else 'not reached'}; last reached before this {since}{drops}",
-              flush=True)
-        client_mod.last_drops.clear()
-
-    def check_pendant(self) -> dict:
-        def check():
-            client_mod.last_listen.clear()
-            client_mod.last_drops.clear()
-            try:
-                state = asyncio.run(client_mod.read_state())
-            except (client_mod.PendantError, client_mod.BleakError, asyncio.TimeoutError, OSError) as err:
-                self._pendant = {"checked": int(time.time() * 1000), "error": str(err) or type(err).__name__}
-                self._note_signal()
-                self._log_listen("check", False)
-            else:
-                self._pendant = dict(state, checked=int(time.time() * 1000), error=None)
-                self._pendant_is_ours()
-                self._note_signal()
-                self._log_listen("check", True)
-                self._seen = self._pendant["checked"]
-            return self.pendant()
-
-        return self._with_radio(check, "Checking the pendant")
-
-    def set_brightness(self, percent) -> dict:
-        if not isinstance(percent, int) or isinstance(percent, bool) or not 0 <= percent <= 100:
-            raise ValueError("Brightness is a whole number from 0 to 100.")
-
-        def apply():
-            try:
-                asyncio.run(client_mod.set_brightness(percent))
-            except (client_mod.PendantError, client_mod.BleakError, asyncio.TimeoutError, OSError) as err:
-                raise ValueError(f"Could not reach the pendant: {err}") from None
-            config.update(led_brightness=percent)
-            return self.pendant()
-
-        return self._with_radio(apply, "Setting the light")
-
-    def start_sync(self, quiet: bool = False, memos_only: bool = False) -> None:
-        """Pull new audio off the pendant, then transcribe and summarise it, in the background.
-
-        `quiet` is for syncing by itself: a pendant that is away is normal, not an error.
+        The phone starts the transcribing itself when it hands audio over. This is for what
+        that leaves: a conversation that had not ended yet, a model that was out of reach,
+        or a computer that was switched off halfway.
         """
+        self.apply_phone()  # closes the listener once an unused code has run out
+        with self._lock:
+            if self.job["running"]:
+                return
+            self.job.update(running=True, what="Checking for new recordings", done=0, total=0, quiet=True)
+        self._round_job()
+
+    def status(self) -> dict:
+        """What the server is busy with. A round that has found nothing to do is not worth showing."""
+        job = dict(self.job)
+        return dict(job, running=False, what="") if job["quiet"] else job
+
+    def start_voice_memos(self) -> None:
         with self._lock:
             if self.job["running"]:
                 raise RuntimeError("Something is already running. Wait for it to finish.")
-            self.job.update(running=True, what="Checking Voice Memos" if memos_only else "Syncing the pendant",
-                            done=0, total=0, error=None, note=None)
-        threading.Thread(target=self._sync_job, args=(quiet, memos_only), daemon=True).start()
+            self.job.update(running=True, what="Checking Voice Memos", done=0, total=0, error=None, note=None)
+        threading.Thread(target=self._round_job, args=(True,), daemon=True).start()
 
-    def set_auto_sync(self, every: float) -> None:
-        """Sync by itself every `every` seconds; 0 stops it."""
-        self.auto["every"] = max(0.0, float(every))
-        with self._lock:  # two requests at once must not start two loops
-            if self.auto["every"] and self._auto_thread is None:
-                self._auto_thread = threading.Thread(target=self._auto_loop, daemon=True)
-                self._auto_thread.start()
+    def _round_job(self, memos_only: bool = False) -> None:
+        """One step failing does not stop the next."""
+        from .store import Store
 
-    def _auto_loop(self) -> None:
-        waited = 0.0
-        while True:
-            time.sleep(1)
-            waited += 1
-            every = self.auto["every"]
-            if not every or waited < every:
-                continue
-            waited = 0.0
+        note = error = None
+        try:
             try:
-                self.start_sync(quiet=True)
-            except RuntimeError:
-                pass  # something else is running; try again next time
+                note = self._voice_memos_step()
+            except Exception as err:
+                error = f"Voice Memos stopped: {err}"
+            if memos_only:
+                note = note or "No new Voice Memos."
+                return
+            try:
+                self.refresh_calendar(every_s=_CALENDAR_EVERY_S)
+            except Exception:
+                pass  # Settings shows a calendar that cannot be read
+            store = Store(self.data_dir)
+            try:
+                # A hosted service is sent a conversation once it has ended, so it may have nothing to do yet.
+                local = config.transcriber() != "deepgram"
+                if store.pending_transcription() if local else store.pending_sessions():
+                    waiting, lines = self._transcribe_waiting(store)
+                    note = self._transcribed(waiting, lines)
+                elif config.provider():
+                    self._summarise(store)
+            except digest_mod.DigestError as err:
+                error = f"Summaries stopped: {err}"
+            except Exception as err:  # the audio is kept, and tried again next round
+                error = f"Transcribing stopped: {err}"
+            finally:
+                store.close()
+        finally:
+            self.job.update(running=False, what="", percent=None, quiet=False, error=error, note=None if error else note)
+
+    @staticmethod
+    def _transcribed(waiting: int, lines: int) -> str:
+        return (f"Transcribed {waiting} recording{'' if waiting == 1 else 's'}: "
+                f"{lines} line{'' if lines == 1 else 's'} of speech.")
+
+    def _summarise(self, store) -> None:
+        provider = config.provider()
+        store.digest_pending(
+            digest_mod.make_summarizer(provider, config.llm_model(provider), config.api_key(), config.ollama_host()),
+            lambda done, total: self.job.update(what="Summarising conversations", done=done, total=total, quiet=False))
 
     def autostart(self) -> dict:
         from . import autostart
 
-        return dict(autostart.status(), syncing_every=self.auto["every"], last=self.auto["last"],
-                    found=self.auto["found"])
+        return autostart.status()
 
     def set_autostart(self, enabled: bool) -> dict:
-        """Add or remove the login item. This running app starts or stops syncing by itself to match."""
+        """Add or remove the login item."""
         from . import autostart
 
         try:
@@ -982,9 +851,7 @@ class Library:
                 # Written now, started at the next login: this app already holds the port.
                 autostart.enable(self.data_dir, self.port or 4747, start_now=False,
                                  host=self.host, allow_names=self.allow_names)
-                self.set_auto_sync(autostart.SYNC_EVERY_S)
             else:
-                self.set_auto_sync(0)
                 # If the login item is what is running this app, removing it stops us:
                 # answer the page first.
                 threading.Timer(0.5, autostart.disable).start()
@@ -992,107 +859,6 @@ class Library:
         except autostart.AutostartError as err:
             raise ValueError(str(err)) from None
         return self.autostart()
-
-    def _sync_job(self, quiet: bool = False, memos_only: bool = False) -> None:
-        """The pendant first, then Voice Memos if they are turned on. One failing does not stop the other."""
-        try:
-            try:
-                # Syncing by itself leaves the pendant alone while the phone app has it.
-                if not memos_only and not (quiet and (self.pendant_on_phone() or self.pendant_refused())):
-                    self._pendant_sync(quiet)
-            except Exception as err:  # shown in the page, and kept in the log
-                if any(sign in str(err).lower() for sign in ("dropping the connection", "not paired")):
-                    try:
-                        self._refused_mark().touch()
-                    except OSError:
-                        pass
-                self.job["error"] = f"Sync stopped: {err}"
-                print(f"{datetime.now():%Y-%m-%d %H:%M:%S}  sync stopped: {err!r}", flush=True)
-                self.job["note"] = None
-            try:
-                memos = self._voice_memos_step()
-            except Exception as err:
-                if not self.job["error"]:
-                    self.job["error"] = f"Voice Memos stopped: {err}"
-            else:
-                self.job.update(percent=None)
-                if memos and not self.job["error"]:
-                    self.job["note"] = f"{self.job['note']} {memos}" if self.job["note"] else memos
-                elif memos_only and not memos:
-                    self.job["note"] = "No new Voice Memos."
-            if not memos_only:
-                try:
-                    self.refresh_calendar(every_s=_CALENDAR_EVERY_S)
-                except Exception:
-                    pass  # Settings shows a calendar that cannot be read; a sync does not fail over it
-        finally:
-            self.job.update(running=False, what="", detail=None)
-
-    def _pendant_sync(self, quiet: bool = False) -> None:
-        from . import watch as watch_mod
-        from .store import Store
-
-        try:
-            if not self._radio.acquire(timeout=20):
-                raise RuntimeError("the pendant is busy")
-            self._radio_use = "Syncing"
-            client_mod.last_drops.clear()
-            client_mod.last_listen.clear()
-            try:
-                provider = config.provider()
-                summarizer = (digest_mod.make_summarizer(
-                    provider, config.llm_model(provider),
-                    config.api_key(), config.ollama_host())
-                              if provider else None)
-                store = Store(self.data_dir)
-                try:
-                    result = asyncio.run(watch_mod.run_cycle(
-                        store, ack=True,
-                        get_transcriber=self._transcriber,
-                        # Voice labels are opt-in (docs/experiments.md): on once a voice is enrolled.
-                        get_embedder=self._embedder if store.has_voiceprint() else None,
-                        summarizer=summarizer,
-                        on_stage=lambda stage: self.job.update(what=stage, done=0, total=0, percent=None,
-                                                               detail=None),
-                        on_transfer=lambda t: self.job.update(done=t.pages_done, total=t.pages_total,
-                                                              detail=t.describe()),
-                        on_audio=lambda ms, of: self.job.update(percent=min(99, ms * 100 // of)),
-                        on_indexing=lambda done, total: self.job.update(
-                            what="Adding the new lines to search", done=done, total=total, percent=None)))
-                finally:
-                    store.close()
-            finally:
-                self._note_signal()
-                self._radio_use = None
-                self._radio.release()
-            self.auto.update(last=int(time.time() * 1000), found=result.found)
-            # Every change, and every miss within half an hour of last reaching it.
-            if result.found != self._last_found or (
-                    not result.found and self._seen and time.time() * 1000 - self._seen < 30 * 60000):
-                self._log_listen("sync", result.found)
-            self._last_found = result.found
-            if result.found:
-                self._seen = self.auto["last"]
-            if not result.found:
-                if quiet:
-                    return
-                raise RuntimeError(client_mod.NOT_HEARD)
-            self._pendant_is_ours()  # it answered this computer, so the phone does not have it
-            if result.error:
-                raise RuntimeError(result.error)
-            if quiet and not result.pages_new:
-                return
-            self.job["note"] = (f"Synced {result.pages_new} new pages: {result.audio_files} recordings, "
-                                f"{result.lines} lines of speech."
-                                + (f" Deleted {result.pages_discarded} pages recorded while paused."
-                                   if result.pages_discarded else "")
-                                + (" The pendant disconnected partway; the rest will come in the next sync."
-                                   if result.cut_short else ""))
-        except Exception:
-            self.job["note"] = None
-            if client_mod.last_listen and client_mod.last_listen.get("rssi") is not None:
-                self._log_listen("sync", False)  # heard, then lost: keep why in the log
-            raise
 
     def settings(self) -> dict:
         """What the Settings page shows. The key itself never leaves the server."""
@@ -1358,19 +1124,15 @@ class Library:
             if self.job["running"]:
                 raise RuntimeError("Something is already running. Wait for it to finish.")
             self.job.update(running=True, what="Summarising conversations", done=0, total=0, error=None, note=None)
-        threading.Thread(target=self._digest_job, args=(provider,), daemon=True).start()
+        threading.Thread(target=self._digest_job, daemon=True).start()
 
-    def _digest_job(self, provider: str) -> None:
+    def _digest_job(self) -> None:
         from .store import Store
 
         try:
-            summarizer = digest_mod.make_summarizer(
-                provider, config.llm_model(provider),
-                config.api_key(), config.ollama_host())
             store = Store(self.data_dir)
             try:
-                store.digest_pending(
-                    summarizer, lambda done, total: self.job.update(done=done, total=total))
+                self._summarise(store)
             finally:
                 store.close()
         except Exception as err:  # shown in the page; whatever was summarised is kept
@@ -1404,6 +1166,8 @@ class Library:
         db = self._db()
         try:
             counts = Counter(_day_of(ms) for (ms,) in db.execute("SELECT start_ms FROM utterances"))
+            for (ms,) in db.execute("SELECT ts_ms FROM stars"):
+                counts.setdefault(_day_of(ms), 0)
             talks = Counter(_day_of(ms) for (ms,) in db.execute(
                 "SELECT start_ms FROM conversations WHERE status = 'done'"))
             headlines = dict(db.execute("SELECT day, headline FROM day_recaps"))
@@ -1808,8 +1572,7 @@ def make_handler(library: Library):
                 if path == "/api/people":
                     return self._json(library.people())
                 if path == "/api/status":
-                    return self._json(dict(library.job, advice=pendant_advice(library.job.get("error")),
-                                           pendant=library._radio_use))
+                    return self._json(library.status())
                 if path == "/api/autostart":
                     return self._json(library.autostart())
                 if path == "/api/welcome":
@@ -1885,6 +1648,8 @@ def make_handler(library: Library):
                     body = json.loads(self.rfile.read(length) or b"{}")
                     if not isinstance(body, dict):
                         raise ValueError("send a JSON object")
+                    if body.get("free_pendant") is True:
+                        return self._json(library.forget_over_usb())
                     return self._json(library.set_phone(body))
                 except ValueError as err:
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
@@ -1991,7 +1756,7 @@ def make_handler(library: Library):
                     return self._text(HTTPStatus.BAD_REQUEST, str(err))
             if path == "/api/voicememos/sync":
                 try:
-                    library.start_sync(memos_only=True)
+                    library.start_voice_memos()
                     return self._json({"started": True})
                 except RuntimeError as err:
                     return self._text(HTTPStatus.CONFLICT, str(err))
@@ -2011,26 +1776,8 @@ def make_handler(library: Library):
                     length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
                     body = json.loads(self.rfile.read(length) or b"{}")
                     action = body.get("action") if isinstance(body, dict) else None
-                    if action == "check":
-                        return self._json(library.check_pendant())
                     if action == "reading":
                         return self._json(library.phone_reading(body))
-                    if action == "usb":
-                        return self._json(library.read_usb())
-                    if action == "forget":
-                        return self._json(library.forget_over_usb())
-                    if action == "brightness":
-                        return self._json(library.set_brightness(body.get("value")))
-                    if action == "sync":
-                        library.start_sync()
-                        return self._json({"started": True})
-                    if action in ("pause", "resume"):
-                        return self._json(library.set_paused(action == "pause"))
-                    if action == "pair":
-                        library.start_pairing()
-                        return self._json({"started": True})
-                    if action == "unpair":
-                        return self._json(library.unpair_pendant())
                     raise ValueError("unknown action")
                 except RuntimeError as err:
                     return self._text(HTTPStatus.CONFLICT, str(err))
@@ -2272,19 +2019,21 @@ def make_handler(library: Library):
                 return self._text(HTTPStatus.BAD_REQUEST, str(err))
 
         def _login(self) -> None:
-            """{"passcode": ...} from a device that is not signed in. A right one gets a session cookie."""
+            """{"code": ...} from a device that is not linked yet. The right one gets a session."""
             try:
                 length = max(0, min(int(self.headers.get("Content-Length") or 0), 4096))
                 body = json.loads(self.rfile.read(length) or b"{}")
-                token = phone_mod.sign_in(body.get("passcode") if isinstance(body, dict) else None)
+                body = body if isinstance(body, dict) else {}
+                # The phone app asks for the token itself: it has no cookie jar to keep it in.
+                app = body.get("token") is True
+                token = phone_mod.link(body.get("code"), "phone" if app else "browser")
             except ValueError:
-                return self._text(HTTPStatus.BAD_REQUEST, "Send the passcode.")
+                return self._text(HTTPStatus.BAD_REQUEST, "Send the code.")
             except phone_mod.TooManyTries:
-                return self._text(HTTPStatus.TOO_MANY_REQUESTS, "Too many wrong passcodes. Wait five minutes and try again.")
+                return self._text(HTTPStatus.TOO_MANY_REQUESTS, "Too many wrong codes. Wait five minutes and try again.")
             if token is None:
-                return self._text(HTTPStatus.UNAUTHORIZED, "That is not the passcode.")
-            # The phone app asks for the token itself: it has no cookie jar to keep it in.
-            reply = {"token": token} if body.get("token") is True else {}
+                return self._text(HTTPStatus.UNAUTHORIZED, "That code is not right, or has run out. Make a new one on the computer.")
+            reply = {"token": token} if app else {}
             self._send(HTTPStatus.OK, json.dumps(reply).encode(), "application/json",
                        {"Set-Cookie": self._cookie(token)})
 
@@ -2373,7 +2122,7 @@ class _TwoAddressServer(ThreadingHTTPServer):
 
 
 def make_server(data_dir: Path, port: int, link_speakers: bool = False,
-                sync_every: float = 0, host: str | None = None,
+                host: str | None = None,
                 allow_names: list[str] | None = None) -> ThreadingHTTPServer:
     """Serve on 127.0.0.1 and, if `host` is another address of this computer, on that too.
 
@@ -2406,5 +2155,4 @@ def make_server(data_dir: Path, port: int, link_speakers: bool = False,
     server.library = library
     library.port = server.server_port
     library.apply_phone()
-    library.set_auto_sync(sync_every)
     return server
