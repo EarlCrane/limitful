@@ -23,7 +23,26 @@ async function connect() {
   return prepare(db);
 }
 
-export async function prepare(db: SQLite.SQLiteDatabase) {
+/** Give writes a queue. Each exclusive transaction has its own connection, and one that meets another
+ *  writer fails at once with "database is locked": `busy_timeout` below does not reach it.
+ *  Inside a transaction use only its `txn`: a write to the database itself would wait for ever. */
+function oneWriter(raw: SQLite.SQLiteDatabase): SQLite.SQLiteDatabase {
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(write: () => Promise<T>): Promise<T> => {
+    const mine = last.then(write);
+    last = mine.catch(() => {});
+    return mine;
+  };
+  return Object.assign(Object.create(raw), {
+    execAsync: (sql: string) => inTurn(() => raw.execAsync(sql)),
+    runAsync: (sql: string, ...args: SQLite.SQLiteVariadicBindParams) => inTurn(() => raw.runAsync(sql, ...args)),
+    withExclusiveTransactionAsync: (task: Parameters<typeof raw.withExclusiveTransactionAsync>[0]) =>
+      inTurn(() => raw.withExclusiveTransactionAsync(task)),
+  });
+}
+
+export async function prepare(raw: SQLite.SQLiteDatabase) {
+  const db = oneWriter(raw);
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL;
@@ -112,6 +131,13 @@ export async function prepare(db: SQLite.SQLiteDatabase) {
         for (const row of rows) sent.add(row.id);
       }
       return ids.map((id) => sent.has(id));
+    },
+
+    async skip(ids) {
+      for (let i = 0; i < ids.length; i += 400) {
+        const some = ids.slice(i, i + 400);
+        await db.runAsync(`INSERT OR IGNORE INTO removed VALUES ${some.map(() => "(?)").join(",")}`, ...some);
+      }
     },
 
     async waiting() {

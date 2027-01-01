@@ -11,6 +11,30 @@ export function audioLength(pages: number): string {
   return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${Math.floor(minutes / 60)} h`;
 }
 
+/** Less than this, in pages, is the last couple of minutes: the app copies that by itself, and again before erasing. */
+const RECENT = 85;
+/** Only what it has just heard. */
+const NOTHING = 3;
+
+/** How much audio is on the pendant, or null if it has never said. */
+export function storedWords(status: Pick<Status, "stored"> | null): string | null {
+  if (status?.stored == null) return null;
+  return status.stored < NOTHING ? "Empty" : `${audioLength(status.stored)} of audio`;
+}
+
+/** What the page for erasing the pendant is to offer. */
+export type EraseStep = "erasing" | "away" | "checking" | "empty" | "copying" | "copy first" | "hold";
+export function eraseStep(status: Status | null, copying: boolean, without: boolean): EraseStep {
+  if (status?.erasing) return "erasing";
+  if (!status?.connected) return status && !status.tried ? "checking" : "away";
+  if (status.stored === null || status.uncopied === null && !without) return copying || status.pendant === "syncing" ? "copying" : "checking";
+  if (status.stored < NOTHING) return "empty";
+  if (keepsAll(status)) return "hold";
+  return copying ? "copying" : without ? "hold" : "copy first";
+}
+/** Whether all but the last moments are on this phone, so that erasing copies the rest and loses nothing. */
+export const keepsAll = (status: Status | null) => status?.uncopied != null && status.uncopied < RECENT && !status.missing;
+
 export function ago(thenMs: number, nowMs: number): string {
   const minutes = Math.floor((nowMs - thenMs) / 60_000);
   if (minutes < 1) return "just now";
@@ -19,34 +43,86 @@ export function ago(thenMs: number, nowMs: number): string {
   return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
 }
 
-export function pendantLine(status: Status, nowMs: number): string {
-  switch (status.pendant) {
-    case "looking":
-      return "Looking for the pendant";
-    case "connecting":
-      return "Connecting to the pendant";
-    case "syncing":
-      return status.total
-        ? `Copying from the pendant: ${Math.min(99, Math.floor((status.received * 100) / status.total))}%`
-        : "Copying from the pendant";
-    case "away":
-      return status.lastSyncMs ? `Pendant not in range, synced ${ago(status.lastSyncMs, nowMs)}` : "Pendant not in range";
-    case "error":
-      return status.problem ?? "Something went wrong with the pendant";
-    default:
-      if (!status.lastSyncMs) return "Pendant not synced yet";
-      return `Pendant synced ${ago(status.lastSyncMs, nowMs)}${status.left ? `, ${audioLength(status.left)} more to copy` : ""}`;
-  }
+/** "Paused until 5:38 PM", or since when if it does not end by itself, with the day if that is not today. */
+export function pausedLine(status: Pick<Status, "pausedMs" | "resumeAtMs">, nowMs: number): string {
+  if (status.resumeAtMs !== null && status.resumeAtMs > nowMs) return `Paused until ${timeOf(status.resumeAtMs, nowMs)}`;
+  return `Paused since ${timeOf(status.pausedMs!, nowMs)}`;
 }
 
-/** Null when there is nothing to say about the computer. */
-export function computerLine(status: Status): string | null {
-  if (status.computer === "signed_out") return "Signed out of the computer";
-  if (!status.waiting) return null;
-  const amount = `${audioLength(status.waiting)} of audio`;
-  return status.computer === "unreachable"
-    ? `${amount} waiting on this phone until the computer is in reach`
-    : `${amount} on its way to the computer`;
+function timeOf(ms: number, nowMs: number): string {
+  const at = new Date(ms);
+  const today = at.toDateString() === new Date(nowMs).toDateString();
+  return (today ? "" : at.toLocaleDateString([], { month: "short", day: "numeric" }) + ", ")
+    + at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+export type Dock = {
+  /** on: connected. off: not connected, which is to be unmistakable. looking: not known yet. */
+  tone: "on" | "off" | "looking" | "sample";
+  title: string;
+  detail: string;
+  action: "pause" | "resume" | "cancel" | "connect" | "sync" | "setup" | null;
+  /** The battery, unless something is wrong or under way. */
+  ring: { share: number; colour: "green" | "gold" | "red" | "grey" | "none" };
+};
+
+const LOW_BATTERY = 10, LOW_HOURS = 4;
+/** Fewer pages than this come across in moments, every minute or so: not worth announcing. */
+const WORTH_SAYING = 60;
+
+/** What the bar above the tabs says about the pendant. `clears` is whether syncing makes room on it. */
+export function dock(status: Status | null, nowMs: number, clears = true): Dock {
+  const none = { share: 0, colour: "none" as const };
+  if (!status) return { tone: "looking", title: "Starting", detail: "", action: null, ring: none };
+  const { battery, hoursFree, lastSyncMs, pausedMs, changing, wish, pendant } = status;
+  const copied = lastSyncMs ? `Copied ${ago(lastSyncMs, nowMs)}` : "Nothing copied yet";
+  const charge = { share: (battery ?? 0) / 100, colour: "green" as const };
+
+  if (!status.connected) {
+    if (!status.tried && !wish) return { tone: "looking", title: "Looking for your pendant", detail: copied, action: null, ring: none };
+    return { tone: "off", title: "Not connected", action: "connect", ring: none,
+      detail: wish === "pause" ? "Will pause when it’s back" : wish === "resume" ? "Will record when it’s back"
+        : pendant === "error" && status.problem && status.problem.length < 34 ? status.problem.replace(/[.]$/, "")
+        : pausedMs !== null ? "It was paused" : lastSyncMs ? `Last copied ${ago(lastSyncMs, nowMs)}` : copied };
+  }
+  if (changing === "pausing") return { tone: "on", title: "Pausing", detail: "Connected, still recording", action: "cancel", ring: { ...charge, colour: "gold" } };
+  if (changing) return { tone: "on", title: "Starting again", detail: "Connected, waking the pendant", action: null, ring: none };
+  if (pausedMs !== null) {
+    return { tone: "on", title: pausedLine(status, nowMs), detail: "Connected, not recording", action: "resume", ring: { ...charge, colour: "grey" } };
+  }
+  if (pendant === "syncing" && status.total > WORTH_SAYING) {
+    const left = status.total - status.received;
+    const spent = nowMs - (status.startedMs ?? nowMs);
+    const minutes = status.received > 20 && spent > 3000 ? Math.ceil((spent / status.received) * left / 60_000) : null;
+    return { tone: "on", title: `Copying ${audioLength(left)}`, action: "pause",
+      detail: minutes ? `Connected, about ${minutes} min left` : "Connected", ring: { share: status.received / status.total, colour: "gold" } };
+  }
+  if (battery !== null && battery <= LOW_BATTERY) {
+    return { tone: "on", title: `${battery}% battery left`, detail: "Connected. Charge it soon", action: "pause", ring: { share: battery / 100, colour: "red" } };
+  }
+  if (hoursFree !== null && hoursFree < LOW_HOURS) {
+    return { tone: "on", title: hoursFree < 1 ? "Almost no room left" : `Room for ${Math.floor(hoursFree)} more hour${Math.floor(hoursFree) === 1 ? "" : "s"}`,
+      detail: clears ? "Connected. Sync to make space" : "Connected. Link the web app", action: "sync", ring: { share: 0.92, colour: "red" } };
+  }
+  return { tone: "on", title: "Connected", detail: battery === null ? copied : `${copied}, ${battery}% battery`, action: "pause", ring: battery === null ? none : charge };
+}
+
+/** What the computer has of what is on this phone, in a word or two. */
+export function computerWords(status: Status | null, linked: boolean): string {
+  if (!linked) return "Not linked";
+  if (!status) return "Linked";
+  if (status.computer === "signed_out") return "Link it again";
+  if (status.waiting) return `${audioLength(status.waiting)} ${status.computer === "unreachable" ? "waiting" : "to send"}`;
+  if (status.computer === "unreachable") return "Out of reach";
+  return "Up to date";
+}
+
+/** When a pause that is to last until this evening ends: 8 at night, or 8 in the morning once that is near. */
+export function thisEvening(nowMs: number): { name: "Tonight" | "Morning"; ms: number } {
+  const at = new Date(nowMs);
+  if (at.getHours() < 19) return { name: "Tonight", ms: at.setHours(20, 0, 0, 0) };
+  at.setDate(at.getDate() + 1);
+  return { name: "Morning", ms: at.setHours(8, 0, 0, 0) };
 }
 
 const QUIET_FROM = 22; // no warnings from 10 at night
@@ -69,3 +145,9 @@ export function monthName(month: string): string {
   const [year, number] = month.split("-").map(Number);
   return new Date(year, number - 1, 1).toLocaleDateString([], { month: "long", year: "numeric" });
 }
+
+/** An answer without the names of its sources, such as [L12]. */
+export const unsourced = (answer: string) => answer.replace(/\s*\[L?\d+(?:\s*[,;–-]\s*L?\d+)*\]/g, "");
+/** An answer as plain text: without the marks for bold and lists, or the names of its sources, such as [L12]. */
+export const plain = (answer: string) => unsourced(answer).replace(/\*\*(.+?)\*\*/g, "$1")
+  .replace(/^#+\s*/gm, "").replace(/^[ \t]*[-*]\s+/gm, "• ").trim();

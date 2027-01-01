@@ -12,6 +12,7 @@ type Native = {
   stop(): void;
   hold(): void;
   release(): void;
+  charging(): boolean;
 };
 
 const native = Platform.OS === "android" ? requireOptionalNativeModule<Native>("BackgroundSync") : null;
@@ -24,6 +25,9 @@ export const supported = native !== null;
 /** Call with the app on screen, once Bluetooth has been allowed: Android refuses it otherwise. */
 export const start = (title: string, text: string) => native?.start(title, text);
 export const stop = () => native?.stop();
-/** Keep the processor awake for one sync. Let go by itself after ten minutes. */
-export const hold = () => native?.hold();
-export const release = () => native?.release();
+const holders = new Set<string>();
+/** Keep the processor awake for one sync, or one piece of other work. Let go by itself after ten minutes. */
+export const hold = (who = "sync") => { holders.add(who); native?.hold(); };
+export const release = (who = "sync") => { holders.delete(who); if (!holders.size) native?.release(); };
+/** Whether the phone is on its charger. On iOS see the charging module, which runs the app then. */
+export const charging = () => native?.charging() ?? false;

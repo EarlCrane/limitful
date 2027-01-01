@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import App from "../../../mobile/App";
 import { syncNow } from "../../../mobile/src/service";
+import { radio } from "./shims/ble";
 import { openQueue } from "../../../mobile/src/queue";
 
 // The computer in the video is pretend: it takes the pages, after about as long as Wi-Fi would.
@@ -18,5 +19,5 @@ window.fetch = async (url: any, init?: any) => {
   if (path === "/api/pages/finish" || path === "/api/pendant") return reply({});
   return fetched(url, init);
 };
-Object.assign(window, { syncNow });
+Object.assign(window, { syncNow, radio });
 createRoot(document.getElementById("root")!).render(<App />);

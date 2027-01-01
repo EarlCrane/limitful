@@ -52,7 +52,7 @@ _KEEP: Any = object()  # "leave this setting as it is"
 _updating = threading.Lock()
 
 
-def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _KEEP,
+def update(provider: Any = _KEEP, api_key: Any = _KEEP,
            transcriber: Any = _KEEP, deepgram_api_key: Any = _KEEP,
            ollama_model: Any = _KEEP, ollama_host: Any = _KEEP, claude_model: Any = _KEEP,
            voice_memos: Any = _KEEP, voice_memos_since: Any = _KEEP, calendar: Any = _KEEP,
@@ -60,7 +60,7 @@ def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _K
            whisper_api_key: Any = _KEEP, speaker_turns_since: Any = _KEEP) -> dict:
     """Change the given settings and return the result. `None` clears a setting."""
     with _updating:  # two requests saving at once must not undo each other
-        settings = _update(provider, api_key, led_brightness, transcriber, deepgram_api_key,
+        settings = _update(provider, api_key, transcriber, deepgram_api_key,
                            ollama_model, ollama_host, claude_model, whisper_url, whisper_model,
                            whisper_api_key, speaker_turns_since)
         if google_calendar is not _KEEP:
@@ -83,7 +83,7 @@ def update(provider: Any = _KEEP, api_key: Any = _KEEP, led_brightness: Any = _K
         return settings
 
 
-def _update(provider: Any, api_key: Any, led_brightness: Any, transcriber: Any, deepgram_api_key: Any,
+def _update(provider: Any, api_key: Any, transcriber: Any, deepgram_api_key: Any,
             ollama_model: Any, ollama_host: Any, claude_model: Any, whisper_url: Any = _KEEP,
             whisper_model: Any = _KEEP, whisper_api_key: Any = _KEEP,
             speaker_turns_since: Any = _KEEP) -> dict:
@@ -149,8 +149,6 @@ def _update(provider: Any, api_key: Any, led_brightness: Any, transcriber: Any, 
             settings["ollama_host"] = host
         else:
             settings.pop("ollama_host", None)
-    if led_brightness is not _KEEP:
-        settings["led_brightness"] = led_brightness  # the pendant cannot be asked, so remember it
     save(settings)
     return settings
 

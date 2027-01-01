@@ -45,16 +45,19 @@ class Quiet {
   async seekTo(to: number) { this.at = to; this.since = Date.now(); }
   setActiveForLockScreen() {}
   clearLockScreenControls() {}
+  setPlaybackRate() {}
 }
 export const setAudioModeAsync = async () => {};
 export const useAudioPlayer = () => useState(() => new Quiet())[0];
 export function useAudioPlayerStatus(player: Quiet) {
   const [, tick] = useState(0);
   useEffect(() => { const timer = setInterval(() => tick((n) => n + 1), 60); return () => clearInterval(timer); }, []);
-  return { playing: player.playing, currentTime: player.currentTime, duration: player.duration, isLoaded: player.isLoaded };
+  return { playing: player.playing, currentTime: player.currentTime, duration: player.duration, isLoaded: player.isLoaded,
+    didJustFinish: player.isLoaded && player.playing && player.currentTime >= player.duration };
 }
 
 // src/alerts.ts
 export const allow = async () => true;
 export const synced = async () => {};
 export const off = async () => {};
+export const resumeAt = async () => {};

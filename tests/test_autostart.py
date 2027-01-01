@@ -1,6 +1,5 @@
 """The login item, with a stand-in for launchctl and a scratch home folder."""
 
-import json
 import plistlib
 import sys
 import types
@@ -8,7 +7,6 @@ import types
 import pytest
 
 from limitful import autostart
-from limitful.web import Library, pendant_advice  # noqa: F401  (imports the module under test)
 
 
 class Launchctl:
@@ -41,7 +39,7 @@ def test_enable_writes_the_job_and_starts_it(tmp_path):
     with open(tmp_path / "Library" / "LaunchAgents" / "dev.limitful.app.plist", "rb") as f:
         job = plistlib.load(f)
     assert job["ProgramArguments"] == [sys.executable, "-m", "limitful", "serve", "--data-dir",
-                                       str((tmp_path / "data").resolve()), "--port", "4747", "--sync-every", "120"]
+                                       str((tmp_path / "data").resolve()), "--port", "4747"]
     assert job["RunAtLoad"] is True and job["KeepAlive"] is True
     assert [c[0] for c in run.calls] == ["bootout", "bootstrap", "print"]
 
@@ -73,36 +71,3 @@ def test_python_m_limitful_runs_the_cli():
     import subprocess
     out = subprocess.run([sys.executable, "-m", "limitful", "--version"], capture_output=True, text=True)
     assert out.returncode == 0 and out.stdout.strip()
-
-
-def test_syncing_by_itself_is_quiet_when_the_pendant_is_away(tmp_path, monkeypatch):
-    import time
-
-    from limitful import watch
-    from limitful.store import Store
-
-    Store(tmp_path).close()
-    library = Library(tmp_path)
-    found = {"value": False}
-
-    async def cycle(store, **kwargs):
-        return watch.CycleResult(found=found["value"], pages_new=4 if found["value"] else 0, audio_files=1, lines=2)
-    monkeypatch.setattr(watch, "run_cycle", cycle)
-
-    def wait():
-        for _ in range(100):
-            if not library.job["running"]:
-                return
-            time.sleep(0.02)
-
-    library.start_sync(quiet=True)
-    wait()
-    assert (library.job["error"], library.job["note"]) == (None, None) and library.auto["found"] is False
-    library.start_sync()            # asked for by hand: an absent pendant is worth saying
-    wait()
-    assert library.job["error"].startswith("Sync stopped: didn't hear the pendant")
-    found["value"] = True
-    library.start_sync(quiet=True)
-    wait()
-    assert library.job["note"].startswith("Synced 4 new pages") and library.auto["found"] is True
-    assert json.dumps(library.auto)  # what the page is sent

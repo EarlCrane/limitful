@@ -149,7 +149,7 @@ def _forget_span(store: Store, start_ms: int, end_ms: int, days: set[str]) -> Fo
     db.execute("DELETE FROM reminders WHERE star_ts_ms BETWEEN ? AND ?", (start_ms, end_ms))
     starred = db.execute("DELETE FROM stars WHERE ts_ms BETWEEN ? AND ?", (start_ms, end_ms)).rowcount
     if from_pendant or starred:
-        # Sync keeps nothing recorded during a pause; this stretch is now one, for good.
+        # The phone may hand the same audio over again. A stretch listed here is refused, for good.
         db.execute("INSERT INTO pauses (start_ms, end_ms) VALUES (?, ?)", (start_ms, end_ms))
     db.execute("DELETE FROM day_recaps WHERE day IN (?, ?)", (day(start_ms), day(end_ms)))  # it may say what was deleted
     db.commit()

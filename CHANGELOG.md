@@ -5,6 +5,75 @@ numbered releases yet, so changes are listed by the day they reached `main`.
 To get them, pull and run `uv sync`. What is planned is in the
 [roadmap](ROADMAP.md). Each change names who wrote it.
 
+## Unreleased
+
+- This fork now uses the phone for pendant Bluetooth sync. The desktop web app receives recordings from the linked phone; direct desktop sync and watch commands are retired.
+
+## 2026-12-31
+
+- **Ask has its own tab in the phone app**, with follow-up questions and earlier
+  chats, and says who is answering. With a Claude key on the phone, the phone
+  answers even if a computer is linked; before, it asked the computer first.
+  ([@andreibondarev])
+- Asking the computer from the phone no longer spins without end when the
+  computer is asleep or out of reach. The app says so and offers to try again,
+  and a question can be stopped. The app needs rebuilding. ([@andreibondarev])
+- Swipe the phone app's calendar down to close it. The app needs rebuilding.
+  ([@andreibondarev])
+- **The phone app works on its own; the web app is optional.** With your own
+  Claude key it writes titles, summaries, day recaps and suggested reminders,
+  and answers questions in Ask, without a computer. Nothing is sent until
+  you add a key. Conversations from the phone do not say who is speaking. The
+  app needs rebuilding. ([@andreibondarev])
+- The phone app turns speech into text with a larger model than before (190 MB
+  on iPhone, 60 MB on Android), or sends the audio to Deepgram with your own
+  key, and each line now has its own time. It works while the app is open, and
+  while the phone charges when iOS or Android allows. If you had this turned on, turn it on
+  again. ([@andreibondarev])
+- Checking off a reminder in the phone app draws the tick and runs a line
+  through the words before the reminder moves out of the way. With Reduce
+  Motion on it changes at once, as before. ([@andreibondarev])
+- **The phone app is redesigned around the pendant.** A bar above the tabs says
+  Connected, with a green light, or turns gold and says Not connected, with a
+  button to connect. It opens a page for the pendant with its battery, what is
+  left to copy, its light and Pause. ([@andreibondarev])
+- In the phone app, pause the pendant for a while or until this evening, or
+  while it is out of reach: it pauses when it reconnects, and what it recorded
+  in between is deleted. ([@andreibondarev])
+- Erase the pendant from the phone app, under Settings. It offers to copy what
+  is not on the phone yet, asks you to hold a button for two seconds, and says
+  the pendant is empty only once the pendant confirms it. Not tried with a real
+  pendant yet. The app needs rebuilding. ([@andreibondarev])
+- Choose light or dark in the phone app, under Settings, or let it follow the
+  phone as before. The app needs rebuilding. ([@andreibondarev])
+- The phone app shows whole conversations instead of two-minute recordings,
+  marks moments worth finding again, and has its own tabs for Search and
+  Reminders. The app needs rebuilding. ([@andreibondarev])
+- **The phone runs the pendant, and the web app is its companion.** The
+  computer no longer pairs with the pendant, syncs it, pauses it or sets its
+  light, and the commands `scan`, `pair`, `unpair`, `status`, `sync`, `watch`,
+  `pause` and `resume` are gone. If your pendant is paired with the computer,
+  [move it to your phone](docs/pendant.md#moving-a-pendant-to-your-phone-without-erasing-it)
+  without erasing it; `free-pendant` is the new command for that. Recordings
+  already on the computer stay. ([@andreibondarev])
+- A Phone page in the web app shows when your phone last synced, how the
+  pendant is doing and which devices are linked. A card in the sidebar says
+  the same everywhere. ([@andreibondarev])
+- Link a phone by pointing its camera at a code that works once, instead of
+  choosing a passcode. Phones already connected stay connected. Linking a new
+  one needs the app rebuilt. ([@andreibondarev])
+- The web app finishes leftover transcripts and summaries by itself, and no
+  longer needs `--sync-every`. **If it starts when you log in, run
+  `uv run limitful autostart on` once after updating**, or it will not start.
+  ([@andreibondarev])
+
+## 2026-12-30
+
+- Pause the pendant from the phone app, under Settings. The pendant itself
+  stops recording until you resume, and the app says Paused only once the
+  pendant confirms it. ([@andreibondarev])
+- The phone app no longer stops a sync with "database is locked" when it is
+  also downloading earlier audio from the computer. ([@andreibondarev])
 ## 2026-12-30
 
 - Sending tasks to other tools. Reminders can now be added by hand or by an
@@ -99,7 +168,7 @@ To get them, pull and run `uv sync`. What is planned is in the
   you switch it on, and the computer still does the syncing and transcribing.
   ([@andreibondarev])
 - The connection to the phone is not encrypted, so use it on a network you
-  trust. See [On your phone](docs/guide.md#on-your-phone). ([@andreibondarev])
+  trust. See [On your phone](docs/guide.md#linking-your-phone). ([@andreibondarev])
 - On touch screens, small buttons are larger and the keyboard hint in the
   search box is gone. ([@andreibondarev])
 - Settings, Phone shows a QR code for the address, so the phone's camera can
@@ -144,7 +213,7 @@ To get them, pull and run `uv sync`. What is planned is in the
   pendant over Bluetooth while you are away from the computer and passes them
   on when it is in reach. You build it yourself, and it has been run on one
   iPhone with one pendant so far. See
-  [The phone app](docs/guide.md#the-phone-app-experimental). ([@andreibondarev])
+  [The phone app](docs/guide.md#the-phone-app). ([@andreibondarev])
 - `limitful export` can write copies of every recording for another transcript
   system: `--format wav` (or `mp3`, `ogg`), `--out DIR`, and `--since`/`--until`
   to pick the days. The app's own audio is left as it is. ([@EarlCrane])
@@ -190,7 +259,7 @@ To get them, pull and run `uv sync`. What is planned is in the
   event beside each conversation. ([@andreibondarev])
 - If you chose Deepgram or Claude, the event's name and the names invited now
   go to that service with the conversation. See
-  [What leaves your computer](README.md#what-leaves-your-computer).
+  [What leaves your computer or phone](README.md#what-leaves-your-computer-or-phone).
   ([@andreibondarev])
 
 ## 2026-12-05

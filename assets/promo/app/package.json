@@ -7,6 +7,7 @@
     "@fontsource-variable/nunito-sans": "^5.3.1",
     "@fontsource/charis-sil": "^5.3.1",
     "esbuild": "^0.28.2",
+    "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native-web": "^0.22.0",
     "sql.js": "^1.17.0"

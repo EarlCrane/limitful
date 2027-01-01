@@ -1,4 +1,4 @@
-import { concat, decodeVarint } from "./pendant/protocol";
+import { decodeVarint } from "./pendant/protocol";
 
 // Same set as protocol.py. Only mono, single-frame 10 or 20 ms packets.
 const toc = new Set([0xb8, 0x78, 0xf8, 0xb0, 0x70, 0xf0]);
@@ -39,9 +39,8 @@ export function unpack(data: Uint8Array) {
   return { timestamp, uptime, duration, packets };
 }
 
-export function wav(pcm: Uint8Array[]) {
-  const size = pcm.reduce((n, p) => n + p.length, 0);
-  if (!size) throw new Error("No decodable audio in this recording.");
+/** What comes before this many bytes of sound in a WAV file. */
+export function wavHeader(size: number) {
   const head = new Uint8Array(44);
   const view = new DataView(head.buffer);
   const word = (offset: number, value: number) => view.setUint32(offset, value, true);
@@ -55,7 +54,7 @@ export function wav(pcm: Uint8Array[]) {
   word(32, 0x00100002); // 16 bits, two bytes per sample
   head.set([100,97,116,97], 36);
   word(40, size);
-  return concat(head, ...pcm);
+  return head;
 }
 
 // Peak envelope of the decoded mono, 16-bit little-endian samples.

@@ -26,7 +26,7 @@ function peaks() {
 const shim = (name) => join(here, "shims", name);
 const stand = {
   "react-native": shim("react-native.ts"), "@expo/vector-icons/Feather": shim("feather.tsx"),
-  "expo-sqlite": shim("sqlite.ts"),
+  "expo-sqlite": shim("sqlite.ts"), "react-native-svg": shim("svg.tsx"),
 };
 for (const name of ["expo-font", "expo-status-bar", "react-native-webview", "react-native-safe-area-context", "expo-secure-store", "expo-file-system",
   "expo-audio", "expo", "expo-constants", "expo-sharing", "@expo-google-fonts/outfit/400Regular", "@expo-google-fonts/outfit/500Medium", "@expo-google-fonts/outfit/600SemiBold"]) stand[name] = shim("native.tsx");
@@ -52,12 +52,12 @@ export async function bundle() {
   return made.outputFiles[0].contents;
 }
 
-/** The pretend computer, with the web client on it. */
+/** The pretend computer, with the web app on it. */
 export async function computer(work, port) {
   rmSync(join(work, "data"), { recursive: true, force: true });
   mkdirSync(join(work, "data"), { recursive: true });
   writeFileSync(join(work, "config.json"), JSON.stringify({ provider: "claude" }));
-  const child = spawn("uv", ["run", "python", join(promo, "pretend_server.py"), join(work, "data"), String(port), "ready"], {
+  const child = spawn("uv", ["run", "python", join(promo, "pretend_server.py"), join(work, "data"), String(port)], {
     cwd: repo, env: { ...process.env, TZ, PROMO_TODAY: TOMORROW, LIMITFUL_CONFIG: join(work, "config.json") }, stdio: "ignore", detached: true,
   });
   // uv starts Python as its own child: stop them both, however this ends.

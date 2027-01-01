@@ -36,7 +36,7 @@ export async function addDemo(queue: Store, now = Date.now()): Promise<void> {
     await queue.restore(pages);
     await queue.db.runAsync("UPDATE clips SET title=?, transcript=? WHERE session=? AND start=?",
       sample.title, sample.transcript, SESSION, at);
-    at += packets.length * 20 + 60_000;
+    at += packets.length * 20 + 2.5 * 3_600_000; // long enough apart to be conversations of their own
     index += 10; // a gap, so the next one is its own recording
   }
   await queue.library.add(REMINDER);

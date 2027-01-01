@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Films the launch video of the phone app, limitful-app.mp4.
+// Films the launch video, limitful-app.mp4, and takes poster.jpg from it.
 //
 //   (cd mobile && npm ci); (cd assets/promo/app && npm ci)
 //   node assets/promo/make_app_video.mjs
 //
 // The phone shows the app's own screens from mobile/, drawn by react-native-web, syncing from the pretend pendant
-// its tests use. The browser window shows the real web client, served by pretend_server.py. Everything round them
+// its tests use. The browser window shows the real web app, served by pretend_server.py. Everything round them
 // is app/stage.js. The clock is stepped a frame at a time, so the video comes out the same however slow the machine is.
 //
 // Needs node 22+, uv, ffmpeg and Playwright with Chromium. Settings, all optional, from the environment:
@@ -26,6 +26,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const BEAT = 60000 / 117.5;            // the music's
 const BEATS = 107, FPS = 30;
 const FRAMES = Math.round(BEATS * BEAT / 1000 * FPS);
+const POSTER = 68.6;                   // the beat the poster is taken at
 const HEARD = 42;                      // the beat the exchange is heard from
 const heardFrom = talk.lines[talk.heard[0]][0] - 0.1, heardTo = talk.lines[talk.heard[1]][1] + 0.35;
 const beatOf = (frame) => frame / FPS * 1000 / BEAT;
@@ -136,13 +137,13 @@ async function film(from, to) {
     await press(phone, label("Close search"));
     await pass(100);
     await press(phone, label("Settings"));
-    await settle(phone, 'text="Connect a computer"');
-    await press(phone, label("Connect a computer"));
+    await settle(phone, 'text="Link the web app"');
+    await press(phone, label("Link the web app"));
     await settle(phone, label("Address"));
     await phone.locator(label("Address")).fill(`http://127.0.0.1:${port}`);
-    await phone.locator(label("Passcode")).fill("made-up-passcode");
+    await phone.locator(label("Code")).fill("1234 5678");
     await page.evaluate(() => { stage.flags.plane = false; });
-    await press(phone, label("Connect and sync"));
+    await press(phone, label("Link and sync"));
     await settle(phone, label("Archive"));
     await page.evaluate((day) => { document.getElementById("webpage").src = "/#" + day; }, DAY);
     for (let i = 0; i < 200 && !(web = page.frames().find((f) => f.url().endsWith("#" + DAY))); i++) await breathe(20);
@@ -269,5 +270,8 @@ const made = spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-framerate", Stri
   "-map", "[picture]", "-map", "[sound]", "-c:v", "libx264", "-preset", "medium", "-crf", "21", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
   "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", "-t", total.toFixed(3), out], { stdio: "inherit" });
 if (made.status !== 0) throw new Error("ffmpeg failed");
+// The still shown before it plays: the phone beside the web app, both on the same day.
+const still = join(work, "frames", `${String(Math.round(POSTER * BEAT / 1000 * FPS)).padStart(5, "0")}.jpg`);
+if (spawnSync("ffmpeg", ["-loglevel", "error", "-y", "-i", still, "-q:v", "3", join(here, "poster.jpg")], { stdio: "inherit" }).status !== 0) throw new Error("no poster");
 console.log(`${FRAMES} frames, ${total.toFixed(1)} s, made in ${Math.round((Date.now() - began) / 1000)} s -> ${out}`);
 process.exit(0);
