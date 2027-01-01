@@ -133,6 +133,31 @@ def test_only_audio_files_are_served(site):
     assert site("/secret.txt")[0] == 404
 
 
+def test_conversation_audio_downloads_as_one_mp3(site):
+    import io
+
+    import av
+
+    status, headers, body = site("/api/conversation/1/audio")
+    assert status == 200 and headers["Content-Type"] == "audio/mpeg"
+    said = headers.get("Content-Disposition", "")
+    assert "attachment" in said and ".mp3" in said and "cleaned" not in said
+    with av.open(io.BytesIO(body)) as f:
+        assert f.format.name == "mp3"
+
+
+def test_conversation_audio_clean_is_named_apart(site):
+    import io
+
+    import av
+
+    status, headers, body = site("/api/conversation/1/audio?clean=1")
+    assert status == 200 and headers["Content-Type"] == "audio/mpeg"
+    assert "cleaned" in headers.get("Content-Disposition", "")
+    with av.open(io.BytesIO(body)) as f:
+        assert f.format.name == "mp3"
+
+
 def test_other_hosts_are_refused(site):
     assert site("/api/days", {"Host": "evil.example"})[0] == 403
     assert site("/api/days", {"Host": "localhost:9"})[0] == 200

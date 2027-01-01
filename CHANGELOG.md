@@ -7,6 +7,7 @@ To get them, pull and run `uv sync`. What is planned is in the
 
 ## Unreleased
 
+- Merged MP3 downloads offer a raw copy and an optional volume-leveled copy. ([@EarlCrane])
 - This fork now uses the phone for pendant Bluetooth sync. The desktop web app receives recordings from the linked phone; direct desktop sync and watch commands are retired.
 
 ## 2026-12-31
