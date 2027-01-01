@@ -4,7 +4,7 @@ import Feather from "@expo/vector-icons/Feather";
 import { useEffect, useState } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 import { Button, type Colours, IconButton, Star, ui } from "./brand";
-import { clock, dayName, displayDay, midnight, span } from "./dates";
+import { clock, dayKey, dayName, displayDay, midnight, span } from "./dates";
 import { Days } from "./Days";
 import { starredLine, type Star as StarredMoment } from "./day";
 import type { Recap } from "./library";
@@ -33,10 +33,13 @@ function Glance({ talks, day, now, c }: { talks: Talk[]; day: number; now: numbe
 export function Lifelog({ library, colours: c, now, settings, pendant, open }: {
   library: Library; colours: Colours; now: number; settings(): void; pendant(): void; open(talk: Talk): void;
 }) {
-  const { days, version } = library;
+  const { days, linked, version } = library;
   const today = midnight(now);
   const [chosen, choose] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
+  const [showStars, setShowStars] = useState(false);
+  const [allStars, setAllStars] = useState<{ stars: StarredMoment[]; saved: boolean } | null>(null);
+  const [starError, setStarError] = useState(false);
   const [shown, setShown] = useState<{ day: number; talks: Talk[]; recap: Omit<Recap, "signature"> | null; stars: StarredMoment[] } | null>(null);
   // Today, unless there is nothing on it: then the latest day there is.
   const day = chosen ?? (days?.length && !days.some((each) => each.day === today) ? days[0].day : today);
@@ -44,14 +47,28 @@ export function Lifelog({ library, colours: c, now, settings, pendant, open }: {
     if (!days) return;
     let active = true;
     async function load() {
-      const linked = await library.linkedDay(day);
+      const [cached, headline] = await Promise.all([library.talksOn(day), library.recap(day)]);
       if (!active) return;
+      const previous = await linked?.day(dayKey(day));
+      if (!active) return;
+      setShown({ day, talks: cached, recap: previous?.recap ?? headline, stars: previous?.stars ?? [] });
+      const fresh = await library.linkedDay(day);
+      if (!active || !fresh) return;
       const [talks, recap] = await Promise.all([library.talksOn(day), library.recap(day)]);
-      if (active) setShown({ day, talks, recap: linked?.recap ?? recap, stars: linked?.stars ?? [] });
+      if (active) setShown({ day, talks, recap: fresh.recap ?? recap, stars: fresh.stars ?? [] });
     }
     load().catch(failed);
     return () => { active = false; };
-  }, [day, days, version]);
+  }, [day, days, linked, version]);
+  useEffect(() => {
+    if (!showStars || !linked) return;
+    let active = true;
+    setAllStars(null);
+    setStarError(false);
+    linked.starred().then((value) => { if (active) setAllStars(value); })
+      .catch(() => { if (active) setStarError(true); });
+    return () => { active = false; };
+  }, [showStars, linked]);
   const talks = shown?.day === day ? shown.talks : null;
   const recap = shown?.day === day ? shown.recap : null;
   const stars = shown?.day === day ? shown.stars : [];
@@ -59,6 +76,24 @@ export function Lifelog({ library, colours: c, now, settings, pendant, open }: {
   const waiting = !!talks?.some((talk) => talk.untold && !talk.lines.length);
   const name = dayName(day, now);
   const long = displayDay(day);
+
+  if (showStars && linked) return <View style={{ flex: 1 }}>
+    <View style={[ui.page, ui.between, { paddingHorizontal: 20, paddingBottom: 14 }]}>
+      <Text accessibilityRole="header" style={[ui.title, { color: c.ink, flexShrink: 1 }]}>Starred moments</Text>
+      <IconButton icon="x" label="Close starred moments" color={c.ink} fill={c.wash} onPress={() => setShowStars(false)} />
+    </View>
+    <FlatList style={{ flex: 1 }} data={allStars?.stars ?? []} keyExtractor={(item) => String(item.id)}
+      contentContainerStyle={[ui.page, { paddingHorizontal: 20, paddingBottom: 16 }]}
+      ListHeaderComponent={allStars?.saved ? <Text style={[ui.small, { color: c.muted }]}>Showing stars saved on this phone</Text> : undefined}
+      ListEmptyComponent={<Text style={[ui.small, { color: c.muted, paddingVertical: 20 }]}>{starError
+        ? "The web app couldn't show its starred moments." : !allStars ? "Loading…" : "No starred moments yet."}</Text>}
+      renderItem={({ item }) => <Pressable accessibilityRole="button" onPress={() => {
+        choose(midnight(item.ts)); setShowStars(false);
+      }} style={{ gap: 4, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: c.line }}>
+        <Text style={[ui.tiny, { color: c.muted }]}>{dayName(item.ts, now)}, {clock(item.ts)}</Text>
+        <Text numberOfLines={3} style={[ui.said, { color: c.ink }]}>{starredLine(item)?.text || item.title || "No words around this star yet"}</Text>
+      </Pressable>} />
+  </View>;
 
   return <View style={{ flex: 1 }}>
     <View style={ui.page}>
@@ -75,6 +110,7 @@ export function Lifelog({ library, colours: c, now, settings, pendant, open }: {
             {name === long ? new Date(day).toLocaleDateString([], { weekday: "long", year: day < new Date(today).setMonth(0, 1) ? "numeric" : undefined }) : long}
           </Text>
         </Pressable>
+        {!!linked && <IconButton icon="star" label="Starred moments" color={c.ink} fill={c.wash} onPress={() => setShowStars(true)} />}
         <IconButton icon="settings" label="Settings" color={c.ink} fill={c.wash} onPress={settings} />
       </View>
     </View>

@@ -271,3 +271,26 @@ test("a day with a star and no words yet is not shown as empty", async () => {
     expect((await linked.day("2026-11-02"))?.stars).toEqual(stars);
   } finally { vi.unstubAllGlobals(); }
 });
+
+test("desktop search finds uncached text, falls back offline, and reports server errors", async () => {
+  const { db } = await prepare(database());
+  const linked = archive(db, "https://example.com", "abc");
+  const line = { start: 10, end: 15, text: "test phrase" };
+  const hit = { ...line, day: "2026-11-02" };
+  let mode = "live";
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (mode === "offline") throw new Error("offline");
+    if (mode === "error") return new Response("Desktop error", { status: 500 });
+    if (url.includes("/api/search?")) return Response.json([hit]);
+    return Response.json(url.includes("/api/day/") ? [line] : []);
+  }));
+  try {
+    expect(await linked.day(hit.day)).toBeNull();
+    expect(await linked.search(line.text)).toEqual({ saved: false, hits: [hit] });
+    await linked.open(hit.day);
+    mode = "offline";
+    expect(await linked.search(line.text)).toEqual({ saved: true, hits: [hit] });
+    mode = "error";
+    await expect(linked.search(line.text)).rejects.toThrow("Desktop error");
+  } finally { vi.unstubAllGlobals(); }
+});

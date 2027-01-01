@@ -85,7 +85,15 @@ export function Conversation({ at, library, playback, colours: c, now, close }: 
   const list = useRef<FlatList<Line>>(null);
   useEffect(() => {
     let active = true;
-    library.talksOn(day).then((talks) => { if (active) setTalk(talkAt(talks, at) ?? null); }).catch(failed);
+    async function load() {
+      const cached = talkAt(await library.talksOn(day), at);
+      if (!active) return;
+      if (cached) { setTalk(cached); return; }
+      await library.linkedDay(day);
+      const fresh = talkAt(await library.talksOn(day), at);
+      if (active) setTalk(fresh ?? null);
+    }
+    load().catch(failed);
     return () => { active = false; };
   }, [at, day, library.local, library.version]);
   const mine = !!talk && !!playback.talk?.clips.some((clip) => talk.clips.some((each) => each.id === clip.id));

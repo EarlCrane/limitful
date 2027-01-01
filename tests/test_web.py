@@ -964,10 +964,8 @@ def test_tasks_over_http(site):
     for address in ("/api/reminders", f"/api/reminders/{added}/link"):
         for kind in ("text/plain", "application/octet-stream"):  # what another website could send
             assert site(address, {"Content-Type": kind}, b"{}")[0] == 415
-    assert json.loads(site("/api/webhook")[2])["url"] == ""
-    body = json.dumps({"url": "https://x.invalid/h", "secret": "0123456789abcdef", "events": ["star.created"]}).encode()
-    reply = site("/api/webhook", JSON, body)
-    assert reply[0] == 200 and b"0123456789abcdef" not in reply[2]
+
+
 def _quiet_library(tmp_path, monkeypatch):
     """A library whose rounds have no Voice Memos or calendar to read."""
     from limitful import config

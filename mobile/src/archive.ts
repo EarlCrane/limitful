@@ -151,7 +151,8 @@ export function archive(db: SQLiteDatabase, address: string, token: string) {
     async search(q: string): Promise<{ hits: Hit[]; saved: boolean }> {
       try {
         return { hits: await request<Hit[]>("/api/search?q=" + encodeURIComponent(q)), saved: false };
-      } catch {
+      } catch (error) {
+        if (!(error instanceof Unreachable || error instanceof SignedOut)) throw error;
         const rows = await db.getAllAsync<{ day: string; body: string }>(
           "SELECT day,body FROM archive WHERE owner=? AND day!='' AND instr(lower(body),lower(?))>0 ORDER BY day DESC", owner, q);
         const needle = q.toLowerCase();
