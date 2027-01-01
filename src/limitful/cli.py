@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 
 from . import __version__, config
-from . import webhook
 from .turns import turn_options
 from .store import Store, starred
 from .transcribe import DEFAULT_MODEL
@@ -864,7 +863,6 @@ async def _cmd_serve(args) -> int:
             print(f"  and at http://{name}:{server.server_port}")
     print("Leave this running so your phone can sync to it. Press Ctrl-C to stop.")
     server.library.start_rounds()
-    webhook.start(args.data_dir)
     try:
         await asyncio.to_thread(server.serve_forever)
     finally:

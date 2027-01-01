@@ -163,20 +163,7 @@ CREATE TABLE IF NOT EXISTS reminder_links (
     UNIQUE (reminder_id, system)
 );
 CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
-INSERT OR IGNORE INTO counters VALUES ('task_seq', 0), ('webhook_accepted', 0), ('webhook_star_since', 0);
-CREATE TABLE IF NOT EXISTS webhook_queue (     -- ids only: what is sent is read when it is sent
-    id          INTEGER PRIMARY KEY,
-    event       TEXT    NOT NULL,           -- reminder.accepted or star.created
-    key         TEXT    NOT NULL,
-    reminder_id INTEGER,
-    star_ts_ms  INTEGER,
-    created_ms  INTEGER NOT NULL,
-    attempts    INTEGER NOT NULL DEFAULT 0,
-    next_try_ms INTEGER NOT NULL DEFAULT 0,
-    sent_ms     INTEGER,
-    error       TEXT,
-    UNIQUE (event, key)
-);
+INSERT OR IGNORE INTO counters VALUES ('task_seq', 0);
 CREATE TABLE IF NOT EXISTS events (
     id       INTEGER PRIMARY KEY,      -- a copy of the calendar, replaced at every refresh
     start_ms INTEGER NOT NULL,
@@ -227,24 +214,20 @@ BEGIN
     UPDATE counters SET value = value + 1 WHERE name = 'task_seq';
     UPDATE reminders SET seq = (SELECT value FROM counters WHERE name = 'task_seq') WHERE id = NEW.id;
 END;
-CREATE TRIGGER IF NOT EXISTS reminders_hook_new AFTER INSERT ON reminders
-WHEN NEW.status = 'accepted' AND (SELECT value FROM counters WHERE name = 'webhook_accepted') = 1
-BEGIN
-    INSERT OR IGNORE INTO webhook_queue (event, key, reminder_id, created_ms)
-    VALUES ('reminder.accepted', 'limitful:reminder:' || NEW.id, NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
-END;
-CREATE TRIGGER IF NOT EXISTS reminders_hook_kept AFTER UPDATE OF status ON reminders
-WHEN NEW.status = 'accepted' AND OLD.status != 'accepted'
-     AND (SELECT value FROM counters WHERE name = 'webhook_accepted') = 1
-BEGIN
-    INSERT OR IGNORE INTO webhook_queue (event, key, reminder_id, created_ms)
-    VALUES ('reminder.accepted', 'limitful:reminder:' || NEW.id, NEW.id, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
-END;
 CREATE TRIGGER IF NOT EXISTS reminders_gone AFTER DELETE ON reminders
 BEGIN
     DELETE FROM reminder_links WHERE reminder_id = OLD.id;
-    DELETE FROM webhook_queue WHERE reminder_id = OLD.id;
 END;
+"""
+
+# What the removed webhook left in a database. Its triggers are dropped before its table, so that
+# none is left naming a missing one; reminders_gone is then made again by _TASK_SCHEMA.
+_DROP_WEBHOOK = """
+DROP TRIGGER IF EXISTS reminders_hook_new;
+DROP TRIGGER IF EXISTS reminders_hook_kept;
+DROP TRIGGER IF EXISTS reminders_gone;
+DROP TABLE IF EXISTS webhook_queue;
+DELETE FROM counters WHERE name IN ('webhook_accepted', 'webhook_star_since');
 """
 
 # Columns added after the first release; applied to existing databases on open.
@@ -618,7 +601,11 @@ class Store:
             except BaseException:
                 self.db.rollback()
                 raise
-        self.db.executescript(_TASK_SCHEMA)
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE name = 'webhook_queue'").fetchone():
+            # One transaction: no other writer may find reminders_gone missing.
+            self.db.executescript(f"BEGIN IMMEDIATE;{_DROP_WEBHOOK}{_TASK_SCHEMA}COMMIT;")
+        else:
+            self.db.executescript(_TASK_SCHEMA)
 
     def close(self) -> None:
         self.db.close()
@@ -2482,7 +2469,6 @@ class Store:
         if not stars:
             return 0
         waiting = self.pending_transcription()
-        (since,) = self.db.execute("SELECT value FROM counters WHERE name = 'webhook_star_since'").fetchone()
         made = 0
         for ts, seen in stars:
             context = self.star_context(ts)
@@ -2507,12 +2493,6 @@ class Store:
                 continue
             self.add_reminder(text, context["conversation"], context["line"], "star", star_ts_ms=ts)
             made += 1
-            if since and seen >= since:
-                self.db.execute(
-                    "INSERT OR IGNORE INTO webhook_queue (event, key, reminder_id, star_ts_ms, created_ms) "
-                    "SELECT 'star.created', 'limitful:star:' || ?, id, ?, ? FROM reminders WHERE star_ts_ms = ?",
-                    (ts, ts, now_ms, ts))
-                self.db.commit()
         return made
 
     def link_reminder(self, reminder_id: int, system: str, key: str, url: str = "") -> str | None:

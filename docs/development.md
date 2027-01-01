@@ -27,7 +27,6 @@ All under `src/limitful/`.
 - `speakers.py`: voice fingerprints for speaker labels.
 - `digest.py`: titles, summaries, notes and reminders from a language model.
 - `tasks.py`: the outbox of reminders for other task systems, and exporting it.
-- `webhook.py`: the optional signed POSTs to one address of the owner's.
 - `ask.py`: question answering over the transcripts, with citations.
 - `phone.py`: linking devices: the one-time codes and sessions behind the second listener in `web.py`.
 - `forget.py`: deleting a stretch for good: lines, notes, reminders and the audio.

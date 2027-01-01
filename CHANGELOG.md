@@ -81,9 +81,8 @@ To get them, pull and run `uv sync`. What is planned is in the
   **outbox** for each task system (`GET /api/tasks/outbox`,
   `limitful_list_task_candidates`) until it is linked to the task made there,
   which shows as a chip such as "PER-312". There is also
-  `limitful tasks export` (JSON, CSV or iCalendar) and an optional signed
-  webhook, off until you give it an address. Limitful holds no other service's
-  password or token. The first read of an outbox includes what you had already
+  `limitful tasks export` (JSON, CSV or iCalendar). Limitful holds no other
+  service's password or token. The first read of an outbox includes what you had already
   kept. ([@EarlCrane])
 
 ## 2026-12-29: the phone's Lifelog shows what the computer has

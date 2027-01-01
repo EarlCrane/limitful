@@ -385,10 +385,3 @@ def test_a_star_uploaded_with_no_audio_has_the_recap_written_again(sites, tmp_pa
     body = pendant_message(storage_buffer(0, mark_page(at=at + 5000)))
     assert call(remote(), "/api/pages", {**app, "Content-Type": "application/octet-stream"}, body)[0] == 200
     assert finish() == 200 and started == [1]
-
-
-def test_a_signed_in_phone_cannot_see_or_set_the_webhook(sites):
-    local, remote = sites
-    app = link_app(local, remote)
-    assert call(remote(), "/api/webhook", app)[0] == 403
-    assert call(remote(), "/api/webhook", {**app, **JSON}, b'{"url": ""}')[0] == 403
