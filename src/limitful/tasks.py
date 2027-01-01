@@ -84,15 +84,6 @@ def _names(db: sqlite3.Connection) -> list[str]:
         "SELECT name FROM speakers WHERE name NOT LIKE 'Speaker %' AND name NOT IN ('Podcast', 'Someone else')")]
 
 
-def candidate(db: sqlite3.Connection, reminder_id: int) -> dict | None:
-    """One reminder as an outbox item, whatever its status or links."""
-    row = db.execute(
-        "SELECT r.id, r.seq, r.text, r.status, r.source, r.conversation_id, c.title, r.utterance_id, "
-        "r.star_ts_ms, r.created_ms FROM reminders r LEFT JOIN conversations c ON c.id = r.conversation_id "
-        "WHERE r.id = ?", (reminder_id,)).fetchone()
-    return _item(db, row, _names(db)) if row else None
-
-
 def _item(db: sqlite3.Connection, row: tuple, names: list[str]) -> dict:
     rid, seq, text, status, source, cid, title, line_id, star_ts, _created = row
     line = db.execute("SELECT start_ms FROM utterances WHERE id = ?", (line_id,)).fetchone() if line_id else None
