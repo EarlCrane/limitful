@@ -358,8 +358,7 @@ def test_a_star_uploaded_with_no_audio_has_the_recap_written_again(sites, tmp_pa
     from wire import mark_page, pendant_message, storage_buffer
 
     local, remote = sites
-    open_up(local)
-    app = app_sign_in(remote())
+    app = link_app(local, remote)
     at = int(datetime(2026, 11, 13, 9).timestamp() * 1000)
     store = Store(tmp_path)
     for n in range(2):

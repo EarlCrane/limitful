@@ -73,8 +73,8 @@ def test_rescan_rebuilds_and_can_be_run_again(tmp_path):
 
 def test_a_paused_stretch_leaves_no_star(tmp_path):
     store = Store(tmp_path)
-    store.pause(MARK_MS - 1000)
-    store.resume(MARK_MS + 1000)
+    store.db.execute("INSERT INTO pauses (start_ms, end_ms) VALUES (?, ?)", (MARK_MS - 1000, MARK_MS + 1000))
+    store.db.commit()
     assert not store.add_page(page(mark_page(clock=MARK_MS)))
     # The page was sent later, but the press itself was during the pause.
     assert store.add_page(page(mark_page(clock=MARK_MS + 5000), 1))
@@ -95,8 +95,8 @@ def test_the_clock_correction_of_the_lines_applies_to_a_mark_without_a_time(tmp_
 
 def test_a_star_dropped_with_a_page_found_to_be_paused(tmp_path):
     store = Store(tmp_path)
-    store.pause(MARK_MS - 20_000)
-    store.resume(MARK_MS - 5_000)
+    store.db.execute("INSERT INTO pauses (start_ms, end_ms) VALUES (?, ?)", (MARK_MS - 20_000, MARK_MS - 5_000))
+    store.db.commit()
     store.add_page(page(mark_page(at=MARK_MS + 1, clock=50_000, uptime=50_000)))  # pause not yet checkable
     store.add_page(page(flash_page(MARK_MS, [opus_frame(1)], uptime_ms=60_000), 1))
     assert len(stars(store)) == 1

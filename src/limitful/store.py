@@ -529,7 +529,7 @@ class Store:
         if mark.kind not in STAR_KINDS:
             return None
         ts = mark.ts_ms if mark.has_own_time else page_ms
-        if ts is None or self._was_paused(ts) or (page_ms is not None and self._was_paused(page_ms)):
+        if ts is None or self._not_wanted(ts) or (page_ms is not None and self._not_wanted(page_ms)):
             return None
         return ts
 
